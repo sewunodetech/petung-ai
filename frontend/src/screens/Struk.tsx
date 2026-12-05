@@ -8,7 +8,7 @@ import { compressImage } from "@/lib/image";
 import { rupiah, sumItems } from "@/lib/format";
 import { OrderLines } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
-import { categoryLabel, splitReceipt } from "@/lib/receipt";
+import { categoryLabel, splitReceipt, UNCERTAIN_LABEL } from "@/lib/receipt";
 
 export default function Struk() {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -107,16 +107,20 @@ export default function Struk() {
             </div>
             <div className="small muted">Periksa dulu, nama dan harga bisa diubah. Ketuk label untuk ganti Bahan/Operasional.</div>
             <OrderLines items={res.items} editName editPrice
-              onChange={(items) => setRes({ ...res, items: items as ReceiptItem[], total: sumItems(items) })}
+              onChange={(items) => setRes({ ...res, items: (items as ReceiptItem[]).map((it) => {
+                const old = res.items.find((o) => o === it || (o.name === it.name && o.price === it.price));
+                return old ? it : { ...it, uncertain: false };
+              }) })}
               tag={(i) => {
                 const c = res.items[i].category;
-                return (
+                return (<>
                   <button type="button" className={`tag tag-btn ${c === "belanja_modal" ? "tag-modal" : "tag-ops"}`}
                     aria-label={`Kategori ${res.items[i].name}: ${categoryLabel(c)}, ketuk untuk ganti`}
                     onClick={() => setRes({ ...res, items: res.items.map((it, k) => k === i ? { ...it, category: c === "belanja_modal" ? "operasional" : "belanja_modal" } : it) })}>
                     {categoryLabel(c)} ⇄
                   </button>
-                );
+                  {res.items[i].uncertain && <span className="tag tag-check" title="Tulisan kurang jelas, cocokkan dengan foto">{UNCERTAIN_LABEL}</span>}
+                </>);
               }} />
             {(["belanja_modal", "operasional"] as const).map((c) => (
               <div key={c} className="row between small">
@@ -124,7 +128,12 @@ export default function Struk() {
                 <span className="bold">{rupiah(sumItems(res.items.filter((it) => it.category === c)))}</span>
               </div>
             ))}
-            <div className="row between receipt-total"><span className="bold">Total</span><span className="total">{rupiah(sumItems(res.items))}</span></div>
+            <div className="row between receipt-total"><span className="bold">Total struk</span><span className="total">{rupiah(res.total)}</span></div>
+            {sumItems(res.items) !== res.total && (
+              <div className="small receipt-warn" role="status">
+                Jumlah barang {rupiah(sumItems(res.items))} beda dengan total di struk. Cek lagi barang/harga sebelum simpan.
+              </div>
+            )}
             <button className="btn btn-primary btn-block" disabled={saving || !res.items.length || !res.date} onClick={save}>{saving ? "Menyimpan…" : "Simpan pengeluaran"}</button>
           </fieldset>
         )}
