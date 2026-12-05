@@ -58,8 +58,8 @@ export class ContinuousRecognizer {
 
   constructor(options: RecognizerOptions) {
     this.o = options;
-    this.setTimer = options.setTimer ?? setTimeout;
-    this.clearTimer = options.clearTimer ?? clearTimeout;
+    this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
+    this.clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
   }
 
   get active() { return !this.ended; }

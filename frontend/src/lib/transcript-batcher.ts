@@ -74,8 +74,8 @@ export class TranscriptBatcher {
     this.quietMs = options.quietMs ?? TRANSCRIPT_QUIET_MS;
     this.makeId = options.makeId ?? browserId;
     this.now = options.now ?? Date.now;
-    this.setTimer = options.setTimer ?? setTimeout;
-    this.clearTimer = options.clearTimer ?? clearTimeout;
+    this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
+    this.clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
   }
 
   addFinal(text: string) {

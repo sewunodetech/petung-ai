@@ -138,3 +138,19 @@ test("stop flushes accumulated text immediately", () => {
   assert.equal(s.batches[0].transcript, "nasi telur");
   assert.equal(FakeSR.instances.length, 1);
 });
+
+test("default timers work when invoked as methods (browser Illegal invocation regression)", () => {
+  const batcher = new TranscriptBatcher({ onBatch: () => undefined });
+  const host = globalThis as unknown as { setTimeout: unknown };
+  const original = host.setTimeout;
+  host.setTimeout = function (this: unknown, ...args: unknown[]) {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+    return (original as (...a: unknown[]) => unknown)(...args);
+  };
+  try {
+    const fresh = new TranscriptBatcher({ onBatch: () => undefined, quietMs: 1 });
+    fresh.addFinal("nasi");
+    fresh.dispose();
+  } finally { host.setTimeout = original; }
+  batcher.dispose();
+});
