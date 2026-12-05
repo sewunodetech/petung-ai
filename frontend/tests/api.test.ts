@@ -172,7 +172,7 @@ test("receipt extraction uses vision provider and recomputes unit-price totals",
 });
 
 test("transcribe route: groq by default, server fallback without key, 429 passthrough", async () => {
-  const { handleTranscribe, resolveProvider, GROQ_URL } = await import("../src/lib/server/transcribe");
+  const { handleTranscribe, resolveProvider, GROQ_URL, GROQ_PROMPT, cleanTranscript } = await import("../src/lib/server/transcribe");
   const form = () => { const f = new FormData(); f.append("audio", new Blob(["recorded audio"], { type: "audio/webm" }), "audio.webm"); return new Request("http://x/api/v1/transcribe", { method: "POST", body: f }); };
   const calls: Array<{ url: string; auth: string | null; fields: Record<string, string> }> = [];
   const fetcher = (respond: () => Response) => (async (url: string, init?: RequestInit) => {
@@ -192,7 +192,7 @@ test("transcribe route: groq by default, server fallback without key, 429 passth
   assert.deepEqual({ ...(await res.json()), upstreamMs: 0 }, { text: "Nasi 2, rendang 1.", language: "id-ID", provider: "groq", fallback: false, upstreamMs: 0 });
   assert.equal(calls[0].url, GROQ_URL);
   assert.equal(calls[0].auth, "Bearer gsk_test");
-  assert.deepEqual(calls[0].fields, { file: "blob:audio.webm", model: "whisper-large-v3-turbo", language: "id", response_format: "json", temperature: "0" });
+  assert.deepEqual(calls[0].fields, { file: "blob:audio.webm", model: "whisper-large-v3-turbo", language: "id", response_format: "json", temperature: "0", prompt: GROQ_PROMPT });
 
   res = await handleTranscribe(form(), { NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>, fetcher(okJson("es teh")));
   const body = await res.json();
@@ -206,6 +206,17 @@ test("transcribe route: groq by default, server fallback without key, 429 passth
     fetcher(() => new Response("{}", { status: 429, headers: { "retry-after": "7" } })));
   assert.equal(res.status, 429);
   assert.equal(res.headers.get("retry-after"), "7");
+
+  res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>, fetcher(okJson(" Terima kasih telah menonton!")));
+  assert.equal((await res.json()).text, "");
+
+  assert.equal(cleanTranscript(" Terima kasih."), "");
+  assert.equal(cleanTranscript("Sampai jumpa di video berikutnya."), "");
+  assert.equal(cleanTranscript("Nasi 2, rendang 1. Terima kasih."), "Nasi 2, rendang 1.");
+  assert.equal(cleanTranscript("Nasi 2, rendang 1. Nasi 2, rendang 1."), "Nasi 2, rendang 1.");
+  assert.equal(cleanTranscript("nasi dua rendang satu nasi dua rendang satu"), "nasi dua rendang satu");
+  assert.equal(cleanTranscript("Es teh 2, terima kasih ya bu"), "Es teh 2, terima kasih ya bu");
+  assert.equal(cleanTranscript("Teh teh teh"), "Teh teh teh");
 
   res = await handleTranscribe(new Request("http://x", { method: "POST", body: new FormData() }), {} as Record<string, string>, fetcher(okJson("")));
   assert.equal(res.status, 400);
