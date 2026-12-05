@@ -31,11 +31,14 @@ export function isHallucination(text: string) {
   return !n || HALLUCINATIONS.some((re) => re.test(n));
 }
 
-/** Collapses a whole-clip repetition ("nasi 2 rendang 1 nasi 2 rendang 1") that Whisper sometimes loops into. */
+/** Collapses a whole-clip repetition ("nasi 2 rendang 1 nasi 2 rendang 1") that Whisper sometimes loops into.
+ * Short 2-3 word double-calls ("es teh satu es teh satu") are kept intact unless repeated 3+ times. */
 export function collapseRepeats(text: string) {
   const words = text.trim().split(/\s+/);
   for (let size = 2; size <= words.length / 2; size++) {
     if (words.length % size) continue;
+    const repeats = words.length / size;
+    if (repeats < 3 && size < 4) continue;
     const unit = words.slice(0, size).map((w) => normalized(w));
     const repeated = words.every((w, i) => normalized(w) === unit[i % size]);
     if (repeated) return words.slice(0, size).join(" ").replace(/[,;]$/, "");
@@ -47,10 +50,19 @@ export function collapseRepeats(text: string) {
 export function cleanTranscript(raw: string) {
   const sentences = raw.trim().match(/[^.!?]+[.!?]*/g) ?? [];
   const kept: string[] = [];
+  let consecutiveSame = 1;
   for (const sentence of sentences) {
     const s = sentence.trim();
     if (!s || isHallucination(s)) continue;
-    if (kept.length && normalized(kept[kept.length - 1]) === normalized(s)) continue;
+    const norm = normalized(s);
+    const prevNorm = kept.length ? normalized(kept[kept.length - 1]) : "";
+    if (kept.length && prevNorm === norm) {
+      consecutiveSame++;
+      const wordCount = norm.split(" ").filter(Boolean).length;
+      if (wordCount >= 4 || consecutiveSame >= 3) continue;
+    } else {
+      consecutiveSame = 1;
+    }
     kept.push(s);
   }
   return collapseRepeats(kept.join(" "));
@@ -59,7 +71,17 @@ export function cleanTranscript(raw: string) {
 function normalizeUrl(raw?: string) {
   const value = raw?.trim();
   if (!value) return "";
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value.replace(/^\/+/, "")}`;
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value.replace(/^\/+/, "")}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.pathname === "/" || parsed.pathname === "") {
+      parsed.pathname = "/v1/transcribe";
+      return parsed.toString();
+    }
+    return withScheme;
+  } catch {
+    return withScheme;
+  }
 }
 
 /** TRANSCRIBE_PROVIDER=groq|server (default groq); groq without GROQ_API_KEY falls back to server. */
@@ -89,34 +111,59 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
   const audio = form.get("audio");
   if (!(audio instanceof Blob) || !audio.size) return json({ error: "Field audio wajib diisi." }, 400);
   if (audio.size > MAX_AUDIO) return json({ error: "Audio maksimal 8 MiB." }, 413);
+  const rawPrompt = form.get("prompt");
+  const customPrompt = typeof rawPrompt === "string" ? rawPrompt.replace(/[\r\n\t]+/g, " ").trim().slice(0, 600) : "";
   const name = audio instanceof File && audio.name ? audio.name : "audio.webm";
   const started = Date.now();
-  const upstream = new FormData();
-  upstream.append("file", audio, name);
+  const callGroq = () => {
+    const upstream = new FormData();
+    upstream.append("file", audio, name);
+    upstream.append("model", GROQ_MODEL);
+    upstream.append("language", "id");
+    upstream.append("response_format", "json");
+    upstream.append("temperature", "0");
+    upstream.append("prompt", customPrompt || GROQ_PROMPT);
+    return fetcher(GROQ_URL, {
+      method: "POST", body: upstream, headers: { Authorization: `Bearer ${env.GROQ_API_KEY!.trim()}` },
+      signal: AbortSignal.timeout(60_000),
+    });
+  };
+  const callServer = () => {
+    const body = new FormData();
+    body.append("audio", audio, name);
+    if (customPrompt) body.append("prompt", customPrompt);
+    return fetcher(serverUrl, { method: "POST", body, signal: AbortSignal.timeout(120_000) });
+  };
+
+  let usedProvider: TranscribeProvider = provider;
+  let usedFallback = fallback;
   let res: Response;
   try {
     if (provider === "groq") {
-      upstream.append("model", GROQ_MODEL);
-      upstream.append("language", "id");
-      upstream.append("response_format", "json");
-      upstream.append("temperature", "0");
-      upstream.append("prompt", GROQ_PROMPT);
-      res = await fetcher(GROQ_URL, {
-        method: "POST", body: upstream, headers: { Authorization: `Bearer ${env.GROQ_API_KEY!.trim()}` },
-        signal: AbortSignal.timeout(60_000),
-      });
+      try {
+        res = await callGroq();
+        if (!res.ok && serverUrl && (res.status === 429 || res.status >= 500)) {
+          await res.body?.cancel().catch(() => undefined);
+          usedProvider = "server";
+          usedFallback = true;
+          res = await callServer();
+        }
+      } catch (groqError) {
+        if (!serverUrl) throw groqError;
+        usedProvider = "server";
+        usedFallback = true;
+        res = await callServer();
+      }
     } else {
       if (!serverUrl) return json({ error: "Server transkripsi belum dikonfigurasi. Pakai ketik manual.", provider }, 503);
-      const body = new FormData();
-      body.append("audio", audio, name);
-      res = await fetcher(serverUrl, { method: "POST", body, signal: AbortSignal.timeout(120_000) });
+      res = await callServer();
     }
   } catch (cause) {
-    return json({ error: `Transkripsi tidak terhubung (${provider}): ${(cause as Error).message}`, provider }, 502, { "X-Transcribe-Provider": provider });
+    return json({ error: `Transkripsi tidak terhubung (${usedProvider}): ${(cause as Error).message}`, provider: usedProvider }, 502, { "X-Transcribe-Provider": usedProvider });
   }
-  if (!res.ok) return upstreamFailure(provider, res, await res.text().catch(() => ""));
+  if (!res.ok) return upstreamFailure(usedProvider, res, await res.text().catch(() => ""));
   const data = await res.json().catch(() => null) as { text?: unknown } | null;
   const raw = typeof data?.text === "string" ? data.text.trim() : "";
   const text = cleanTranscript(raw);
-  return json({ text, ...(raw && !text ? { dropped: raw.slice(0, 200) } : {}), language: "id-ID", provider, fallback, upstreamMs: Date.now() - started }, 200, { "X-Transcribe-Provider": provider });
+  return json({ text, ...(raw && !text ? { dropped: raw.slice(0, 200) } : {}), language: "id-ID", provider: usedProvider, fallback: usedFallback, upstreamMs: Date.now() - started }, 200, { "X-Transcribe-Provider": usedProvider });
 }

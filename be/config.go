@@ -51,8 +51,8 @@ func LoadConfig() (Config, error) {
 	if c.STTMode != "cli" && c.STTMode != "sidecar" {
 		return c, fmt.Errorf("STT_MODE harus cli atau sidecar")
 	}
-	if c.Origin == "*" {
-		return c, fmt.Errorf("CORS_ORIGIN harus origin frontend yang spesifik")
+	if err := validateOrigins(c.Origin); err != nil {
+		return c, err
 	}
 	if c.STTMode == "sidecar" {
 		if err := validURL(c.WhisperURL); err != nil {

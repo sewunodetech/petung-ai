@@ -54,7 +54,9 @@ async function openDatabase() {
         price INTEGER NOT NULL CHECK(price >= 0 AND price <= 1000000000),
         category TEXT NOT NULL CHECK(category IN ('nasi','lauk','sayur','minuman','tambahan')),
         aliases TEXT NOT NULL CHECK(json_valid(aliases) AND json_type(aliases) = 'array'),
-        position INTEGER NOT NULL
+        position INTEGER NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        archived_at TEXT NOT NULL DEFAULT ''
       )`,
       ...SEED_MENU.map((item, position) => ({
         sql: `INSERT INTO menu_items (id,name,price,category,aliases,position)
@@ -66,6 +68,7 @@ async function openDatabase() {
     ], "write");
     await migrateCreatedAt(db);
     await migrateVoiceMetadata(db);
+    await migrateMenuStatus(db);
     return db;
   } catch (error) {
     db.close();
@@ -88,6 +91,13 @@ async function migrateVoiceMetadata(db: Client) {
     if (!known.has(name)) await db.execute(`ALTER TABLE transactions ADD COLUMN ${definition}`);
   }
   await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS transactions_batch_id ON transactions(batch_id) WHERE batch_id <> ''");
+}
+
+async function migrateMenuStatus(db: Client) {
+  const columns = await db.execute("PRAGMA table_info(menu_items)");
+  const known = new Set(columns.rows.map((column) => String(column.name)));
+  if (!known.has("active")) await db.execute("ALTER TABLE menu_items ADD COLUMN active INTEGER NOT NULL DEFAULT 1");
+  if (!known.has("archived_at")) await db.execute("ALTER TABLE menu_items ADD COLUMN archived_at TEXT NOT NULL DEFAULT ''");
 }
 
 export async function migrateCreatedAt(db: Client) {

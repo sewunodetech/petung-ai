@@ -2,7 +2,7 @@ import { SEED_MENU } from "../menu";
 import { parseOrderText } from "../parse";
 import { sumItems } from "../format";
 import { countsInSummary } from "../closing";
-import { getActiveCatalog, getStoreProfile } from "../store";
+import { getActiveCatalog, getCatalog, getStoreProfile, saveCatalog } from "../store";
 import { validateOwnerBatchResult } from "../voice-batches";
 import { guessReceiptCategory } from "../receipt";
 import type {
@@ -173,9 +173,14 @@ function fill(label: string, s: Date, e: Date, all: Transaction[]): SummaryBucke
 }
 
 export const mockApi: PetungApi = {
-  async getMenu() {
+  async getMenu(options) {
     await wait(80, 200);
-    return getActiveCatalog();
+    return options?.includeArchived ? getCatalog() : getActiveCatalog();
+  },
+  async saveMenu(items) {
+    await wait(80, 150);
+    saveCatalog(items);
+    return items;
   },
   async transcribe() {
     await wait(600, 1100);
@@ -249,14 +254,20 @@ export const mockApi: PetungApi = {
         revenue: a.revenue + b.revenue, belanjaModal: a.belanjaModal + b.belanjaModal,
         operasional: a.operasional + b.operasional, profit: a.profit + b.profit,
         saleCount: a.saleCount, staffMeals: a.staffMeals,
+        paymentBreakdown: a.paymentBreakdown,
       }),
-      { revenue: 0, belanjaModal: 0, operasional: 0, profit: 0, saleCount: 0, staffMeals: 0 },
+      { revenue: 0, belanjaModal: 0, operasional: 0, profit: 0, saleCount: 0, staffMeals: 0, paymentBreakdown: { tunai: 0, qris: 0, other: 0 } },
     );
     const from = buckets[0].start;
     for (const t of all) {
       if (t.at < from) continue;
       if (!countsInSummary(t)) continue;
-      if (t.type === "sale") totals.saleCount++;
+      if (t.type === "sale") {
+        totals.saleCount++;
+        if (t.paymentMethod === "tunai") totals.paymentBreakdown.tunai += t.total;
+        else if (t.paymentMethod === "qris") totals.paymentBreakdown.qris += t.total;
+        else totals.paymentBreakdown.other += t.total;
+      }
       if (t.type === "staff_meal") totals.staffMeals += t.total;
     }
     return { range, buckets, totals } satisfies Summary;

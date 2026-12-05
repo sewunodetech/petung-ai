@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { buildWhisperPrompt } from "./menu";
+import { getActiveCatalog } from "./store";
 import { LiveTranscript } from "./transcript-batcher";
 import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState, type SRCtor } from "./continuous-recognition";
 import { recordVoiceDebug, updateVadDebug, voiceDebugEnabled } from "./voice-debug";
@@ -110,7 +112,8 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   const finishRecording = useCallback(async (blob: Blob, session: number) => {
     setBusy(true);
     try {
-      const { text } = await api.transcribe(blob);
+      const hint = buildWhisperPrompt(getActiveCatalog());
+      const { text } = await api.transcribe(blob, hint ? { hint } : undefined);
       if (session === sessionRef.current && text.trim()) {
         liveRef.current.appendFinal(text);
         setTranscript(liveRef.current.value);
@@ -154,31 +157,53 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     setStatus("listening");
   }, [finishRecording, notifyStopped]);
 
+  const mountedRef = useRef(true);
   const startVad = useCallback(async (session: number) => {
     const debug = voiceDebugEnabled();
     let utterances = 0;
+    let switchedToBrowser = false;
     updateVadDebug({ engine: "vad", utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null });
     const queue = new UtteranceQueue({
-      transcribe: (audio) => api.transcribe(audio),
+      transcribe: (audio) => {
+        const hint = buildWhisperPrompt(getActiveCatalog());
+        return api.transcribe(audio, hint ? { hint } : undefined);
+      },
       onDebug: recordVoiceDebug,
       onNotice: (message) => { if (session === sessionRef.current) setNotice(message); },
       onProvider: (provider, fallback) => updateVadDebug({ provider: fallback ? `${provider} (fallback: GROQ_API_KEY kosong)` : provider }),
       onPending: (pending) => {
-        if (session !== sessionRef.current) return;
+        if (!mountedRef.current) return;
         setProcessing(pending);
         updateVadDebug({ pending });
       },
       onText: (text, result) => {
         setNotice(null);
         updateVadDebug({ lastUpload: `ok (${result.attempts}x)`, lastLatencyMs: result.latencyMs });
-        if (session !== sessionRef.current) return;
+        if (!mountedRef.current) return;
         liveRef.current.appendFinal(text);
         setTranscript(liveRef.current.value);
         finalCb.current(text);
       },
       onError: (message) => {
         updateVadDebug({ lastUpload: "failed" });
-        if (session === sessionRef.current) setError(message);
+        if (session !== sessionRef.current) return;
+        // If server STT is unavailable/unconfigured, seamlessly switch to browser Web Speech when supported.
+        const Ctor = getSR();
+        const serverUnavailable = /belum dikonfigurasi|tidak terhubung|503|502/i.test(message);
+        if (serverUnavailable && Ctor && wantRef.current && !switchedToBrowser) {
+          switchedToBrowser = true;
+          recordVoiceDebug("vad server unavailable -> switching to browser SpeechRecognition");
+          void recorder.stop().catch(() => undefined);
+          queue.close();
+          if (vadRef.current === recorder) vadRef.current = null;
+          finishVadRef.current = null;
+          setEngine("browser");
+          setError(null);
+          setNotice("Server transkripsi belum aktif, beralih ke pengenalan suara browser…");
+          startBrowser(Ctor, session);
+          return;
+        }
+        setError(message);
       },
     });
     const recorder = new VadRecorder({
@@ -216,7 +241,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
       finishVadRef.current = null;
       notifyStopped(session);
     };
-  }, [notifyStopped]);
+  }, [notifyStopped, startBrowser]);
 
   const start = useCallback(async () => {
     if (wantRef.current) return;
@@ -266,18 +291,22 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     notifyStopped(session);
   }, [notifyStopped]);
 
-  useEffect(() => () => {
-    wantRef.current = false;
-    sessionRef.current++;
-    recognizerRef.current?.dispose();
-    recognizerRef.current = null;
-    void vadRef.current?.stop();
-    vadRef.current = null;
-    if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      wantRef.current = false;
+      sessionRef.current++;
+      recognizerRef.current?.dispose();
+      recognizerRef.current = null;
+      void vadRef.current?.stop();
+      vadRef.current = null;
+      if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
+    };
   }, []);
 
   return {
-    listening, status, busy, processing, notice, interim, transcript, error, engine, start, stop, clearTranscript,
+    listening, status, busy: busy || (!listening && processing > 0), processing, notice, interim, transcript, error, engine, start, stop, clearTranscript,
     toggle: () => (listening ? stop() : start()),
   };
 }

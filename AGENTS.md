@@ -46,7 +46,7 @@ Menyimpan satu baris per transaksi. Semua kolom selain primary key memiliki cons
 | `is_demo` | `INTEGER` | API `isDemo` boolean, disimpan 0/1; SQL `NOT NULL DEFAULT 0`. |
 | `batch_id` | `TEXT` | API `batchId`, maksimal 100 karakter, kosong untuk transaksi biasa; SQL `NOT NULL DEFAULT ''`. |
 | `batch_summary` | `TEXT` | API `batchSummary`, ringkasan batch maksimal 1000 karakter; SQL `NOT NULL DEFAULT ''`. |
-| `catalog` | `TEXT` | Snapshot array JSON menu aktif untuk batch suara; SQL `NOT NULL DEFAULT '[]'`. API menerima 1–200 menu bila field dikirim, hanya untuk `source=voice` dengan `batchId` terisi. |
+| `catalog` | `TEXT` | Snapshot array JSON menu aktif untuk transaksi `voice`, `kasir`, atau `manual`; SQL `NOT NULL DEFAULT '[]'`. API menerima 1–200 menu aktif bila field dikirim. |
 
 Indeks unik parsial `transactions_batch_id(batch_id) WHERE batch_id <> ''` mencegah duplikasi batch. Indeks transaksi yang tersedia adalah `transactions_at(at_utc)` dan `transactions_type_at(type, at_utc)`. Filter `from` inklusif dan `to` eksklusif. Filter `type` menerima satu tipe, atau `types` menerima daftar tipe dipisahkan koma. Keduanya dipakai bergantian. Parameter `limit` menerima integer 1–5000 dan diterapkan di SQL sebelum pemeriksaan batas ukuran respons 2 MiB. Tanpa `limit`, batas 5000 baris tetap berlaku. Daftar diurutkan berdasarkan `at_utc DESC,created_at DESC,id`.
 
@@ -60,7 +60,7 @@ Setiap objek dalam `items` memiliki struktur berikut. Validasi aplikasi membatas
 | `unit` | `string`, opsional | Satuan seperti `kg`, `ikat`, atau `porsi`. |
 | `price` | `integer` | Harga satuan dalam rupiah. |
 
-Saat transaksi dibuat atau item diganti, nama dan harga item ber-`menuId` diambil dari menu terbaru. Untuk transaksi dengan snapshot `catalog`, nama/harga berasal dari snapshot tersebut. Setiap menu snapshot memiliki `id` unik (maksimal 100 karakter), `name` (maksimal 200), `price` integer 0–1.000.000.000, kategori menu yang valid, maksimal 50 alias nonkosong (masing-masing maksimal 100 karakter), serta `active: true`; menu nonaktif/terarsip ditolak. Perubahan metadata transaksi mempertahankan item dan harga historis. Server menghitung ulang `total` dengan membulatkan jumlah `qty × price` ke rupiah integer. Ringkasan memakai WIB dan rumus `profit = revenue - belanjaModal - operasional`. `staff_meal` masuk biaya operasional.
+Saat transaksi dibuat atau item diganti, nama dan harga item ber-`menuId` diambil dari menu terbaru (termasuk item yang baru diarsipkan agar transaksi lama/keranjang aktif tetap bisa disimpan). Untuk transaksi dengan snapshot `catalog`, nama/harga berasal dari snapshot tersebut. Setiap menu snapshot memiliki `id` unik (maksimal 100 karakter), `name` (maksimal 200), `price` integer 0–1.000.000.000, kategori menu yang valid, maksimal 50 alias nonkosong (masing-masing maksimal 100 karakter), serta `active: true`; menu nonaktif/terarsip ditolak pada snapshot. Perubahan metadata transaksi mempertahankan item dan harga historis. Server menghitung ulang `total` dengan membulatkan jumlah `qty × price` ke rupiah integer. Ringkasan memakai WIB, rumus `profit = revenue - belanjaModal - operasional`, serta mengembalikan `totals.paymentBreakdown` (`tunai`, `qris`, `other`). `staff_meal` masuk biaya operasional.
 
 ### `menu_items`
 
@@ -74,8 +74,10 @@ Menyimpan menu yang dibaca API dan parser pesanan. Seluruh kolom selain primary 
 | `category` | `TEXT` | `nasi`, `lauk`, `sayur`, `minuman`, atau `tambahan`, dibatasi oleh SQL CHECK. |
 | `aliases` | `TEXT` | Array JSON valid berisi alias nama untuk pencocokan ucapan. |
 | `position` | `INTEGER` | Urutan tampil. Pembacaan menu memakai `ORDER BY position,id`. |
+| `active` | `INTEGER` | Status aktif menu (`1` aktif, `0` diarsipkan); SQL `NOT NULL DEFAULT 1`. |
+| `archived_at` | `TEXT` | Timestamp ISO 8601 opsional saat menu diarsipkan; SQL `NOT NULL DEFAULT ''`. |
 
-Seed awal berasal dari `SEED_MENU` di [frontend/src/lib/menu.ts](frontend/src/lib/menu.ts) dan dimasukkan sekali dengan penanda `menu_seed_v1`. Setelah penanda tersimpan, startup mempertahankan perubahan menu yang sudah dibuat di database. Pembacaan menu memiliki cache 30 detik per instance dan berbagi satu query untuk pemuatan bersamaan. Kasir dan Catat menghangatkan cache saat layar dibuka. Perubahan langsung di database terlihat pada parsing setelah cache diperbarui, sedangkan validasi checkout dan penggantian item meminta menu terbaru. Kegagalan pemuatan dapat dicoba kembali pada request berikutnya.
+Seed awal berasal dari `SEED_MENU` di [frontend/src/lib/menu.ts](frontend/src/lib/menu.ts) dan dimasukkan sekali dengan penanda `menu_seed_v1`. Setelah penanda tersimpan, startup mempertahankan perubahan menu yang sudah dibuat di database. `GET /api/v1/menu` mengembalikan menu aktif (tambahkan `?includeArchived=1` untuk seluruh menu), sedangkan `PUT /api/v1/menu` mengganti/menyinkronkan katalog (`1..200` item, boleh `active: false` dan `price >= 0`) dalam transaksi SQL lalu langsung menyegarkan cache. Pembacaan menu memiliki cache 30 detik per instance dan berbagi satu query untuk pemuatan bersamaan. Kasir, Catat, dan Pengaturan menghidrasi katalog dari database; perubahan di Pengaturan otomatis disinkronkan ke `menu_items`. Perubahan langsung di database terlihat pada parsing setelah cache diperbarui, sedangkan validasi checkout dan penggantian item meminta menu terbaru. Kegagalan pemuatan dapat dicoba kembali pada request berikutnya.
 
 ### `migrations`
 
@@ -91,9 +93,9 @@ Foto struk memakai tanggal hasil ekstraksi yang dapat dikoreksi di FE, dengan fa
 
 Penanda `menu_seed_v1` digunakan Next.js untuk seed menu.
 
-`migrateVoiceMetadata` memeriksa kolom lewat `PRAGMA table_info` pada startup dan menambahkan enam kolom metadata (`review_status`, `unmatched`, `is_demo`, `batch_id`, `batch_summary`, `catalog`) yang belum ada, lalu membuat indeks unik batch. Migrasi ini tidak memakai penanda di `migrations`. Data lama memperoleh default kosong/array kosong/0, tanpa mengubah nilai transaksi. Ringkasan mengecualikan transaksi berstatus `pending` atau `discarded`, serta transaksi demo (`is_demo=1`).
+`migrateVoiceMetadata` memeriksa kolom lewat `PRAGMA table_info` pada startup dan menambahkan enam kolom metadata (`review_status`, `unmatched`, `is_demo`, `batch_id`, `batch_summary`, `catalog`) yang belum ada, lalu membuat indeks unik batch. `migrateMenuStatus` memeriksa kolom `menu_items` lewat `PRAGMA table_info` dan menambahkan kolom `active` (`DEFAULT 1`) serta `archived_at` (`DEFAULT ''`) pada database lama tanpa mengubah data menu yang sudah ada. Kedua migrasi ini tidak memakai penanda di `migrations`. Data lama memperoleh default kosong/array kosong/0 (atau `active=1` untuk menu), tanpa mengubah nilai transaksi. Ringkasan mengecualikan transaksi berstatus `pending` atau `discarded`, serta transaksi demo (`is_demo=1`).
 
-Profil toko/katalog perangkat memakai key localStorage `petung.store.profile.v1` dan `petung.store.catalog.v1` melalui `frontend/src/lib/store.ts`; draft dan snapshot Tutup Hari berada di localStorage dengan key `petung.close.drafts.v1` dan `petung.close.snapshots.v1` melalui `frontend/src/lib/closing.ts`. Data ini tidak menambah tabel Turso dan tersimpan per browser. Go tetap tidak memakai database.
+Profil toko memakai key localStorage `petung.store.profile.v1`, sedangkan katalog perangkat disimpan di `petung.store.catalog.v1` sebagai cache lokal yang disinkronkan dengan `menu_items` di Turso melalui `GET/PUT /api/v1/menu`; draft dan snapshot Tutup Hari berada di localStorage dengan key `petung.close.drafts.v1` dan `petung.close.snapshots.v1` melalui `frontend/src/lib/closing.ts`. Go tetap tidak memakai database.
 
 
 ## Relasi dan perbedaan implementasi Go

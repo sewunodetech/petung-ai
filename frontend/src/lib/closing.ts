@@ -161,12 +161,15 @@ export function buildCloseSnapshot(
   };
 }
 
-export function confirmClose(snapshot: CloseSnapshot) {
+export function confirmClose(snapshot: CloseSnapshot, { overwrite = false } = {}) {
   const snapshots = getCloseSnapshots();
-  if (snapshots.some((item) => item.businessDate === snapshot.businessDate)) {
-    throw new Error("Hari usaha ini sudah ditutup. Snapshot lama tetap dipertahankan.");
+  const existingIndex = snapshots.findIndex((item) => item.businessDate === snapshot.businessDate);
+  if (existingIndex >= 0) {
+    if (!overwrite) throw new Error("Hari usaha ini sudah ditutup. Snapshot lama tetap dipertahankan.");
+    snapshots[existingIndex] = snapshot;
+  } else {
+    snapshots.push(snapshot);
   }
-  snapshots.push(snapshot);
   localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snapshots));
   emit();
 }

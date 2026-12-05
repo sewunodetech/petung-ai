@@ -2,17 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_PROFILE, getStoreProfile, saveStoreProfile, type StoreProfile } from "@/lib/store";
+import { api } from "@/lib/api";
+import { MENU_PRESETS } from "@/lib/menu";
+import { DEFAULT_PROFILE, getStoreProfile, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
 
-/* ─────────────────────────────────────────────────────────
- * FIRST LAUNCH STORYBOARD
- *
- *    0ms   logo is visible immediately; app chrome stays hidden
- *  120ms   logo mark settles into place
- *  900ms   setup screen replaces splash (fresh stores only)
- * reduced  setup screen appears immediately with no transition
- * ───────────────────────────────────────────────────────── */
-const TIMING = { splash: 900 } as const;
+const TIMING = { splash: 500 } as const;
 
 type Stage = "splash" | "setup" | "done";
 
@@ -20,6 +14,7 @@ export function OnboardingGate() {
   const router = useRouter();
   const [stage, setStage] = useState<Stage>("splash");
   const [profile, setProfile] = useState<StoreProfile>(DEFAULT_PROFILE);
+  const [presetId, setPresetId] = useState<string>(MENU_PRESETS[0].id);
   const [error, setError] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -41,20 +36,32 @@ export function OnboardingGate() {
 
   if (stage === "done") return null;
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const name = profile.name.trim();
-    if (!name) {
-      setError("Nama toko perlu diisi.");
-      nameRef.current?.focus();
-      return;
-    }
+  const finish = (name: string, applyPreset: boolean) => {
     const next = { ...profile, name, onboardingComplete: true, completedAt: new Date().toISOString() };
     saveStoreProfile(next);
+    if (applyPreset) {
+      const preset = MENU_PRESETS.find((p) => p.id === presetId);
+      if (preset) {
+        const items = preset.items.map((item) => ({ ...item, aliases: [...item.aliases], active: true }));
+        saveCatalog(items);
+        void api.saveMenu(items).catch(() => undefined);
+      }
+    }
     document.documentElement.dataset.petungState = "configured";
     setError("");
     setStage("done");
     router.replace("/");
+  };
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = profile.name.trim();
+    if (!name) {
+      setError("Isi nama toko, atau tekan Lewati dulu.");
+      nameRef.current?.focus();
+      return;
+    }
+    finish(name, true);
   };
 
   return (
@@ -74,7 +81,7 @@ export function OnboardingGate() {
           <div className="onboarding-copy">
             <span className="eyebrow">Penyiapan singkat</span>
             <h1 id="onboarding-title">Kenalkan warungmu</h1>
-            <p className="muted">Nama dan jam usaha membantu Petung menutup laporan di hari yang tepat. Riwayat lama tetap aman.</p>
+            <p className="muted">Cukup 10 detik, semua bisa diubah kapan saja dari Pengaturan.</p>
           </div>
           <form className="stack onboarding-form" onSubmit={submit} noValidate>
             <div>
@@ -86,6 +93,21 @@ export function OnboardingGate() {
                 aria-invalid={Boolean(error)} aria-describedby={error ? "store-name-error" : "store-name-hint"}
               />
               {error ? <p id="store-name-error" className="field-error">{error}</p> : <p id="store-name-hint" className="small muted onboarding-hint">Bisa diubah lagi dari Pengaturan.</p>}
+            </div>
+            <div>
+              <span className="field-label">Jenis usaha (menu awal)</span>
+              <div className="chip-row">
+                {MENU_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`chip ${presetId === preset.id ? "on" : ""}`}
+                    onClick={() => setPresetId(preset.id)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <fieldset className="onboarding-hours">
               <legend className="field-label">Jam usaha</legend>
@@ -101,7 +123,10 @@ export function OnboardingGate() {
               </div>
               <p className="small muted onboarding-hint">Boleh melewati tengah malam, misalnya 18.00–02.00.</p>
             </fieldset>
-            <button className="btn btn-primary btn-block" type="submit">Simpan & buka Kasir</button>
+            <div className="stack" style={{ gap: 8 }}>
+              <button className="btn btn-primary btn-block" type="submit">Simpan & buka Kasir</button>
+              <button className="btn btn-ghost btn-block" type="button" onClick={() => finish(profile.name.trim() || "Warung Saya", false)}>Lewati dulu, langsung coba</button>
+            </div>
           </form>
         </section>
       )}

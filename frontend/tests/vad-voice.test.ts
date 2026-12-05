@@ -250,3 +250,15 @@ test("queue delivers each utterance once and drops an identical re-sent result",
   assert.deepEqual(texts, ["nasi dua", "rendang satu", "nasi dua"]);
   assert.ok(events.some((e) => e.includes("#2 dropped: same text")));
 });
+
+test("adaptive VAD adapts to noisy warung ambient floor without endless triggers", () => {
+  const vad = new VadSegmenter({ adaptive: true });
+  const events: VadEvent[] = [];
+  // Steady ambient noise around 0.025 (frying pan / fan)
+  let t = feed(vad, 0, 1500, 0.025, events);
+  assert.equal(events.filter((e) => e.type === "utterance-end").length, 0);
+  // Real speech louder than ambient floor triggers cleanly and cuts on return to ambient
+  t = feed(vad, t, 800, 0.12, events);
+  feed(vad, t, 1400, 0.025, events);
+  assert.equal(events.filter((e) => e.type === "utterance-end").length, 1);
+});

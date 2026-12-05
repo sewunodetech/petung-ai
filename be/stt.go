@@ -58,7 +58,7 @@ type transcriber struct {
 func newSTT(c Config) *transcriber {
 	return &transcriber{c: c, queue: make(chan struct{}, c.STTQueue+1), slot: make(chan struct{}, 1), http: newHTTPClient(c.STTTimeout)}
 }
-func (s *transcriber) transcribe(ctx context.Context, input, dir string) (string, error) {
+func (s *transcriber) transcribe(ctx context.Context, input, dir, prompt string) (string, error) {
 	select {
 	case s.queue <- struct{}{}:
 		defer func() { <-s.queue }()
@@ -96,12 +96,15 @@ func (s *transcriber) transcribe(ctx context.Context, input, dir string) (string
 	}
 	var text string
 	if s.c.STTMode == "sidecar" {
-		text, err = s.sidecar(ctx, wav)
+		text, err = s.sidecar(ctx, wav, prompt)
 	} else {
 		out := &cappedBuffer{max: 64 << 10}
 		args := []string{"-m", s.c.WhisperModel, "-l", s.c.Language, "-t", strconv.Itoa(s.c.Threads), "-nt", "-np", "-f", wav}
 		if s.c.AdaptiveContext {
 			args = append(args, "-ac", strconv.Itoa(audioContext(info.Size())))
+		}
+		if prompt != "" {
+			args = append(args, "--prompt", prompt)
 		}
 		err = runBounded(ctx, s.c.WhisperBin, out, args...)
 		if err == nil && out.overflow {
@@ -167,7 +170,7 @@ func runBounded(ctx context.Context, binary string, stdout io.Writer, args ...st
 	}
 	return nil
 }
-func (s *transcriber) sidecar(ctx context.Context, wav string) (string, error) {
+func (s *transcriber) sidecar(ctx context.Context, wav, prompt string) (string, error) {
 	// Stream multipart to the sidecar instead of copying the WAV into a byte slice.
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
@@ -201,6 +204,11 @@ func (s *transcriber) sidecar(ctx context.Context, wav string) (string, error) {
 			}
 			if err = mw.WriteField("language", s.c.Language); err != nil {
 				return err
+			}
+			if prompt != "" {
+				if err = mw.WriteField("prompt", prompt); err != nil {
+					return err
+				}
 			}
 			return mw.Close()
 		}()

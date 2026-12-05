@@ -48,10 +48,14 @@ function audioName(type: string) {
 }
 
 export const liveApi: PetungApi = {
-  getMenu: () => req("/v1/menu"),
-  transcribe: async (audio) => {
+  getMenu: (options) => req(`/v1/menu${qs({ includeArchived: options?.includeArchived ? "1" : undefined })}`),
+  saveMenu: (items) => req("/v1/menu", json({ items }, "PUT")),
+  transcribe: async (audio, options) => {
     if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
-    const res = await fetch(`${BASE}/v1/transcribe`, { ...upload("audio", audio, audioName(audio.type)), signal: AbortSignal.timeout(120000) });
+    const fd = new FormData();
+    fd.append("audio", audio, audioName(audio.type));
+    if (options?.hint?.trim()) fd.append("prompt", options.hint.trim().slice(0, 600));
+    const res = await fetch(`${BASE}/v1/transcribe`, { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
     const body = await res.json().catch(() => null) as { text?: unknown; language?: string; provider?: string; fallback?: boolean; error?: string } | null;
     if (!res.ok) {
       const error = new Error(typeof body?.error === "string" ? body.error : `API ${res.status}`) as TranscribeError;

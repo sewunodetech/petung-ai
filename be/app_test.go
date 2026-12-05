@@ -52,7 +52,7 @@ func TestSTTQueueCancellation(t *testing.T) {
 	s.slot <- struct{}{}
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
-	go func() { _, err := s.transcribe(ctx, "unused", "unused"); result <- err }()
+	go func() { _, err := s.transcribe(ctx, "unused", "unused", ""); result <- err }()
 	deadline := time.After(time.Second)
 	for len(s.queue) == 0 {
 		select {
@@ -62,7 +62,7 @@ func TestSTTQueueCancellation(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if _, err := s.transcribe(context.Background(), "unused", "unused"); !errors.Is(err, errBusy) {
+	if _, err := s.transcribe(context.Background(), "unused", "unused", ""); !errors.Is(err, errBusy) {
 		t.Fatalf("expected full queue: %v", err)
 	}
 	cancel()
@@ -188,7 +188,7 @@ func TestSidecarMultipart(t *testing.T) {
 	c.WhisperURL = sidecar.URL
 	path := filepath.Join(t.TempDir(), "audio.wav")
 	os.WriteFile(path, []byte("wav"), 0600)
-	text, err := newSTT(c).sidecar(context.Background(), path)
+	text, err := newSTT(c).sidecar(context.Background(), path, "")
 	if err != nil || text != "nasi dua" {
 		t.Fatalf("%q %v", text, err)
 	}
@@ -230,7 +230,7 @@ func TestSidecarAdaptiveContext(t *testing.T) {
 			if err := os.WriteFile(path, make([]byte, 3*32000+44), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := newSTT(c).sidecar(context.Background(), path); err != nil {
+			if _, err := newSTT(c).sidecar(context.Background(), path, ""); err != nil {
 				t.Fatal(err)
 			}
 		})

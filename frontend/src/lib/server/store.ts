@@ -44,7 +44,7 @@ function values(tx: Transaction): InValue[] {
 
 export async function createTransaction(body: Record<string, unknown>) {
   return serializeWrite(async () => {
-    const menu = await getMenu({ fresh: true });
+    const menu = await getMenu({ fresh: true, includeArchived: true });
     const validated = validateTransaction(body, menu);
     const tx: Transaction = {
       ...validated,
@@ -69,7 +69,7 @@ export async function patchTransaction(id: string, patch: Record<string, unknown
     if (!Object.keys(patch).length || Object.values(patch).some((value) => value === null)) {
       throw new ApiError(400, "patch wajib diisi dan field tidak boleh null");
     }
-    const menu = patch.items === undefined ? [] : await getMenu({ fresh: true });
+    const menu = patch.items === undefined ? [] : await getMenu({ fresh: true, includeArchived: true });
     const db = await database();
     const transaction = await db.transaction("write");
     try {
@@ -171,12 +171,17 @@ export async function summarize(range: SummaryRange, now = new Date()): Promise<
       coalesce(sum(CASE WHEN type='belanja_modal' THEN total ELSE 0 END),0) AS belanja,
       coalesce(sum(CASE WHEN type IN ('operasional','staff_meal') THEN total ELSE 0 END),0) AS operational,
       coalesce(sum(CASE WHEN type='staff_meal' THEN total ELSE 0 END),0) AS staff,
+      coalesce(sum(CASE WHEN type='sale' AND payment_method='tunai' THEN total ELSE 0 END),0) AS tunai,
+      coalesce(sum(CASE WHEN type='sale' AND payment_method='qris' THEN total ELSE 0 END),0) AS qris,
       count(CASE WHEN type='sale' THEN 1 END) AS sales
       FROM transactions WHERE at_utc >= ? AND at_utc < ?
       AND review_status NOT IN ('pending','discarded') AND is_demo=0`,
       args: [timeKey(start.toISOString()), timeKey(new Date(start.getTime() + step * day).toISOString())] };
   }), "read");
-  const totals: Summary["totals"] = { revenue: 0, belanjaModal: 0, operasional: 0, profit: 0, saleCount: 0, staffMeals: 0 };
+  const totals: Summary["totals"] = {
+    revenue: 0, belanjaModal: 0, operasional: 0, profit: 0, saleCount: 0, staffMeals: 0,
+    paymentBreakdown: { tunai: 0, qris: 0, other: 0 },
+  };
   buckets.forEach((bucket, i) => {
     const row = results[i].rows[0];
     bucket.revenue = Number(row.revenue);
@@ -189,6 +194,11 @@ export async function summarize(range: SummaryRange, now = new Date()): Promise<
     totals.profit += bucket.profit;
     totals.saleCount += Number(row.sales);
     totals.staffMeals += Number(row.staff);
+    const tunai = Number(row.tunai);
+    const qris = Number(row.qris);
+    totals.paymentBreakdown!.tunai += tunai;
+    totals.paymentBreakdown!.qris += qris;
+    totals.paymentBreakdown!.other += Math.max(0, bucket.revenue - tunai - qris);
     bucket.start = new Date(new Date(bucket.start).getTime() + wibOffset).toISOString().slice(0, 19) + "+07:00";
   });
   return { range, buckets, totals };

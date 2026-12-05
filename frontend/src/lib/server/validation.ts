@@ -83,6 +83,40 @@ export function validateCatalog(value: unknown): MenuItem[] {
   });
 }
 
+export function validateMenuCatalog(value: unknown): MenuItem[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 200) throw new ApiError(400, "menu harus berisi 1..200 item");
+  const seen = new Set<string>();
+  return value.map((raw) => {
+    const row = object(raw);
+    fields(row, ["id", "name", "price", "category", "aliases", "active", "archivedAt"]);
+    const id = text(row.id, 100);
+    const name = text(row.name, 200);
+    if (!id.trim() || !name.trim() || seen.has(id)) throw new ApiError(400, "item menu tidak valid atau id duplikat");
+    seen.add(id);
+    if (typeof row.price !== "number" || !Number.isInteger(row.price) || row.price < 0 || row.price > 1e9) {
+      throw new ApiError(400, "harga menu tidak valid");
+    }
+    if (!["nasi", "lauk", "sayur", "minuman", "tambahan"].includes(String(row.category))) {
+      throw new ApiError(400, "kategori menu tidak valid");
+    }
+    if (row.active !== undefined && typeof row.active !== "boolean") throw new ApiError(400, "status active menu tidak valid");
+    const archivedAt = row.archivedAt === undefined ? "" : text(row.archivedAt, 64);
+    const rawAliases = row.aliases === undefined ? [] : row.aliases;
+    if (!Array.isArray(rawAliases) || rawAliases.length > 50) throw new ApiError(400, "alias menu tidak valid");
+    const aliases = Array.from(new Set(rawAliases.map((alias) => text(alias, 100).trim().toLowerCase()).filter(Boolean)));
+    const active = row.active !== false;
+    return {
+      id: id.trim(),
+      name: name.trim(),
+      price: row.price,
+      category: row.category as MenuItem["category"],
+      aliases,
+      active,
+      ...(!active && archivedAt ? { archivedAt } : {}),
+    };
+  });
+}
+
 export function validateTransaction(raw: Record<string, unknown>, menu: MenuItem[], savedItems?: LineItem[]): NewTransaction & { total: number } {
   fields(raw, txFields);
   if (!txTypes.includes(raw.type as TxType)) throw new ApiError(400, "type tidak valid");
@@ -102,7 +136,9 @@ export function validateTransaction(raw: Record<string, unknown>, menu: MenuItem
   const unmatchedText = unmatched.map((entry) => text(entry, 1000));
   if (raw.isDemo !== undefined && typeof raw.isDemo !== "boolean") throw new ApiError(400, "isDemo tidak valid");
   const catalog = raw.catalog === undefined ? [] : validateCatalog(raw.catalog);
-  if (catalog.length && (raw.source !== "voice" || !batchId)) throw new ApiError(400, "catalog snapshot hanya untuk batch suara");
+  if (catalog.length && !["voice", "kasir", "manual"].includes(String(raw.source))) {
+    throw new ApiError(400, "catalog snapshot tidak didukung untuk source ini");
+  }
   const canonicalMenu = catalog.length ? catalog : menu;
   // Metadata edits preserve the original transaction's historical line items.
   const { items, total } = savedItems

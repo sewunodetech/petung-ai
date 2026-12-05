@@ -66,6 +66,26 @@ export function saveCatalog(catalog: MenuItem[]) {
   emit();
 }
 
+let hydratedFromServer = false;
+
+/**
+ * Loads the persisted database menu once per session so multiple devices or
+ * fresh browsers share the owner's real catalog. Never throws if offline.
+ */
+export async function hydrateCatalogFromServer(fetchMenu: () => Promise<MenuItem[]>) {
+  if (typeof window === "undefined" || hydratedFromServer) return;
+  hydratedFromServer = true;
+  try {
+    const remote = await fetchMenu();
+    if (!Array.isArray(remote) || !remote.length) return;
+    const normalized = remote.map((item) => ({ ...item, aliases: item.aliases ?? [], active: item.active !== false }));
+    localStorage.setItem(CATALOG_KEY, JSON.stringify(normalized));
+    emit();
+  } catch {
+    hydratedFromServer = false;
+  }
+}
+
 export function newCatalogId(name: string) {
   const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "menu";
   const existing = new Set(getCatalog().map((item) => item.id));

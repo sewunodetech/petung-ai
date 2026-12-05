@@ -9,6 +9,8 @@ export interface VadOptions {
   minSpeechMs?: number;
   /** Force-cut very long utterances so uploads stay small. */
   maxUtteranceMs?: number;
+  /** Adapt threshold dynamically to ambient warung noise floor. */
+  adaptive?: boolean;
 }
 
 export type VadEvent =
@@ -16,7 +18,7 @@ export type VadEvent =
   | { type: "utterance-end"; at: number; speechMs: number; forced: boolean }
   | { type: "noise-discarded"; at: number };
 
-export const VAD_DEFAULTS = { threshold: 0.02, hangoverMs: 1200, minSpeechMs: 250, maxUtteranceMs: 25_000 } as const;
+export const VAD_DEFAULTS = { threshold: 0.02, hangoverMs: 1200, minSpeechMs: 250, maxUtteranceMs: 25_000, adaptive: false } as const;
 
 export function rms(samples: ArrayLike<number>) {
   if (!samples.length) return 0;
@@ -36,6 +38,7 @@ export class VadSegmenter {
   private lastVoiceAt = 0;
   private lastFrameAt: number | null = null;
   private voicedMs = 0;
+  private noiseFloor: number | null = null;
 
   constructor(options: VadOptions = {}) {
     this.o = { ...VAD_DEFAULTS, ...options };
@@ -43,10 +46,25 @@ export class VadSegmenter {
 
   get speaking() { return this.inSpeech; }
 
+  get effectiveThreshold() {
+    if (!this.o.adaptive || this.noiseFloor === null) return this.o.threshold;
+    return Math.min(0.08, Math.max(0.012, this.noiseFloor * 2.5));
+  }
+
   push(level: number, at: number): VadEvent | null {
     const dt = this.lastFrameAt === null ? 0 : Math.max(0, at - this.lastFrameAt);
     this.lastFrameAt = at;
-    const voiced = level >= this.o.threshold;
+    if (this.o.adaptive && !this.inSpeech) {
+      if (this.noiseFloor === null) {
+        this.noiseFloor = Math.min(level, 0.03);
+      } else if (level < this.effectiveThreshold) {
+        this.noiseFloor = this.noiseFloor * 0.92 + level * 0.08;
+      } else {
+        // Slowly follow steady rise in ambient noise (e.g. fan/frying)
+        this.noiseFloor = this.noiseFloor * 0.995 + Math.min(level, 0.04) * 0.005;
+      }
+    }
+    const voiced = level >= this.effectiveThreshold;
     if (!this.inSpeech) {
       if (!voiced) return null;
       this.inSpeech = true;
@@ -68,6 +86,7 @@ export class VadSegmenter {
     this.inSpeech = false;
     this.voicedMs = 0;
     this.lastFrameAt = null;
+    this.noiseFloor = null;
   }
 
   private end(at: number, forced: boolean): VadEvent {

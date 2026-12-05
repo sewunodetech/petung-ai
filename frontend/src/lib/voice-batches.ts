@@ -43,13 +43,13 @@ export function validateOwnerBatchResult(raw: unknown, batchId: string, catalog:
   if (!raw || typeof raw !== "object") throw new Error("AI mengembalikan hasil yang tidak valid.");
   const value = raw as Partial<OwnerBatchResult>;
   const summary = typeof value.summary === "string" ? value.summary.trim() : "";
-  if (value.batchId !== batchId || !summary || summary.length > 500 || (value.kind !== "sale" && value.kind !== "staff_meal") || !Array.isArray(value.items) || !Array.isArray(value.unmatched)) {
+  if (value.batchId !== batchId || !summary || summary.length > 1000 || (value.kind !== "sale" && value.kind !== "staff_meal") || !Array.isArray(value.items) || !Array.isArray(value.unmatched)) {
     throw new Error("AI mengembalikan hasil yang tidak valid.");
   }
   const active = new Map(catalog.filter((menu) => menu.active !== false).map((menu) => [menu.id, menu]));
   const items = value.items.map((line) => {
     const menu = line && typeof line === "object" ? active.get(line.menuId || "") : undefined;
-    if (!menu || !Number.isInteger(line.qty) || line.qty <= 0 || line.qty > 1000) {
+    if (!menu || typeof line.qty !== "number" || !Number.isFinite(line.qty) || line.qty <= 0 || line.qty > 1000) {
       throw new Error("Saran AI tidak cocok dengan katalog aktif.");
     }
     return { menuId: menu.id, name: menu.name, price: menu.price, qty: line.qty };

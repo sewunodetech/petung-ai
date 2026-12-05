@@ -75,7 +75,7 @@ export class UtteranceQueue {
       return;
     }
     this.deliveredIds.add(n);
-    if (key && key === this.lastText && now - this.lastTextAt < (this.o.duplicateWindowMs ?? 5000)) {
+    if (key && key === this.lastText && now - this.lastTextAt < (this.o.duplicateWindowMs ?? 1200)) {
       this.o.onDebug?.(`utterance #${n} dropped: same text as previous "${done.text.slice(0, 40)}"`);
       return;
     }

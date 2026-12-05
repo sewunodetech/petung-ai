@@ -44,7 +44,7 @@ export class VadRecorder {
   private running = false;
 
   constructor(private readonly o: VadRecorderOptions) {
-    this.seg = new VadSegmenter(o.vad);
+    this.seg = new VadSegmenter({ adaptive: true, ...o.vad });
   }
 
   get mimeType() { return this.mime; }
@@ -100,7 +100,7 @@ export class VadRecorder {
     } else if (event?.type === "noise-discarded") {
       this.segmentHasSpeech = false;
       void this.roll(false);
-    } else if (!this.seg.speaking && at - this.segmentStart > (this.o.idleRollMs ?? 20_000)) {
+    } else if (!this.seg.speaking && at - this.segmentStart > (this.o.idleRollMs ?? 5_000)) {
       void this.roll(false);
     }
   }

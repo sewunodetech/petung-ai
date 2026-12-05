@@ -104,7 +104,11 @@ export interface SummaryBucket {
 export interface Summary {
   range: SummaryRange;
   buckets: SummaryBucket[];
-  totals: Omit<SummaryBucket, "label" | "start"> & { saleCount: number; staffMeals: number };
+  totals: Omit<SummaryBucket, "label" | "start"> & {
+    saleCount: number;
+    staffMeals: number;
+    paymentBreakdown?: { tunai: number; qris: number; other: number };
+  };
 }
 
 export interface TransactionFilters {
@@ -116,8 +120,9 @@ export interface TransactionFilters {
 }
 
 export interface PetungApi {
-  getMenu(): Promise<MenuItem[]>;
-  transcribe(audio: Blob): Promise<TranscribeResult>;
+  getMenu(options?: { includeArchived?: boolean }): Promise<MenuItem[]>;
+  saveMenu(items: MenuItem[]): Promise<MenuItem[]>;
+  transcribe(audio: Blob, options?: { hint?: string }): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
   summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[] }): Promise<OwnerBatchResult>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;

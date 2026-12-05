@@ -1,6 +1,6 @@
-import { getMenu } from "@/lib/server/menu";
+import { getMenu, replaceMenu } from "@/lib/server/menu";
 import { parseOrder, parseReceipt, summarizeOwnerBatch } from "@/lib/server/ai";
-import { ApiError, errorResponse, json, readJSON } from "@/lib/server/http";
+import { ApiError, errorResponse, fields, json, readJSON } from "@/lib/server/http";
 import { createTransaction, deleteTransaction, listTransactions, patchTransaction, summarize } from "@/lib/server/store";
 
 export const runtime = "nodejs";
@@ -10,7 +10,7 @@ export const maxDuration = 300;
 let activeRequests = 0;
 
 async function handle(request: Request, context: { params: Promise<{ path: string[] }> }) {
-  if (activeRequests >= 12) {
+  if (activeRequests >= 24) {
     const response = json({ error: "antrean penuh, coba lagi" }, 503);
     response.headers.set("Retry-After", "2");
     return response;
@@ -24,7 +24,17 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
     const method = request.method;
     const params = new URL(request.url).searchParams;
     if (endpoint === "healthz" && method === "GET") return json({ status: "ok", llmConfigured: Boolean(process.env.LLM_URL || process.env.LLM_FALLBACK_URL) });
-    if (endpoint === "v1/menu" && method === "GET") return json(await getMenu());
+    if (endpoint === "v1/menu") {
+      if (method === "GET") {
+        const includeArchived = params.get("includeArchived") === "1" || params.get("includeArchived") === "true";
+        return json(await getMenu({ includeArchived }));
+      }
+      if (method === "PUT") {
+        const body = await readJSON(request);
+        fields(body, ["items"]);
+        return json(await replaceMenu(body.items));
+      }
+    }
     if (endpoint === "v1/orders/parse" && method === "POST") return json(await parseOrder(await readJSON(request), request.signal));
     if (endpoint === "v1/owner/batches/summarize" && method === "POST") return json(await summarizeOwnerBatch(await readJSON(request), request.signal));
     if (endpoint === "v1/receipts/parse" && method === "POST") return json(await parseReceipt(request));
@@ -53,4 +63,4 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
   }
 }
 
-export { handle as GET, handle as POST, handle as PATCH, handle as DELETE };
+export { handle as GET, handle as POST, handle as PUT, handle as PATCH, handle as DELETE };

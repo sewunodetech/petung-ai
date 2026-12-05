@@ -53,6 +53,22 @@ function retryDelay(response: Response, attempt: number) {
   return Number.isFinite(ms) ? Math.max(0, ms) : (attempt + 1) * 300;
 }
 
+function parseJsonObject(content: string): Record<string, unknown> {
+  const trimmed = content.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  try {
+    return object(JSON.parse(candidate));
+  } catch {
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      return object(JSON.parse(candidate.slice(start, end + 1)));
+    }
+    throw new Error("respons JSON tidak valid");
+  }
+}
+
 export async function complete<T>(messages: Message[], vision: boolean, requestSignal: AbortSignal, validate: (raw: Record<string, unknown>) => T): Promise<T> {
   const available = providers().filter((provider) => !vision || provider.vision);
   if (!available.length) throw new ApiError(503, "LLM/vision belum dikonfigurasi");
@@ -86,7 +102,7 @@ export async function complete<T>(messages: Message[], vision: boolean, requestS
           const completion = JSON.parse(new TextDecoder().decode(raw));
           const choice = completion?.choices?.[0];
           if (!choice || choice.finish_reason === "length" || typeof choice.message?.content !== "string") break;
-          return validate(object(JSON.parse(choice.message.content)));
+          return validate(parseJsonObject(choice.message.content));
         } catch {
           // Transport errors and invalid output move directly to the next provider.
           signal.throwIfAborted();

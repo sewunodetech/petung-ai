@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
-import { GET, POST, PATCH, DELETE } from "../src/app/api/[...path]/route";
+import { GET, POST, PUT, PATCH, DELETE } from "../src/app/api/[...path]/route";
 import { getMenu } from "../src/lib/server/menu";
 import { receiptTimestamp } from "../src/lib/date";
 import { createClient } from "@libsql/client";
@@ -43,11 +43,11 @@ function completion(res: ServerResponse, value: unknown) {
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) }, finish_reason: "stop" }] }));
 }
-async function call(method: "GET" | "POST" | "PATCH" | "DELETE", endpoint: string, body?: unknown) {
+async function call(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", endpoint: string, body?: unknown) {
   const req = new Request(`http://localhost/api/${endpoint}`, {
     method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }),
   });
-  return { GET, POST, PATCH, DELETE }[method](req, { params: Promise.resolve({ path: endpoint.split("?")[0].split("/") }) });
+  return { GET, POST, PUT, PATCH, DELETE }[method](req, { params: Promise.resolve({ path: endpoint.split("?")[0].split("/") }) });
 }
 const sale = { type: "sale", at: "2026-12-05T12:00:00+07:00", source: "voice", items: [{ menuId: "nasi", qty: 2, price: 1, name: "wrong" }], total: 1 };
 
@@ -207,6 +207,20 @@ test("transcribe route: groq by default, server fallback without key, 429 passth
     fetcher(() => new Response("{}", { status: 429, headers: { "retry-after": "7" } })));
   assert.equal(res.status, 429);
   assert.equal(res.headers.get("retry-after"), "7");
+
+  // When Groq fails (429/5xx) and a local/backup server URL is set, fall back automatically.
+  let attempt = 0;
+  res = await handleTranscribe(
+    form(),
+    { GROQ_API_KEY: "gsk_test", TRANSCRIBE_SERVER_URL: "http://127.0.0.1:8000" } as Record<string, string>,
+    fetcher(() => (++attempt === 1 ? new Response("{}", { status: 429 }) : Response.json({ text: "bakso urat 2" }))),
+  );
+  assert.equal(res.status, 200);
+  const fallbackBody = await res.json();
+  assert.equal(fallbackBody.text, "bakso urat 2");
+  assert.equal(fallbackBody.provider, "server");
+  assert.equal(fallbackBody.fallback, true);
+  assert.equal(calls[calls.length - 1].url, "http://127.0.0.1:8000/v1/transcribe");
 
   res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>, fetcher(okJson(" Terima kasih telah menonton!")));
   assert.equal((await res.json()).text, "");
@@ -424,4 +438,59 @@ test("receipt reconciliation keeps the written total, folds discounts and flags 
   assert.deepEqual(splitReceipt(gap.items)[1].items, [{ name: ADJUSTMENT_NAME, qty: 1, price: 1000 }]);
   // No written total: fall back to the item sum.
   assert.equal(reconcileReceipt([{ name: "Gula", qty: 2, lineTotal: 30000, category: "belanja_modal" }], 0).total, 30000);
+});
+
+test("PUT v1/menu persists custom menus, supports archive filter, and enables Kasir checkout", async () => {
+  const original = await (await call("GET", "v1/menu?includeArchived=1")).json();
+  try {
+    const updated = [
+      ...original,
+      { id: "bakso-urat", name: "Bakso Urat", price: 18000, category: "lauk", aliases: ["bakso urat"], active: true },
+      { id: "menu-arsip", name: "Menu Arsip", price: 9000, category: "tambahan", aliases: ["arsip"], active: false, archivedAt: "2026-12-05T00:00:00Z" },
+    ];
+    const savedMenu = await call("PUT", "v1/menu", { items: updated });
+    assert.equal(savedMenu.status, 200);
+    const activeOnly = await (await call("GET", "v1/menu")).json();
+    assert(activeOnly.some((m: { id: string }) => m.id === "bakso-urat"));
+    assert(!activeOnly.some((m: { id: string }) => m.id === "menu-arsip"));
+    const withArchived = await (await call("GET", "v1/menu?includeArchived=1")).json();
+    assert(withArchived.some((m: { id: string }) => m.id === "menu-arsip"));
+
+    const checkout = await call("POST", "v1/transactions", {
+      type: "sale", at: "2026-12-05T12:00:00+07:00", source: "kasir", paymentMethod: "qris",
+      items: [{ menuId: "bakso-urat", name: "Bakso Urat", qty: 2, price: 18000 }],
+    });
+    assert.equal(checkout.status, 201);
+    const tx = await checkout.json();
+    assert.equal(tx.total, 36000);
+    await call("DELETE", `v1/transactions/${tx.id}`);
+  } finally {
+    await call("PUT", "v1/menu", { items: original });
+  }
+});
+
+test("summarizeOwnerBatch forgives markdown JSON fences, fractional qty, and unknown items without failing the whole batch", async () => {
+  process.env.LLM_URL = await provider((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({
+      choices: [{
+        message: {
+          content: "```json\n{\"summary\":\"\",\"kind\":\"sale\",\"items\":[{\"menuId\":\"nasi\",\"qty\":0.5},{\"menuId\":\"es_teh\",\"qty\":1},{\"menuId\":\"es-teh\",\"qty\":1},{\"menuId\":\"menu-asing\",\"name\":\"Soto Babat\",\"qty\":1}],\"unmatched\":[]}\n```",
+        },
+        finish_reason: "stop",
+      }],
+    }));
+  });
+  process.env.LLM_MODEL = "test";
+  const catalog = [
+    { id: "nasi", name: "Nasi Putih", price: 5000, category: "nasi", aliases: ["nasi"], active: true },
+    { id: "es-teh", name: "Es Teh", price: 4000, category: "minuman", aliases: ["es teh"], active: true },
+  ];
+  const res = await call("POST", "v1/owner/batches/summarize", { batchId: "b-forgive", text: "nasi setengah es teh dua soto babat", catalog });
+  assert.equal(res.status, 200, await res.clone().text());
+  const data = await res.json();
+  assert.deepEqual(data.items.map((i: { menuId: string; qty: number }) => [i.menuId, i.qty]), [["nasi", 0.5], ["es-teh", 2]]);
+  assert.equal(data.total, 10500);
+  assert.deepEqual(data.unmatched, ["Soto Babat"]);
+  assert(data.summary.length > 0);
 });

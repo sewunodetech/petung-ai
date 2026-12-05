@@ -3,17 +3,18 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
-import { api, type LineItem, type Transaction } from "@/lib/api";
+import { api, type LineItem, type OwnerBatchResult, type Transaction } from "@/lib/api";
 import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { VoiceDebugOverlay } from "@/components/VoiceDebugOverlay";
 import { logVoiceDebug } from "@/lib/voice-debug";
-import { OrderLines } from "@/components/OrderLines";
+import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { LoadMore, usePaged } from "@/components/LoadMore";
 import { VoiceReviewCard } from "@/components/VoiceReviewCard";
 import { businessDateForInstant, businessInterval, needsVoiceReview } from "@/lib/closing";
-import { getActiveCatalog, getStoreProfile, subscribeStore } from "@/lib/store";
+import { getActiveCatalog, getStoreProfile, hydrateCatalogFromServer, subscribeStore } from "@/lib/store";
+import { parseOrderText } from "@/lib/parse";
 import { QUIET_SECONDS, TranscriptBatcher, type TranscriptBatch } from "@/lib/transcript-batcher";
 import { loadVoiceBatches, saveVoiceBatches, type VoiceBatchRecord } from "@/lib/voice-batches";
 
@@ -23,6 +24,14 @@ const SAMPLES = [
   "makan karyawan nasi tiga gulai ikan dua telur balado satu",
 ];
 
+function summarizeLocally(batchId: string, transcript: string, catalog: ReturnType<typeof getActiveCatalog>): OwnerBatchResult {
+  const parsed = parseOrderText(transcript, catalog);
+  const summary = parsed.items.length
+    ? parsed.items.map((item) => `${item.name} ×${item.qty}`).join(", ")
+    : transcript.slice(0, 120);
+  return { batchId, summary, ...parsed };
+}
+
 export default function Owner() {
   const [forceStaff, setForceStaff] = useState(false);
   const [list, setList] = useState<Transaction[]>([]);
@@ -31,6 +40,7 @@ export default function Owner() {
   const [typed, setTyped] = useState("");
   const [catalog, setCatalog] = useState(getActiveCatalog);
   const [batches, setBatches] = useState<VoiceBatchRecord[]>([]);
+  const [confirmingAll, setConfirmingAll] = useState(false);
   const batchesRef = useRef<VoiceBatchRecord[]>([]);
   const forceStaffRef = useRef(forceStaff);
   const batcherRef = useRef<TranscriptBatcher | null>(null);
@@ -40,14 +50,22 @@ export default function Owner() {
   forceStaffRef.current = forceStaff;
 
   const refresh = useCallback(async () => {
-    const profile = getStoreProfile();
-    const date = businessDateForInstant(new Date(), profile);
-    const interval = businessInterval(date, profile);
-    const all = await api.listTransactions({ from: interval.start.toISOString(), to: interval.end.toISOString() });
-    setList(all.filter((t) => (t.type === "sale" || t.type === "staff_meal") && t.reviewStatus !== "discarded" && !(profile.onboardingComplete && t.isDemo)));
-  }, []);
-  useEffect(() => { refresh(); }, [refresh]);
-  useEffect(() => subscribeStore(() => { setCatalog(getActiveCatalog()); refresh(); }), [refresh]);
+    try {
+      const profile = getStoreProfile();
+      const date = businessDateForInstant(new Date(), profile);
+      const interval = businessInterval(date, profile);
+      const all = await api.listTransactions({ from: interval.start.toISOString(), to: interval.end.toISOString() });
+      setList(all.filter((t) => (t.type === "sale" || t.type === "staff_meal") && t.reviewStatus !== "discarded" && !(profile.onboardingComplete && t.isDemo)));
+    } catch (cause) {
+      showToast((cause as Error).message || "Gagal memuat catatan hari ini");
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void hydrateCatalogFromServer(() => api.getMenu({ includeArchived: true }));
+    void refresh();
+  }, [refresh]);
+  useEffect(() => subscribeStore(() => { setCatalog(getActiveCatalog()); void refresh(); }), [refresh]);
 
   const commitBatches = useCallback((update: (current: VoiceBatchRecord[]) => VoiceBatchRecord[]) => {
     const next = update(batchesRef.current).slice(0, 100);
@@ -74,28 +92,49 @@ export default function Owner() {
       if (!activeCatalog.length) throw new Error("Katalog aktif kosong. Tambahkan menu di Pengaturan.");
       logVoiceDebug(`POST summarize ${batch.transcript.length} chars`);
       const started = Date.now();
-      const result = await api.summarizeOwnerBatch({ batchId, text: batch.transcript, catalog: activeCatalog });
-      logVoiceDebug(`summarize ok ${Date.now() - started}ms, ${result.items.length} items, ${result.unmatched.length} unmatched`);
+      let result: OwnerBatchResult;
+      let usedLocalFallback = false;
+      try {
+        result = await api.summarizeOwnerBatch({ batchId, text: batch.transcript, catalog: activeCatalog });
+        logVoiceDebug(`summarize ok ${Date.now() - started}ms, ${result.items.length} items, ${result.unmatched.length} unmatched`);
+      } catch (aiError) {
+        logVoiceDebug(`AI unavailable (${(aiError as Error).message}), using local parser fallback`);
+        result = summarizeLocally(batchId, batch.transcript, activeCatalog);
+        usedLocalFallback = true;
+      }
       commitBatches((current) => current.map((item) => item.id === batchId ? {
         ...item, summary: result.summary, items: result.items, unmatched: result.unmatched,
       } : item));
-      if (!result.items.length) throw new Error("AI belum menemukan menu aktif. Transkrip tetap tersimpan untuk dicoba lagi.");
+      if (!result.items.length) {
+        throw new Error(usedLocalFallback
+          ? "Menu belum cocok otomatis. Pilih menu manual atau coba lagi."
+          : "AI belum menemukan menu aktif. Pilih manual atau coba lagi.");
+      }
       const type = batch.forcedType || result.kind;
+      const autoConfirmed = result.unmatched.length === 0;
       const tx = await api.createTransaction({
         type, at: batch.createdAt, items: result.items, source: "voice", transcript: batch.transcript,
         note: type === "staff_meal" ? "Konsumsi karyawan" : undefined,
-        unmatched: result.unmatched, reviewStatus: "pending", batchId, batchSummary: result.summary,
+        unmatched: autoConfirmed ? undefined : result.unmatched,
+        reviewStatus: autoConfirmed ? "confirmed" : "pending",
+        batchId, batchSummary: result.summary,
         catalog: activeCatalog,
       });
       setList((current) => current.some((item) => item.id === tx.id) ? current : [tx, ...current]);
       commitBatches((current) => current.map((item) => item.id === batchId ? {
         ...item, status: "ready", transactionId: tx.id, error: undefined,
       } : item));
-      showToast("Satu batch masuk antrean cek sebelum dihitung");
+      if (autoConfirmed) {
+        showToast(usedLocalFallback
+          ? `Tercatat ${rupiah(tx.total)} (mode cepat lokal)`
+          : `Tercatat ${rupiah(tx.total)} · ketuk untuk ubah`);
+      } else {
+        showToast("Ada kata belum cocok · masuk antrean cek");
+      }
     } catch (cause) {
       const message = (cause as Error).message || "Gagal memproses batch";
       logVoiceDebug(`batch failed: ${message}`);
-      showToast(`Batch gagal: ${message}. Transkrip disimpan, coba lagi.`);
+      showToast(message);
       commitBatches((current) => current.map((item) => item.id === batchId ? {
         ...item, status: "failed", error: message,
       } : item));
@@ -130,6 +169,13 @@ export default function Owner() {
   });
   clearVoiceRef.current = voice.clearTranscript;
   const toggle = () => { if (voice.listening) voice.stop(); else void voice.start(); };
+  const flushNow = () => {
+    const flushed = batcherRef.current?.flush("manual");
+    if (!flushed && voice.transcript.trim()) {
+      const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `batch-${Date.now().toString(36)}`;
+      enqueueBatch({ id, transcript: voice.transcript.trim(), createdAt: new Date().toISOString() });
+    }
+  };
   const recovering = voice.status === "recovering";
   const connecting = voice.status === "starting";
   const waiting = voice.status === "waiting";
@@ -145,28 +191,94 @@ export default function Owner() {
     setTyped("");
   };
 
+  const openManualFromBatch = async (batch: VoiceBatchRecord) => {
+    const first = catalog[0];
+    if (!first) return showToast("Tambahkan menu di Pengaturan dulu.");
+    try {
+      const tx = await api.createTransaction({
+        type: batch.forcedType || "sale",
+        at: batch.createdAt,
+        items: [{ menuId: first.id, name: first.name, qty: 1, price: first.price }],
+        source: "voice",
+        transcript: batch.transcript,
+        unmatched: batch.unmatched?.length ? batch.unmatched : [batch.transcript.slice(0, 120)],
+        reviewStatus: "pending",
+        batchId: batch.id,
+        batchSummary: "Pilih menu manual",
+        catalog,
+      });
+      setList((current) => current.some((item) => item.id === tx.id) ? current : [tx, ...current]);
+      commitBatches((current) => current.map((item) => item.id === batch.id ? { ...item, status: "ready", transactionId: tx.id, error: undefined } : item));
+      showToast("Silakan pilih menu di bagian Perlu ditinjau");
+    } catch (cause) {
+      showToast((cause as Error).message || "Gagal membuat kartu review");
+    }
+  };
+
+  const dismissBatch = (batchId: string) => {
+    commitBatches((current) => current.filter((item) => item.id !== batchId));
+  };
+
   const pending = batches.filter((batch) => batch.status === "summarizing" || batch.status === "queued").length;
 
-  const page = usePaged(list, 8, 10);
-  const sales = list.filter((t) => t.type === "sale" && !needsVoiceReview(t));
-  const staff = list.filter((t) => t.type === "staff_meal" && !needsVoiceReview(t));
   const reviews = list.filter(needsVoiceReview);
+  const confirmed = list.filter((t) => !needsVoiceReview(t));
+  const page = usePaged(confirmed, 8, 10);
+  const sales = confirmed.filter((t) => t.type === "sale");
+  const staff = confirmed.filter((t) => t.type === "staff_meal");
+
+  const confirmAllReviews = async () => {
+    if (!reviews.length || confirmingAll) return;
+    setConfirmingAll(true);
+    let ok = 0;
+    try {
+      for (const tx of reviews) {
+        if (!tx.items.length) continue;
+        const next = await api.updateTransaction(tx.id, {
+          reviewStatus: "confirmed",
+          unmatched: [],
+        });
+        setList((current) => current.map((item) => item.id === next.id ? next : item));
+        ok++;
+      }
+      showToast(`${ok} catatan langsung dikonfirmasi!`);
+    } catch (cause) {
+      showToast((cause as Error).message || "Sebagian gagal dikonfirmasi");
+    } finally {
+      setConfirmingAll(false);
+    }
+  };
 
   const openEdit = (t: Transaction) => { setEditing(t.id); setDraft({ items: t.items.map((x) => ({ ...x })), type: t.type }); };
   const saveEdit = async () => {
     if (!editing || !draft) return;
     if (!draft.items.length) return remove(editing);
-    const t = await api.updateTransaction(editing, { items: draft.items, type: draft.type });
-    setList((l) => l.map((x) => (x.id === t.id ? t : x)));
-    setEditing(null);
-    showToast("Sip, catatan diperbarui");
+    try {
+      const usesCatalog = draft.items.some((item) => Boolean(item.menuId));
+      const t = await api.updateTransaction(editing, {
+        items: draft.items,
+        type: draft.type,
+        ...(usesCatalog && catalog.length ? { catalog } : {}),
+      });
+      setList((l) => l.map((x) => (x.id === t.id ? t : x)));
+      setEditing(null);
+      showToast("Sip, catatan diperbarui");
+    } catch (cause) {
+      showToast((cause as Error).message || "Gagal menyimpan perubahan");
+    }
   };
   const remove = async (id: string) => {
-    await api.deleteTransaction(id);
-    setList((l) => l.filter((x) => x.id !== id));
-    setEditing(null);
-    showToast("Oke, catatan dihapus");
+    try {
+      await api.deleteTransaction(id);
+      setList((l) => l.filter((x) => x.id !== id));
+      setEditing(null);
+      showToast("Oke, catatan dihapus");
+    } catch (cause) {
+      showToast((cause as Error).message || "Gagal menghapus catatan");
+    }
   };
+
+  const visibleBatches = batches.filter((batch) => batch.status !== "ready").slice(0, 6);
 
   return (
     <div className="split">
@@ -182,7 +294,7 @@ export default function Owner() {
             </span>
             <span className="listen-text">
               <span className="listen-title">{voice.listening ? listeningLabel : "Mulai dengar"}</span>
-              <span className="listen-sub">{recovering ? "Pengenalan suara terputus. Sedang mencoba lagi…" : waiting ? "Bicara sekarang. Menunggu hasil pengenalan suara browser…" : processingSpeech ? "Mengubah suara jadi teks. Mic tetap mendengarkan." : voice.listening ? `Batch dikirim setelah ${QUIET_SECONDS} detik hening. Ketuk untuk berhenti.` : "Mic tetap aktif di layar ini. Bicara alami tanpa kata pemicu."}</span>
+              <span className="listen-sub">{recovering ? "Pengenalan suara terputus. Sedang mencoba lagi…" : waiting ? "Bicara sekarang. Menunggu suara…" : processingSpeech ? "Mengubah suara jadi teks. Mic tetap aktif." : voice.listening ? `Otomatis tercatat setelah ${QUIET_SECONDS} detik hening. Ketuk untuk berhenti.` : "Bicara alami, pesanan langsung masuk catatan."}</span>
             </span>
             {voice.status === "listening" && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}
           </button>
@@ -194,12 +306,12 @@ export default function Owner() {
           )}
           <VoiceDebugOverlay />
           <div className="seg" role="radiogroup" aria-label="Jenis catatan">
-              <button type="button" role="radio" aria-checked={!forceStaff} className={!forceStaff ? "on" : ""} onClick={() => setForceStaff(false)}>Penjualan</button>
-              <button type="button" role="radio" aria-checked={forceStaff} className={forceStaff ? "on" : ""} onClick={() => setForceStaff(true)}>Konsumsi karyawan</button>
+            <button type="button" role="radio" aria-checked={!forceStaff} className={!forceStaff ? "on" : ""} onClick={() => setForceStaff(false)}>Penjualan</button>
+            <button type="button" role="radio" aria-checked={forceStaff} className={forceStaff ? "on" : ""} onClick={() => setForceStaff(true)}>Konsumsi karyawan</button>
           </div>
           <form className="type-row owner-type-row" onSubmit={(event) => { event.preventDefault(); submitTyped(); }}>
             <label className="sr-only" htmlFor="owner-transcript">Ketik ucapan penjualan</label>
-            <input id="owner-transcript" className="field" type="text" autoComplete="off" placeholder="Ketik ucapan untuk uji…" value={typed} onChange={(event) => setTyped(event.target.value)} />
+            <input id="owner-transcript" className="field" type="text" autoComplete="off" placeholder="Atau ketik cepat: nasi 2, rendang 1…" value={typed} onChange={(event) => setTyped(event.target.value)} />
             <button className="btn btn-soft" type="submit" disabled={!typed.trim()}>Catat</button>
           </form>
           <div className="row" style={{ flexWrap: "nowrap", overflowX: "auto", gap: 6, scrollbarWidth: "none" }}>
@@ -210,27 +322,29 @@ export default function Owner() {
           </div>
         </section>
 
-        {batches.length > 0 && (
+        {visibleBatches.length > 0 && (
           <section className="card stack" aria-labelledby="batch-title">
             <div>
-              <div className="section-title" id="batch-title" style={{ margin: 0 }}>Batch transkrip</div>
-              <p className="small muted">Satu ringkasan per jeda {QUIET_SECONDS} detik. Teks asli tetap tersimpan.</p>
+              <div className="section-title" id="batch-title" style={{ margin: 0 }}>Antrean ucapan</div>
+              <p className="small muted">Teks asli tetap aman meski jaringan lambat.</p>
             </div>
             <div className="batch-list">
-              {batches.slice(0, 12).map((batch) => (
+              {visibleBatches.map((batch) => (
                 <article className={`batch-entry is-${batch.status}`} key={batch.id}>
                   <div className="row between">
                     <time className="small muted" dateTime={batch.createdAt}>{jam(batch.createdAt)}</time>
                     <span className={`tag batch-status is-${batch.status}`}>
-                      {batch.status === "ready" ? "Siap ditinjau" : batch.status === "failed" ? "Gagal" : batch.status === "summarizing" ? "Diringkas AI" : "Menunggu"}
+                      {batch.status === "failed" ? "Perlu dipilih" : batch.status === "summarizing" ? "Memproses…" : "Menunggu"}
                     </span>
                   </div>
-                  {batch.summary && <strong className="batch-summary">{batch.summary}</strong>}
                   <p className="batch-transcript">“{batch.transcript}”</p>
-                  {batch.items && batch.items.length > 0 && <p className="small muted">{batch.items.map((item) => `${item.name} ×${item.qty}`).join(", ")}</p>}
                   {batch.error && <p className="field-error" role="alert">{batch.error}</p>}
                   {batch.status === "failed" && (
-                    <button className="btn btn-ghost compact-btn" type="button" onClick={() => void processBatch(batch.id)}>Coba ringkas lagi</button>
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn btn-soft compact-btn" type="button" onClick={() => void openManualFromBatch(batch)}>Pilih menu manual</button>
+                      <button className="btn btn-ghost compact-btn" type="button" onClick={() => void processBatch(batch.id)}>Coba lagi</button>
+                      <button className="btn btn-ghost compact-btn" type="button" onClick={() => dismissBatch(batch.id)}>Abaikan</button>
+                    </div>
                   )}
                 </article>
               ))}
@@ -241,16 +355,23 @@ export default function Owner() {
         <section className="close-shortcut">
           <div>
             <strong>Tutup Hari & cek stok</strong>
-            <p>Review suara yang belum pasti, lalu cocokkan stok fisik.</p>
+            <p>Rekap penjualan, tunai/QRIS, dan stok fisik hari ini.</p>
           </div>
           <Link className="btn btn-primary compact-btn" href="/close">Buka</Link>
         </section>
 
         {reviews.length > 0 && (
           <section className="card stack">
-            <div>
-              <div className="section-title" style={{ margin: 0 }}>Perlu ditinjau ({reviews.length})</div>
-              <p className="small muted">Belum masuk total sampai dikonfirmasi. Mic tetap bisa dipakai.</p>
+            <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}>
+              <div>
+                <div className="section-title" style={{ margin: 0 }}>Perlu dicek ({reviews.length})</div>
+                <p className="small muted">Ada kata yang belum pasti. Cek cepat lalu konfirmasi.</p>
+              </div>
+              {reviews.length > 1 && (
+                <button className="btn btn-soft compact-btn" type="button" disabled={confirmingAll} onClick={confirmAllReviews}>
+                  {confirmingAll ? "Menyimpan…" : "Konfirmasi semua"}
+                </button>
+              )}
             </div>
             {reviews.map((transaction) => <VoiceReviewCard key={transaction.id} transaction={transaction} catalog={catalog} onSaved={(next) => {
               setList((current) => next.reviewStatus === "discarded" ? current.filter((item) => item.id !== next.id) : current.map((item) => item.id === next.id ? next : item));
@@ -261,8 +382,8 @@ export default function Owner() {
 
         <section className="card">
           <div className="row between" style={{ alignItems: "baseline" }}>
-            <div className="section-title" style={{ margin: 0 }}>Transkrip hari ini</div>
-            <span className="small muted">{list.length} catatan · {reviews.length} menunggu</span>
+            <div className="section-title" style={{ margin: 0 }}>Catatan hari ini</div>
+            <span className="small muted">{confirmed.length} tercatat{reviews.length ? ` · ${reviews.length} perlu cek` : ""}</span>
           </div>
           <div className="row between small" style={{ margin: "6px 0 4px" }}>
             <span className="muted">Total penjualan hari ini</span>
@@ -270,20 +391,37 @@ export default function Owner() {
           </div>
           {staff.length > 0 && <div className="small muted" style={{ marginBottom: 4 }}>Konsumsi karyawan {rupiah(staff.reduce((s, t) => s + t.total, 0))} (biaya, tidak ditagih)</div>}
           {voice.listening && (
-            <div className="tx-live" aria-live="polite">
-              <span className="tx-dot" aria-hidden />
-              <span>{voice.transcript || (recovering || connecting || waiting || processingSpeech ? listeningLabel : "Mendengarkan…")}</span>
+            <div className="tx-live between" aria-live="polite">
+              <div className="row" style={{ minWidth: 0, flex: 1 }}>
+                <span className="tx-dot" aria-hidden />
+                <span style={{ minWidth: 0 }}>{voice.transcript || (recovering || connecting || waiting || processingSpeech ? listeningLabel : "Mendengarkan…")}</span>
+              </div>
+              {voice.transcript.trim() && (
+                <button type="button" className="btn btn-soft compact-btn" style={{ flex: "none", minHeight: 34, padding: "4px 10px", fontSize: 12 }} onClick={flushNow}>
+                  Catat sekarang
+                </button>
+              )}
             </div>
           )}
-          {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}
+          {confirmed.length === 0 && reviews.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}
           <div className="chat-scroll">
-            {page.visible.filter((t) => !needsVoiceReview(t)).map((t) => editing === t.id && draft ? (
+            {page.visible.map((t) => editing === t.id && draft ? (
               <div key={t.id} className="stack" style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
                 <div className="seg">
                   <button type="button" className={draft.type === "sale" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "sale" })}>Penjualan</button>
                   <button type="button" className={draft.type === "staff_meal" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "staff_meal" })}>Karyawan</button>
                 </div>
                 <OrderLines items={draft.items} onChange={(items) => setDraft({ ...draft, items })} />
+                {catalog.length > 0 && (
+                  <select className="field" value="" aria-label="Tambah menu ke catatan" onChange={(event) => {
+                    const menu = catalog.find((m) => m.id === event.target.value);
+                    if (!menu) return;
+                    setDraft({ ...draft, items: mergeItems(draft.items, [{ menuId: menu.id, name: menu.name, qty: 1, price: menu.price }]) });
+                  }}>
+                    <option value="">+ Tambah menu lain…</option>
+                    {catalog.map((m) => <option key={m.id} value={m.id}>{m.name} ({rupiah(m.price)})</option>)}
+                  </select>
+                )}
                 <div className="row">
                   <button className="btn btn-primary" onClick={saveEdit}>Simpan {rupiah(sumItems(draft.items))}</button>
                   <button className="btn btn-ghost" onClick={() => setEditing(null)}>Batal</button>
@@ -298,6 +436,8 @@ export default function Owner() {
                   <span className="tx-meta" style={{ display: "block" }}>
                     {t.type === "staff_meal" && <span className="tag tag-staff"><Icon name="utensils" size={10} /> Karyawan</span>}
                     {t.source === "kasir" && <span className="tag tag-modal">Kasir</span>}
+                    {t.paymentMethod === "qris" && <span className="tag tag-sale">QRIS</span>}
+                    {t.paymentMethod === "tunai" && <span className="tag tag-modal">Tunai</span>}
                     {t.items.map((i) => `${i.name} x${i.qty}`).join(", ")} · {rupiah(t.total)}
                   </span>
                 </span>

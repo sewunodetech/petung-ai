@@ -63,7 +63,7 @@ Referensi: [`.env.example`](.env.example). Simpan nilai lokal di `be/.env` yang 
 | Variabel | Default | Kegunaan |
 | --- | --- | --- |
 | `ADDR` | `127.0.0.1:8000` | Alamat listener. |
-| `CORS_ORIGIN` | `http://localhost:3000` | Origin frontend; wildcard `*` ditolak. |
+| `CORS_ORIGIN` | `http://localhost:3000` | Daftar origin frontend dipisahkan koma; wildcard `*` ditolak. Nilai satu origin tetap kompatibel. |
 | `TEMP_DIR` | `./tmp` | Upload/WAV sementara; gunakan disk, bukan tmpfs untuk host RAM kecil. |
 | `MAX_REQUESTS` | `12` | Batas request aktif termasuk antrean, rentang 1–64. |
 | `GOMEMLIMIT` | Default runtime Go | Soft limit runtime Go; tidak membatasi Whisper/ffmpeg. |
@@ -159,3 +159,5 @@ make build # binary statis, tanpa dependensi modul eksternal
 ```
 
 Tes mencakup transkripsi dengan executable stub, kontrak respons, file sementara pada sukses/gagal, pembatalan antrean, multipart sidecar, CORS, spesifikasi Swagger, dan 404 untuk endpoint lama. Inferensi model nyata membutuhkan binary/model lokal.
+
+Untuk akses produksi dan development bersamaan, isi `CORS_ORIGIN=https://petung-ai.vercel.app,http://localhost:3000` di `be/.env`, lalu restart backend. Origin dicocokkan persis termasuk skema dan port; jangan tambahkan path atau trailing slash.
