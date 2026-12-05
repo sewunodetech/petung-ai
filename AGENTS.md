@@ -34,6 +34,7 @@ Menyimpan satu baris per transaksi. Semua kolom selain primary key memiliki cons
 | `id` | `TEXT PRIMARY KEY` | ID acak server, 32 karakter heksadesimal. |
 | `type` | `TEXT` | `sale`, `staff_meal`, `belanja_modal`, atau `operasional`, dibatasi oleh SQL CHECK. |
 | `at` | `TEXT` | Waktu transaksi ISO 8601 sesuai input yang divalidasi. |
+| `created_at` | `TEXT` | Waktu pencatatan transaksi oleh server dalam ISO 8601 UTC, dikembalikan API sebagai `createdAt` dan dipertahankan saat PATCH. SQL memakai `NOT NULL DEFAULT ''`. |
 | `at_utc` | `TEXT` | Waktu UTC dengan sembilan digit pecahan detik untuk pengurutan dan filter. |
 | `items` | `TEXT` | Array JSON valid, dibatasi oleh SQL CHECK. Struktur item dijelaskan di bawah. |
 | `total` | `INTEGER` | Total rupiah yang dihitung server dari item. SQL CHECK membatasi nilai minimal nol. |
@@ -42,7 +43,7 @@ Menyimpan satu baris per transaksi. Semua kolom selain primary key memiliki cons
 | `transcript` | `TEXT` | Teks hasil transkripsi opsional. |
 | `payment_method` | `TEXT` | Metode pembayaran. API menerima string kosong, `tunai`, atau `qris`, dengan nama field `paymentMethod`. |
 
-Indeks transaksi yang tersedia adalah `transactions_at(at_utc)` dan `transactions_type_at(type, at_utc)`. Filter `from` inklusif dan `to` eksklusif. Daftar diurutkan berdasarkan waktu terbaru.
+Indeks transaksi yang tersedia adalah `transactions_at(at_utc)` dan `transactions_type_at(type, at_utc)`. Filter `from` inklusif dan `to` eksklusif. Filter `type` menerima satu tipe, atau `types` menerima daftar tipe dipisahkan koma. Keduanya dipakai bergantian. Parameter `limit` menerima integer 1–5000 dan diterapkan di SQL sebelum pemeriksaan batas ukuran respons 2 MiB. Tanpa `limit`, batas 5000 baris tetap berlaku. Daftar diurutkan berdasarkan `at_utc DESC,created_at DESC,id`.
 
 Setiap objek dalam `items` memiliki struktur berikut. Validasi aplikasi membatasi satu transaksi menjadi 1–100 item.
 
@@ -76,6 +77,12 @@ Seed awal berasal dari `SEED_MENU` di [frontend/src/lib/menu.ts](frontend/src/li
 | Kolom | Tipe SQLite | Arti |
 | --- | --- | --- |
 | `name` | `TEXT PRIMARY KEY` | Nama unik pekerjaan inisialisasi atau migrasi yang sudah selesai. |
+
+Penanda `transaction_created_at_v1` digunakan Next.js untuk menambahkan kolom `created_at` pada database lama dan mengisi nilai kosong dari `at`, karena waktu pencatatan historis tidak tersedia. Migrasi berjalan dalam transaksi SQL dan mempertahankan nominal serta tanggal bisnis transaksi. Database baru langsung memiliki kolom tersebut. Implementasi Go belum memakai kolom ini.
+
+Penulis lama yang mengosongkan `created_at` tetap dapat dibaca dengan fallback ke `at`. API menolak `createdAt` kiriman klien.
+
+Foto struk memakai tanggal hasil ekstraksi yang dapat dikoreksi di FE, dengan fallback hari ini di WIB. Nilai `at` disimpan pada pukul 00.00 WIB tanggal pilihan dan dipakai untuk laporan. `created_at` tetap memakai waktu penyimpanan sesungguhnya.
 
 Penanda `menu_seed_v1` digunakan Next.js untuk seed menu. Implementasi Go memakai `legacy_json_v1` untuk impor file transaksi JSON lama sekali saja. Penanda impor tersebut mencegah transaksi yang sudah dihapus atau diedit muncul kembali dari file backup saat restart.
 

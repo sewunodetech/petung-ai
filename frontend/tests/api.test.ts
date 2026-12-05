@@ -7,9 +7,12 @@ import path from "node:path";
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import { GET, POST, PATCH, DELETE } from "../src/app/api/[...path]/route";
 import { getMenu } from "../src/lib/server/menu";
-import { database } from "../src/lib/server/db";
+import { receiptTimestamp } from "../src/lib/date";
+import { createClient } from "@libsql/client";
+import { database, migrateCreatedAt } from "../src/lib/server/db";
 import { summarize } from "../src/lib/server/store";
 import { timeKey } from "../src/lib/server/validation";
+import type { Transaction } from "../src/lib/api/types";
 import { liveApi } from "../src/lib/api/live";
 
 const folder = mkdtempSync(path.join(tmpdir(), "petung-next-"));
@@ -247,5 +250,101 @@ test("menu cache expires after 30 seconds and recovers from a failed refresh", a
     Date.now = now;
     await db.execute("UPDATE menu_items SET price=5000 WHERE id='nasi'");
     await getMenu({ fresh: true });
+  }
+});
+
+
+test("receipt business dates drive WIB reports while server insertion time remains immutable", async () => {
+  const before = Date.now();
+  const response = await call("POST", "v1/transactions", {
+    ...sale, type: "belanja_modal", source: "receipt", at: receiptTimestamp("2026-12-04"),
+  });
+  assert.equal(response.status, 201);
+  const tx = await response.json();
+  assert.equal(tx.at, "2026-12-04T00:00:00+07:00");
+  assert(Date.parse(tx.createdAt) >= before && Date.parse(tx.createdAt) <= Date.now());
+  const summary = await summarize("daily", new Date("2026-12-05T05:00:00Z"));
+  assert.equal(summary.buckets[5].belanjaModal, 10000);
+  assert.equal(summary.buckets[6].belanjaModal, 0);
+  const changed = await call("PATCH", `v1/transactions/${tx.id}`, { at: receiptTimestamp("2026-12-03") });
+  assert.equal(changed.status, 200);
+  assert.equal((await changed.json()).createdAt, tx.createdAt);
+  assert.equal((await call("POST", "v1/transactions", { ...sale, createdAt: "2000-01-01T00:00:00Z" })).status, 400);
+  assert.equal((await call("PATCH", `v1/transactions/${tx.id}`, { createdAt: "2000-01-01T00:00:00Z" })).status, 400);
+  await call("DELETE", `v1/transactions/${tx.id}`);
+});
+
+test("created_at migration preserves historical transactions and can run again", async () => {
+  const db = createClient({ url: `file:${folder}/legacy.db` });
+  try {
+    await db.executeMultiple(`CREATE TABLE transactions (
+      id TEXT PRIMARY KEY, type TEXT NOT NULL, at TEXT NOT NULL, at_utc TEXT NOT NULL,
+      items TEXT NOT NULL, total INTEGER NOT NULL, source TEXT NOT NULL,
+      note TEXT NOT NULL, transcript TEXT NOT NULL, payment_method TEXT NOT NULL
+    ); CREATE TABLE migrations (name TEXT PRIMARY KEY);`);
+    await db.execute({
+      sql: "INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?)",
+      args: ["old", "sale", sale.at, timeKey(sale.at), JSON.stringify(sale.items), 10000, "voice", "", "", ""],
+    });
+    await migrateCreatedAt(db);
+    const first = (await db.execute("SELECT * FROM transactions")).rows[0];
+    assert.equal(first.created_at, sale.at);
+    assert.equal(first.at, sale.at);
+    assert.equal(first.total, 10000);
+    await db.execute("UPDATE transactions SET created_at='2026-12-05T10:00:00Z'");
+    await migrateCreatedAt(db);
+    const second = (await db.execute("SELECT * FROM transactions")).rows[0];
+    assert.equal(second.created_at, "2026-12-05T10:00:00Z");
+    assert.equal((await db.execute("SELECT count(*) AS count FROM migrations WHERE name='transaction_created_at_v1'")).rows[0].count, 1);
+  } finally { db.close(); }
+});
+
+test("expense limit applies in SQL before the response size guard", async () => {
+  const db = await database();
+  await db.execute({
+    sql: `WITH RECURSIVE sequence(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM sequence WHERE n<6000)
+      INSERT INTO transactions (id,type,at,at_utc,items,total,source,note,transcript,payment_method,created_at)
+      SELECT printf('%032x',1000000+n), CASE WHEN n%2=0 THEN 'belanja_modal' ELSE 'operasional' END,
+        strftime('%Y-%m-%dT%H:%M:%SZ','2026-12-01','+'||n||' seconds'),
+        strftime('%Y-%m-%dT%H:%M:%S.000000000Z','2026-12-01','+'||n||' seconds'),
+        ?,5000,'receipt','recent-expense-fixture',printf('%0600d',0),'','2026-12-05T00:00:00Z'
+      FROM sequence`,
+    args: [JSON.stringify([{ name: "Beras", qty: 1, price: 5000 }])],
+  });
+  const recentSale = await (await call("POST", "v1/transactions", { ...sale, at: "2030-01-01T00:00:00Z" })).json();
+  try {
+    assert.equal((await call("GET", "v1/transactions")).status, 400);
+    const response = await call("GET", "v1/transactions?types=belanja_modal,operasional&limit=6");
+    assert.equal(response.status, 200);
+    const recent = await response.json();
+    assert.equal(recent.length, 6);
+    assert.deepEqual(recent.map((row: Transaction) => row.id), Array.from({ length: 6 }, (_, i) => (1006000-i).toString(16).padStart(32,"0")));
+    assert(recent.every((row: Transaction) => row.type === "belanja_modal" || row.type === "operasional"));
+    const legacy = await call("GET", "v1/transactions?type=sale");
+    assert.equal(legacy.status, 200);
+    assert.equal((await legacy.json())[0].id, recentSale.id);
+    for (const query of ["limit=0", "limit=-1", "limit=6.5", "limit=5001", "limit=", "types=", "types=sale,nope", "type=sale&types=sale"]) {
+      assert.equal((await call("GET", `v1/transactions?${query}`)).status, 400, query);
+    }
+  } finally {
+    await db.execute("DELETE FROM transactions WHERE note='recent-expense-fixture'");
+    await call("DELETE", `v1/transactions/${recentSale.id}`);
+  }
+});
+
+
+test("receipts on the same business date show the newest insertion first", async () => {
+  const db = await database();
+  const first = await (await call("POST", "v1/transactions", { ...sale, type: "operasional", at: receiptTimestamp("2026-12-04") })).json();
+  const second = await (await call("POST", "v1/transactions", { ...sale, type: "operasional", at: receiptTimestamp("2026-12-04") })).json();
+  try {
+    await db.execute({ sql: "UPDATE transactions SET created_at=? WHERE id=?", args: ["2026-12-05T08:00:00.000Z", first.id] });
+    await db.execute({ sql: "UPDATE transactions SET created_at=? WHERE id=?", args: ["2026-12-05T09:00:00.000Z", second.id] });
+    const response = await call("GET", "v1/transactions?types=belanja_modal,operasional&limit=1");
+    assert.equal(response.status, 200);
+    assert.equal((await response.json())[0].id, second.id);
+  } finally {
+    await call("DELETE", `v1/transactions/${first.id}`);
+    await call("DELETE", `v1/transactions/${second.id}`);
   }
 });

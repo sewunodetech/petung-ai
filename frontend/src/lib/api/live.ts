@@ -44,7 +44,7 @@ export const liveApi: PetungApi = {
   },
   parseOrder: (text, context) => req("/v1/orders/parse", json({ text, context })),
   parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
-  listTransactions: (p = {}) => req(`/v1/transactions${qs(p)}`),
+  listTransactions: (p = {}) => req(`/v1/transactions${qs({ from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`),
   createTransaction: (tx) => req("/v1/transactions", json(tx)),
   updateTransaction: (id, patch) => req(`/v1/transactions/${id}`, json(patch, "PATCH")),
   deleteTransaction: (id) => req(`/v1/transactions/${id}`, { method: "DELETE" }),

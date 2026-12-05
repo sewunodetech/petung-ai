@@ -40,7 +40,8 @@ async function openDatabase() {
         items TEXT NOT NULL CHECK(json_valid(items) AND json_type(items) = 'array'),
         total INTEGER NOT NULL CHECK(total >= 0),
         source TEXT NOT NULL CHECK(source IN ('kasir','voice','receipt','manual')),
-        note TEXT NOT NULL, transcript TEXT NOT NULL, payment_method TEXT NOT NULL
+        note TEXT NOT NULL, transcript TEXT NOT NULL, payment_method TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT ''
       )`,
       "CREATE INDEX IF NOT EXISTS transactions_at ON transactions(at_utc)",
       "CREATE INDEX IF NOT EXISTS transactions_type_at ON transactions(type, at_utc)",
@@ -60,9 +61,30 @@ async function openDatabase() {
       })),
       "INSERT INTO migrations(name) VALUES ('menu_seed_v1') ON CONFLICT(name) DO NOTHING",
     ], "write");
+    await migrateCreatedAt(db);
     return db;
   } catch (error) {
     db.close();
     throw error;
+  }
+}
+
+export async function migrateCreatedAt(db: Client) {
+  const transaction = await db.transaction("write");
+  try {
+    const applied = await transaction.execute("SELECT name FROM migrations WHERE name='transaction_created_at_v1'");
+    if (!applied.rows.length) {
+      const columns = await transaction.execute("PRAGMA table_info(transactions)");
+      if (!columns.rows.some((column) => column.name === "created_at")) {
+        await transaction.execute("ALTER TABLE transactions ADD COLUMN created_at TEXT NOT NULL DEFAULT ''");
+      }
+      // Historical insertion times are unavailable. Keep the recorded transaction
+      // time as a fallback and preserve all existing amounts and business dates.
+      await transaction.execute("UPDATE transactions SET created_at=at WHERE created_at=''");
+      await transaction.execute("INSERT INTO migrations(name) VALUES ('transaction_created_at_v1')");
+    }
+    await transaction.commit();
+  } finally {
+    transaction.close();
   }
 }

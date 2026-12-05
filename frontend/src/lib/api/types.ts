@@ -24,6 +24,7 @@ export type TxSource = "kasir" | "voice" | "receipt" | "manual";
 
 export interface Transaction {
   id: string;
+  createdAt: string; // server insertion time, independent of business date
   type: TxType;
   at: string; // ISO timestamp
   items: LineItem[];
@@ -34,7 +35,7 @@ export interface Transaction {
   paymentMethod?: "tunai" | "qris";
 }
 
-export type NewTransaction = Omit<Transaction, "id" | "total"> & { total?: number };
+export type NewTransaction = Omit<Transaction, "id" | "total" | "createdAt"> & { total?: number };
 
 export interface ParsedOrder {
   /** Total computed by the server from canonical menu prices. */
@@ -75,12 +76,20 @@ export interface Summary {
   totals: Omit<SummaryBucket, "label" | "start"> & { saleCount: number; staffMeals: number };
 }
 
+export interface TransactionFilters {
+  from?: string;
+  to?: string;
+  type?: TxType;
+  types?: TxType[];
+  limit?: number;
+}
+
 export interface PetungApi {
   getMenu(): Promise<MenuItem[]>;
   transcribe(audio: Blob): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;
-  listTransactions(params?: { from?: string; to?: string; type?: TxType }): Promise<Transaction[]>;
+  listTransactions(params?: TransactionFilters): Promise<Transaction[]>;
   createTransaction(tx: NewTransaction): Promise<Transaction>;
   updateTransaction(id: string, patch: Partial<NewTransaction>): Promise<Transaction>;
   deleteTransaction(id: string): Promise<void>;

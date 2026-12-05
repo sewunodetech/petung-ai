@@ -43,3 +43,9 @@ Hentikan service sebelum menyalin seluruh `.local/libsql/data/` ke lokasi backup
 ## Verifikasi setup
 
 Koneksi `@libsql/client` sudah diuji untuk membuat tabel, menulis, membaca, dan menghapus tabel uji. Data uji tetap terbaca setelah service direstart. Request anonim dan token invalid ditolak dengan HTTP `401`. Tabel uji sudah dibersihkan.
+
+## Diagnosis `API processing failed LibsqlError`
+
+Log ini hanya menampilkan nama error; periksa `journalctl --user -u petung-libsql.service -n 50 --no-pager` untuk alasan penolakan server. `401 Unauthorized, AuthError(JwtInvalid)` berarti token pada request ditolak oleh server. Pastikan environment Vercel `TURSO_DATABASE_URL` mengarah ke tunnel HTTPS server yang benar dan `TURSO_AUTH_TOKEN` sama dengan nilai di `.local/libsql/client.env`, tanpa tanda kutip tambahan. Terapkan pada environment deployment yang digunakan (Production atau Preview), lalu deploy ulang. Jangan menaruh token dalam log atau Git.
+
+Koneksi lokal dan tunnel yang berhasil dengan token dari file tersebut tidak membuktikan environment deployment sudah cocok. Uji endpoint `/api/v1/menu`, `/api/v1/transactions`, dan `/api/v1/summary` pada deployment setelah memperbarui konfigurasi. Endpoint `/api/healthz` tidak menguji database.

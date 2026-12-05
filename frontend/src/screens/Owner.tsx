@@ -1,11 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
-import { api, type LineItem, type Transaction } from "@/lib/api";
+import { api, type LineItem, type MenuItem, type Transaction } from "@/lib/api";
 import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
-import { OrderLines } from "@/components/OrderLines";
+import { recordVoiceOrder, saveVoiceDraft, type VoiceDraft } from "@/lib/voiceOrders";
+import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { LoadMore, usePaged } from "@/components/LoadMore";
 
@@ -25,33 +26,69 @@ export default function Owner() {
   const [draft, setDraft] = useState<{ items: LineItem[]; type: Transaction["type"] } | null>(null);
   const [pending, setPending] = useState(0);
   const [heard, setHeard] = useState("");
+  const [menu, setMenu] = useState<MenuItem[]>([]);
+  const [reviews, setReviews] = useState<VoiceDraft[]>([]);
+  const [savingReviews, setSavingReviews] = useState<string[]>([]);
+  const reviewLocks = useRef(new Set<string>());
   const toast = useToast();
 
   const refresh = useCallback(async () => {
     // Warm the menu cache while loading today's transactions.
-    const [all] = await Promise.all([api.listTransactions({ from: startOfToday() }), api.getMenu()]);
+    const [all, menu] = await Promise.all([api.listTransactions({ from: startOfToday() }), api.getMenu()]);
+    setMenu(menu);
     setList(all.filter((t) => t.type === "sale" || t.type === "staff_meal"));
   }, []);
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { refresh().catch((e) => toast.show((e as Error).message)); }, [refresh]);
 
   const record = async (text: string) => {
     if (!text.trim()) return;
     setHeard(text);
     setPending((p) => p + 1);
     try {
-      const r = await api.parseOrder(text, "owner");
-      if (!r.items.length) { toast.show(`Hmm, belum paham: “${text}”`); return; }
-      const type = forceStaff || r.kind === "staff_meal" ? "staff_meal" : "sale";
-      const tx = await api.createTransaction({
-        type, at: new Date().toISOString(), items: r.items, source: "voice", transcript: text,
-        note: type === "staff_meal" ? "Konsumsi karyawan" : undefined,
-      });
-      setList((l) => [tx, ...l]);
-      toast.show(`Tercatat. ${r.items.map((i) => `${i.name} ${i.qty}`).join(", ")}, ${rupiah(tx.total)}`);
+      const result = await recordVoiceOrder(api, text, forceStaff);
+      if (result.kind === "review") {
+        setReviews((entries) => [...entries, result.draft]);
+        toast.show("Ada ucapan yang perlu diperiksa. Draft sudah disiapkan.");
+        return;
+      }
+      if (result.kind === "empty") { toast.show(`Hmm, belum paham: “${text}”`); return; }
+      setList((entries) => [result.transaction, ...entries]);
+      toast.show(`Tercatat. ${rupiah(result.transaction.total)}`);
     } catch (e) {
       toast.show((e as Error).message);
     } finally {
       setPending((p) => p - 1);
+    }
+  };
+
+  const updateReview = (reviewId: string, patch: Partial<VoiceDraft>) => {
+    setReviews((entries) => entries.map((entry) => entry.reviewId === reviewId ? { ...entry, ...patch } : entry));
+  };
+  const matchWord = (reviewId: string, wordIndex: number, menuId: string) => {
+    const item = menu.find((entry) => entry.id === menuId);
+    if (!item) return;
+    setReviews((entries) => entries.map((entry) => entry.reviewId === reviewId ? {
+      ...entry,
+      items: mergeItems(entry.items, [{ menuId: item.id, name: item.name, price: item.price, qty: 1 }]),
+      unmatched: entry.unmatched.filter((_, index) => index !== wordIndex),
+    } : entry));
+  };
+  const confirmReview = async (entry: VoiceDraft) => {
+    if (reviewLocks.current.has(entry.reviewId)) return;
+    reviewLocks.current.add(entry.reviewId);
+    setSavingReviews((ids) => [...ids, entry.reviewId]);
+    try {
+      const tx = await saveVoiceDraft(api, {
+        ...entry, note: entry.type === "staff_meal" ? "Konsumsi karyawan" : undefined,
+      });
+      setList((entries) => [tx, ...entries]);
+      setReviews((entries) => entries.filter((draft) => draft.reviewId !== entry.reviewId));
+      toast.show(`Tercatat. ${rupiah(tx.total)}`);
+    } catch (e) {
+      toast.show((e as Error).message);
+    } finally {
+      reviewLocks.current.delete(entry.reviewId);
+      setSavingReviews((ids) => ids.filter((id) => id !== entry.reviewId));
     }
   };
 
@@ -113,6 +150,37 @@ export default function Owner() {
             ))}
           </div>
         </section>
+
+        {reviews.map((entry) => (
+          <fieldset key={entry.reviewId} className="card stack" disabled={savingReviews.includes(entry.reviewId)} style={{ minWidth: 0, margin: 0 }}>
+            <legend className="bold">Periksa ucapan</legend>
+            <div>“{entry.transcript}”</div>
+            <label className="stack small" style={{ gap: 4 }}>
+              Jenis catatan
+              <select className="field" value={entry.type} onChange={(e) => updateReview(entry.reviewId, { type: e.target.value as VoiceDraft["type"] })}>
+                <option value="sale">Penjualan</option>
+                <option value="staff_meal">Konsumsi karyawan</option>
+              </select>
+            </label>
+            {entry.unmatched.map((word, index) => (
+              <label key={`${index}-${word}`} className="stack small" style={{ gap: 4 }}>
+                Belum dikenali · {word}
+                <select className="field" value="" onChange={(e) => matchWord(entry.reviewId, index, e.target.value)}>
+                  <option value="">Cocokkan ke menu…</option>
+                  {menu.map((item) => <option key={item.id} value={item.id}>{item.name} · {rupiah(item.price)}</option>)}
+                </select>
+              </label>
+            ))}
+            <OrderLines items={entry.items} onChange={(items) => updateReview(entry.reviewId, { items })} />
+            <div className="row between"><span>Total</span><span className="bold">{rupiah(sumItems(entry.items))}</span></div>
+            <div className="row">
+              <button className="btn btn-primary" disabled={!entry.items.length} onClick={() => confirmReview(entry)}>
+                {savingReviews.includes(entry.reviewId) ? "Menyimpan…" : entry.unmatched.length ? "Simpan item yang dikenali" : "Simpan catatan"}
+              </button>
+              <button className="btn btn-ghost" onClick={() => setReviews((entries) => entries.filter((draft) => draft.reviewId !== entry.reviewId))}>Buang draft</button>
+            </div>
+          </fieldset>
+        ))}
 
         <section className="card">
           <div className="row between" style={{ alignItems: "baseline" }}>

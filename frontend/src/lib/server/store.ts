@@ -7,7 +7,7 @@ import { database } from "./db";
 import { ApiError, fields } from "./http";
 import { timeKey, txFields, txTypes, validateTransaction } from "./validation";
 
-const columns = "id, type, at, items, total, source, note, transcript, payment_method";
+const columns = "id, type, at, items, total, source, note, transcript, payment_method, created_at";
 const idPattern = /^[a-f0-9]{32}$/;
 
 // Local SQLite uses a synchronous driver. Serialize writes so a waiting lock
@@ -21,7 +21,7 @@ function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
 
 function decode(row: Row): Transaction {
   return {
-    id: String(row.id), type: row.type as Transaction["type"], at: String(row.at),
+    id: String(row.id), createdAt: String(row.created_at || row.at), type: row.type as Transaction["type"], at: String(row.at),
     items: JSON.parse(String(row.items)), total: Number(row.total), source: row.source as Transaction["source"],
     ...(row.note ? { note: String(row.note) } : {}),
     ...(row.transcript ? { transcript: String(row.transcript) } : {}),
@@ -31,14 +31,18 @@ function decode(row: Row): Transaction {
 
 function values(tx: Transaction): InValue[] {
   return [tx.id, tx.type, tx.at, JSON.stringify(tx.items), tx.total, tx.source,
-    tx.note ?? "", tx.transcript ?? "", tx.paymentMethod ?? "", timeKey(tx.at)];
+    tx.note ?? "", tx.transcript ?? "", tx.paymentMethod ?? "", tx.createdAt, timeKey(tx.at)];
 }
 
 export async function createTransaction(body: Record<string, unknown>) {
   return serializeWrite(async () => {
-    const tx: Transaction = { ...validateTransaction(body, await getMenu({ fresh: true })), id: randomBytes(16).toString("hex") };
+    const menu = await getMenu({ fresh: true });
+    const tx: Transaction = {
+      ...validateTransaction(body, menu),
+      id: randomBytes(16).toString("hex"), createdAt: new Date().toISOString(),
+    };
     const db = await database();
-    await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)`, args: values(tx) });
+    await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, args: values(tx) });
     return tx;
   });
 }
@@ -56,11 +60,11 @@ export async function patchTransaction(id: string, patch: Record<string, unknown
     try {
       const result = await transaction.execute({ sql: `SELECT ${columns} FROM transactions WHERE id = ?`, args: [id] });
       if (!result.rows.length) throw new ApiError(404, "transaksi tidak ditemukan");
-      const { id: savedId, ...saved } = decode(result.rows[0]);
-      const tx: Transaction = { ...validateTransaction({ ...saved, ...patch }, menu, patch.items === undefined ? saved.items : undefined), id: savedId };
+      const { id: savedId, createdAt, ...saved } = decode(result.rows[0]);
+      const tx: Transaction = { ...validateTransaction({ ...saved, ...patch }, menu, patch.items === undefined ? saved.items : undefined), id: savedId, createdAt };
       const args = values(tx);
       await transaction.execute({
-        sql: "UPDATE transactions SET type=?, at=?, items=?, total=?, source=?, note=?, transcript=?, payment_method=?, at_utc=? WHERE id=?",
+        sql: "UPDATE transactions SET type=?, at=?, items=?, total=?, source=?, note=?, transcript=?, payment_method=?, created_at=?, at_utc=? WHERE id=?",
         args: [...args.slice(1), id],
       });
       await transaction.commit();
@@ -84,6 +88,14 @@ export async function listTransactions(params: URLSearchParams) {
   const from = params.get("from");
   const to = params.get("to");
   const kind = params.get("type");
+  const multiple = params.get("types");
+  const limitValue = params.get("limit");
+  const limit = limitValue === null ? undefined : Number(limitValue);
+  if (limit !== undefined && (!/^\d+$/.test(limitValue ?? "") || !Number.isInteger(limit) || limit < 1 || limit > 5000)) {
+    throw new ApiError(400, "limit harus integer 1..5000");
+  }
+  if (kind && multiple !== null) throw new ApiError(400, "gunakan salah satu type atau types");
+  const kinds = multiple === null ? (kind ? [kind] : []) : multiple.split(",");
   const clauses: string[] = [];
   const args: InValue[] = [];
   const fromKey = from ? timeKey(from) : "";
@@ -91,22 +103,29 @@ export async function listTransactions(params: URLSearchParams) {
   if (fromKey && toKey && fromKey >= toKey) throw new ApiError(400, "from harus sebelum to");
   if (fromKey) { clauses.push("at_utc >= ?"); args.push(fromKey); }
   if (toKey) { clauses.push("at_utc < ?"); args.push(toKey); }
-  if (kind) {
-    if (!txTypes.includes(kind as Transaction["type"])) throw new ApiError(400, "type tidak valid");
-    clauses.push("type = ?"); args.push(kind);
+  if (kinds.length) {
+    if (kinds.length > txTypes.length || kinds.some((value) => !txTypes.includes(value as Transaction["type"]))) {
+      throw new ApiError(400, "type tidak valid");
+    }
+    clauses.push(`type IN (${kinds.map(() => "?").join(",")})`);
+    args.push(...kinds);
   }
   const db = await database();
   // Check size in SQL before materializing item arrays in server memory.
   const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
   const transaction = await db.transaction("read");
   try {
+    const selection = `FROM transactions${where} ORDER BY at_utc DESC, created_at DESC, id`;
+    const bounded = limit === undefined ? selection : selection + " LIMIT ?";
+    const boundedArgs = limit === undefined ? args : [...args, limit];
     const stats = await transaction.execute({
-      sql: `SELECT count(*) AS count, coalesce(sum(length(CAST(items AS BLOB)) + length(CAST(note AS BLOB)) + length(CAST(transcript AS BLOB)) + 256), 0) AS bytes FROM transactions${where}`, args,
+      sql: `SELECT count(*) AS count, coalesce(sum(length(CAST(items AS BLOB)) + length(CAST(note AS BLOB)) + length(CAST(transcript AS BLOB)) + 256), 0) AS bytes FROM (SELECT items,note,transcript ${bounded})`,
+      args: boundedArgs,
     });
     if (Number(stats.rows[0].count) > 5000 || Number(stats.rows[0].bytes) > 2 * 1024 * 1024) {
       throw new ApiError(400, "hasil terlalu banyak; gunakan filter from/to yang lebih sempit");
     }
-    const result = await transaction.execute({ sql: `SELECT ${columns} FROM transactions${where} ORDER BY at_utc DESC, id LIMIT 5000`, args });
+    const result = await transaction.execute({ sql: `SELECT ${columns} ${selection} LIMIT ?`, args: [...args, limit ?? 5000] });
     await transaction.commit();
     return result.rows.map(decode);
   } finally {

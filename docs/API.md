@@ -22,7 +22,7 @@ The Go implementation also provides interactive Swagger UI: **`GET /docs`**. Imp
 ```ts
 LineItem    { menuId?: string; name: string; qty: number; unit?: string; price: number }   // price = unit price
 Transaction { id; type: "sale" | "staff_meal" | "belanja_modal" | "operasional"; at; items: LineItem[];
-              total; source: "kasir" | "voice" | "receipt" | "manual"; note?; transcript?; paymentMethod?: "tunai" | "qris" }
+              total; createdAt; source: "kasir" | "voice" | "receipt" | "manual"; note?; transcript?; paymentMethod?: "tunai" | "qris" }
 MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" | "tambahan"; aliases: string[] }
 ```
 
@@ -83,7 +83,7 @@ Liveness only: `{ "status": "ok", "sttMode": "cli", "llmConfigured": false }`. D
   "total": 414000
 }
 ```
-The frontend lets the owner correct the items, then saves them with `POST /v1/transactions` as `belanja_modal`.
+The frontend lets the owner correct the items and receipt date (defaulting to today in WIB when unreadable), then saves them with `POST /v1/transactions` as `belanja_modal` or `operasional`. In Next.js, `at` is midnight WIB on the selected receipt date. Server-generated `createdAt` records insertion time independently.
 
 ### Transactions
 | Method | Path | Body | Response |
@@ -92,6 +92,10 @@ The frontend lets the owner correct the items, then saves them with `POST /v1/tr
 | POST | `/v1/transactions` | `Transaction` without `id` (`total` optional, server computes) | `Transaction` |
 | PATCH | `/v1/transactions/:id` | partial `Transaction` | `Transaction` |
 | DELETE | `/v1/transactions/:id` | — | `204` |
+
+Next.js also supports `GET /v1/transactions?types=belanja_modal,operasional&limit=6`. `types` is a comma-separated list of supported transaction types, used in place of `type`. `limit` is an integer from 1 to 5000. SQL filtering, newest-first ordering, and limiting happen before the response size check. Existing requests without `limit` retain the 5000-record guard.
+
+Next.js transaction responses include immutable server-generated `createdAt`. POST and PATCH reject client-supplied `createdAt`. Existing records use their original `at` as the migration fallback. The separate Go implementation retains its existing transaction contract.
 
 ### `GET /v1/summary?range=daily|weekly`
 `daily` = last 7 days, one bucket per day. `weekly` = last 2 weeks, one bucket per week.
