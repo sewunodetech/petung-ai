@@ -600,4 +600,48 @@ test("summarizeOwnerBatch extracts paymentMethod, splits multi-customer rush bat
   assert.equal(dupData.duplicateOfId, "tx-recent-1");
   assert.equal(dupData.paymentMethod, "qris");
   assert.deepEqual(dupData.items, []);
+
+  // 3. Safety net rescues clear orders if the LLM falsely returns "Bukan transaksi",
+  // while still ignoring pure cancellations or non-order chatter.
+  process.env.LLM_URL = await provider((_req, res) => completion(res, {
+    summary: "Bukan transaksi",
+    kind: "sale",
+    paymentMethod: "",
+    duplicateOfId: "",
+    items: [],
+    unmatched: [],
+  }));
+  const catalogWithRendang = [
+    ...catalog,
+    { id: "rendang", name: "Rendang", price: 18000, category: "lauk", aliases: ["rendang"], active: true },
+  ];
+
+  const rescued1 = await (await call("POST", "v1/owner/batches/summarize", {
+    batchId: "b-rescue-1",
+    text: "Oke, Nasi Ayam 2 ya.",
+    catalog: catalogWithRendang,
+  })).json();
+  assert.deepEqual(rescued1.items.map((i: { menuId: string; qty: number }) => [i.menuId, i.qty]), [["nasi", 1]]);
+  assert.deepEqual(rescued1.unmatched, ["ayam"]);
+
+  const rescued2 = await (await call("POST", "v1/owner/batches/summarize", {
+    batchId: "b-rescue-2",
+    text: "mau beli nasi putih sama rendang minumnya s-t",
+    catalog: catalogWithRendang,
+  })).json();
+  assert.deepEqual(rescued2.items.map((i: { menuId: string; qty: number }) => [i.menuId, i.qty]), [["nasi", 1], ["rendang", 1]]);
+
+  const ignoredCancel = await (await call("POST", "v1/owner/batches/summarize", {
+    batchId: "b-ignore-cancel",
+    text: "nggak jadi nasi rendang, batal",
+    catalog: catalogWithRendang,
+  })).json();
+  assert.deepEqual(ignoredCancel.items, []);
+
+  const ignoredChatter = await (await call("POST", "v1/owner/batches/summarize", {
+    batchId: "b-ignore-chatter",
+    text: "rendang di sini enak ya",
+    catalog: catalogWithRendang,
+  })).json();
+  assert.deepEqual(ignoredChatter.items, []);
 });
