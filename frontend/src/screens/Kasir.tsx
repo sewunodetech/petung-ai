@@ -19,6 +19,7 @@ export default function Kasir() {
   const [pay, setPay] = useState<"tunai" | "qris">("tunai");
   const [saving, setSaving] = useState(false);
   const [typed, setTyped] = useState("");
+  const [sheet, setSheet] = useState(false);
   const toast = useToast();
 
   useEffect(() => { api.getMenu().then(setMenu); }, []);
@@ -43,6 +44,7 @@ export default function Kasir() {
 
   const voice = useVoice({ onFinal: handleText });
   const total = sumItems(cart);
+  const count = cart.reduce((n, c) => n + c.qty, 0);
   const qtyOf = (id: string) => cart.find((c) => c.menuId === id)?.qty ?? 0;
   const grouped = useMemo(() => {
     const g = new Map<string, MenuItem[]>();
@@ -58,7 +60,7 @@ export default function Kasir() {
         paymentMethod: pay, transcript: heard || undefined,
       });
       toast.show(`Lunas ${rupiah(total)}. Mantap, tercatat!`);
-      setCart([]); setHeard(""); setUnmatched([]);
+      setCart([]); setHeard(""); setUnmatched([]); setSheet(false);
     } catch (e) {
       toast.show((e as Error).message);
     } finally {
@@ -67,7 +69,7 @@ export default function Kasir() {
   };
 
   return (
-    <div className="split">
+    <div className="stack kasir">
       <div className="stack">
         <section className="card stack" aria-label="Pesan dengan suara">
           <div className="row" style={{ gap: 16 }}>
@@ -113,25 +115,36 @@ export default function Kasir() {
         </section>
       </div>
 
-      <aside className="card stack" aria-label="Pesanan">
-        <div className="row between">
-          <div className="section-title" style={{ margin: 0 }}>Pesanan</div>
-          {cart.length > 0 && <button className="btn btn-ghost" style={{ minHeight: 36, padding: "6px 12px" }} onClick={() => { setCart([]); setHeard(""); setUnmatched([]); }}>Kosongkan</button>}
-        </div>
-        <OrderLines items={cart} onChange={setCart} />
-        <div className="row between">
-          <span className="muted">Total</span>
-          <span className="total">{rupiah(total)}</span>
-        </div>
-        <div className="seg" role="radiogroup" aria-label="Metode bayar">
-          {(["tunai", "qris"] as const).map((p) => (
-            <button key={p} type="button" role="radio" aria-checked={pay === p} className={pay === p ? "on" : ""} onClick={() => setPay(p)}>
-              {p === "tunai" ? "Tunai" : "QRIS"}
-            </button>
-          ))}
-        </div>
-        <button className="btn btn-primary btn-block" disabled={!cart.length || saving} onClick={checkout}>
-          {saving ? "Menyimpan…" : `Bayar ${rupiah(total)}`}
+      {sheet && <div className="scrim" onClick={() => setSheet(false)} aria-hidden />}
+      <aside className={`paybar ${sheet ? "open" : ""}`} aria-label="Pesanan">
+        <button type="button" className="paybar-head" onClick={() => setSheet((v) => !v)} aria-expanded={sheet}>
+          <span className="grip" aria-hidden />
+          <span className="row between" style={{ width: "100%" }}>
+            <span className="stack" style={{ gap: 0, textAlign: "left" }}>
+              <span className="small muted">{count ? `${count} item · lihat pesanan` : "Belum ada pesanan"}</span>
+              <span className="total">{rupiah(total)}</span>
+            </span>
+            <span className="small bold" style={{ color: "var(--brand)" }}>{sheet ? "Tutup" : "Detail"}</span>
+          </span>
+        </button>
+        {sheet && (
+          <div className="paybar-body stack">
+            <div className="row between">
+              <div className="section-title" style={{ margin: 0 }}>Pesanan</div>
+              {cart.length > 0 && <button className="btn btn-ghost" style={{ minHeight: 40, padding: "6px 12px" }} onClick={() => { setCart([]); setHeard(""); setUnmatched([]); setSheet(false); }}>Kosongkan</button>}
+            </div>
+            <OrderLines items={cart} onChange={setCart} />
+            <div className="seg" role="radiogroup" aria-label="Metode bayar" style={{ display: "flex" }}>
+              {(["tunai", "qris"] as const).map((p) => (
+                <button key={p} type="button" role="radio" aria-checked={pay === p} className={pay === p ? "on" : ""} style={{ flex: 1 }} onClick={() => setPay(p)}>
+                  {p === "tunai" ? "Tunai" : "QRIS"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <button className="btn btn-primary btn-block" disabled={!cart.length || saving} onClick={() => (sheet ? checkout() : setSheet(true))}>
+          {saving ? "Menyimpan…" : sheet ? `Bayar ${rupiah(total)} · ${pay === "tunai" ? "Tunai" : "QRIS"}` : "Review & Bayar"}
         </button>
       </aside>
       {toast.node}
