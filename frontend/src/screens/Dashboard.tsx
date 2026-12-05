@@ -84,7 +84,7 @@ export default function Dashboard() {
     <div className="stack">
       <Link href="/close" className={`report-action ${closeReady ? "is-ready" : ""}`}>
         <span className="report-action-icon" aria-hidden>✓</span>
-        <span><strong>Tutup Hari / Cek stok</strong><small>{closeReady ? "Draf penutupan sudah siap direview" : "Buka kapan saja untuk review lebih awal"}</small></span>
+        <span><strong>Tutup Hari</strong><small>{closeReady ? "Draf penutupan sudah siap direview" : "Buka kapan saja untuk review lebih awal"}</small></span>
         <span aria-hidden>›</span>
       </Link>
       {demo && <div className="demo-note">Mode demo · angka laporan berasal dari data contoh, bukan penutupan toko asli.</div>}

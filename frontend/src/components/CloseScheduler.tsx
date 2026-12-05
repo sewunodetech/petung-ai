@@ -181,7 +181,7 @@ export function CloseScheduler() {
 
         <div className="close-overlay-actions">
           <button type="button" className="btn btn-primary" onClick={goClose}>
-            Lanjut Tutup Hari &amp; Cek Stok
+            Lanjut Tutup Hari
           </button>
           <div className="close-overlay-subactions">
             <button type="button" className="btn btn-soft compact-btn" disabled={!summary} onClick={sendWhatsApp}>

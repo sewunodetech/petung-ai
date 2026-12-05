@@ -630,8 +630,8 @@ export default function Owner() {
 
         <section className="close-shortcut">
           <div>
-            <strong>Tutup Hari & cek stok</strong>
-            <p>Rekap penjualan, tunai/QRIS, dan stok fisik hari ini.</p>
+            <strong>Tutup Hari</strong>
+            <p>Rekap penjualan dan tunai/QRIS hari ini.</p>
           </div>
           <Link className="btn btn-primary compact-btn" href="/close">Buka</Link>
         </section>
