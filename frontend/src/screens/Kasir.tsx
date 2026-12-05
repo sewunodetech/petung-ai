@@ -86,10 +86,10 @@ export default function Kasir() {
               {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
             </div>
           </div>
-          <form className="row" onSubmit={(e) => { e.preventDefault(); handleText(typed); setTyped(""); }}>
-            <input className="field" placeholder="Atau ketik pesanan…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Ketik pesanan" />
-            <button className="btn btn-ghost" type="submit">Proses</button>
-            <button className="btn btn-ghost" type="button" onClick={() => handleText(EXAMPLE)}>Contoh</button>
+          <form className="row" style={{ flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); handleText(typed); setTyped(""); }}>
+            <input className="field" style={{ flex: "1 1 100%" }} placeholder="Atau ketik pesanan…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Ketik pesanan" />
+            <button className="btn btn-ghost" style={{ flex: 1 }} type="submit">Proses</button>
+            <button className="btn btn-ghost" style={{ flex: 1 }} type="button" onClick={() => handleText(EXAMPLE)}>Contoh</button>
           </form>
         </section>
 

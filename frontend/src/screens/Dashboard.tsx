@@ -48,27 +48,21 @@ export default function Dashboard() {
             <BarChart data={data.buckets} />
           </section>
 
-          <div className="split">
+          <div className="stack" style={{ gap: 16 }}>
             <section className="card">
               <div className="section-title">Rincian</div>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-                  <thead>
-                    <tr className="muted" style={{ textAlign: "right" }}>
-                      <th style={{ textAlign: "left", padding: "6px 4px" }}>Periode</th>
-                      <th>Pendapatan</th><th>Modal</th><th>Operasional</th><th>Laba</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.buckets.map((b) => (
-                      <tr key={b.start} style={{ textAlign: "right", borderTop: "1px solid var(--line)" }}>
-                        <td style={{ textAlign: "left", padding: "8px 4px" }} className="bold">{b.label}</td>
-                        <td>{rupiah(b.revenue)}</td><td>{rupiah(b.belanjaModal)}</td><td>{rupiah(b.operasional)}</td>
-                        <td className="bold" style={{ color: b.profit < 0 ? "var(--red)" : "var(--green)" }}>{rupiah(b.profit)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="stack" style={{ gap: 0 }}>
+                {data.buckets.map((b) => (
+                  <div key={b.start} className="rincian">
+                    <div className="row between">
+                      <span className="bold">{b.label}</span>
+                      <span className="bold" style={{ color: b.profit < 0 ? "var(--red)" : "var(--green)" }}>Laba {rupiah(b.profit)}</span>
+                    </div>
+                    <div className="row between small muted">
+                      <span>Masuk {rupiah(b.revenue)}</span><span>Modal {rupiah(b.belanjaModal)}</span><span>Ops {rupiah(b.operasional)}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
             {today && range === "daily" && (

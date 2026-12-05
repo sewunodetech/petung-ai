@@ -49,7 +49,7 @@ button { cursor: pointer; }
 .brand-chip { font-size: 12px; font-weight: 700; color: var(--brand); background: var(--brand-soft); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; }
-.stack { display: grid; gap: 12px; }
+.stack { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .row { display: flex; align-items: center; gap: 8px; }
 .between { justify-content: space-between; }
 .muted { color: var(--muted); }
@@ -128,12 +128,15 @@ button { cursor: pointer; }
 .field { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #fff; min-height: 44px; }
 .num { width: 72px; }
 
-.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.kpi { padding: 12px; }
+.rincian { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rincian:first-child { border-top: 0; }
 .kpi .label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.kpi .value { font-size: 20px; font-weight: 700; margin-top: 4px; }
+.kpi .value { font-size: 18px; font-weight: 700; margin-top: 4px; }
 .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
-.split { display: grid; gap: 16px; }
+.split { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 
 .dropzone { border: 2px dashed var(--line); border-radius: var(--radius); padding: 28px 16px; text-align: center; background: var(--card); display: grid; gap: 10px; justify-items: center; }
 .preview { width: 100%; max-height: 320px; object-fit: contain; border-radius: 12px; background: #f2ede6; }
