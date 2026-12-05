@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { getVoiceDebug, subscribeVoiceDebug, voiceDebugEnabled } from "@/lib/voice-debug";
 
-const EMPTY = { lines: [], stats: null };
+const EMPTY = { lines: [], stats: null, vad: null };
 
 /** Inline diagnostics are accessible on phones without a console or URL edits. */
 export function VoiceDebugOverlay() {
@@ -15,6 +15,7 @@ export function VoiceDebugOverlay() {
   const report = [
     typeof navigator === "undefined" ? "" : navigator.userAgent,
     `secure=${typeof window !== "undefined" && window.isSecureContext} online=${typeof navigator !== "undefined" && navigator.onLine}`,
+    ...(state.vad ? [`engine ${state.vad.engine} · level ${state.vad.level.toFixed(3)} · utterances ${state.vad.utterances} · uploads pending ${state.vad.pending} · last ${state.vad.lastUpload || "-"}${state.vad.lastLatencyMs !== null ? ` ${state.vad.lastLatencyMs}ms` : ""}`] : []),
     `sessions ${stats?.sessions ?? 0} · restarts ${stats?.restarts ?? 0} · results ${stats?.results ?? 0} · errors ${stats?.errors ?? 0} · watchdog ${stats?.watchdogs ?? 0}`,
     ...state.lines,
   ].join("\n");

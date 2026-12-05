@@ -41,7 +41,7 @@ In live mode the browser sends audio directly to the full URL in `NEXT_PUBLIC_TR
 ```json
 { "text": "nasi 2 rendang 1 perkedel 2 kuah gulai 1", "language": "id-ID" }
 ```
-Browsers with the Web Speech API use the browser recognition service and skip this call. Browser support and network requirements depend on the browser. The recording fallback is selected when the API is unavailable or cannot start. Runtime recognition errors are displayed to the user. The live client accepts audio up to 8 MiB and waits up to 120 seconds.
+Catat Seharian and Kasir Suara capture with `MediaRecorder` (`audio/webm;codecs=opus`, falling back to `audio/mp4` on iOS Safari, 32 kbps) and cut utterances with a Web Audio voice-activity detector (RMS ≥ 0.02, 1.2 s silence hangover, noise under 250 ms discarded, 25 s maximum). Each utterance is a standalone file posted here as field `audio` (`audio.webm`/`audio.m4a`), one upload at a time in order, retried once; the mic keeps recording during uploads. Returned `text` is appended to the live transcript (no interim words). A value of `NEXT_PUBLIC_TRANSCRIBE_URL` without a scheme gets `https://`. The browser Web Speech API is used only when the URL is missing or `MediaRecorder`/`getUserMedia`/Web Audio is unavailable. The live client accepts audio up to 8 MiB and waits up to 120 seconds.
 
 The Go backend accepts audio uploads up to 8 MiB and 60 seconds by default. It converts audio to 16 kHz mono PCM WAV and serializes conversion/inference. A full queue returns `503` with `Retry-After`.
 

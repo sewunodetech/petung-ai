@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { rms, VadSegmenter, type VadEvent } from "../src/lib/vad.ts";
+import { UtteranceQueue } from "../src/lib/utterance-queue.ts";
+import { TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
+import { liveApi, transcribeUrl } from "../src/lib/api/live.ts";
+import { pickRecorderMime } from "../src/lib/vad-recorder.ts";
+
+const FRAME = 50;
+
+/** Feeds `ms` of frames at a constant level starting at `t`; returns events and end time. */
+function feed(vad: VadSegmenter, t: number, ms: number, level: number, out: VadEvent[]) {
+  for (let at = t; at < t + ms; at += FRAME) {
+    const event = vad.push(level, at);
+    if (event) out.push(event);
+  }
+  return t + ms;
+}
+
+test("rms of a constant signal is its magnitude", () => {
+  assert.equal(rms([0.5, -0.5, 0.5, -0.5]), 0.5);
+  assert.equal(rms([]), 0);
+});
+
+test("VAD cuts an utterance only after 1.2 s of silence", () => {
+  const vad = new VadSegmenter();
+  const events: VadEvent[] = [];
+  let t = feed(vad, 0, 500, 0.001, events);
+  t = feed(vad, t, 1000, 0.1, events);
+  t = feed(vad, t, 1100, 0.001, events);
+  assert.deepEqual(events.map((e) => e.type), ["speech-start"]);
+  feed(vad, t, 200, 0.001, events);
+  assert.deepEqual(events.map((e) => e.type), ["speech-start", "utterance-end"]);
+});
+
+test("short pauses inside a sentence do not split it", () => {
+  const vad = new VadSegmenter();
+  const events: VadEvent[] = [];
+  let t = 0;
+  for (let i = 0; i < 4; i++) {
+    t = feed(vad, t, 600, 0.1, events);
+    t = feed(vad, t, 700, 0.001, events);
+  }
+  feed(vad, t, 1500, 0.001, events);
+  assert.deepEqual(events.map((e) => e.type), ["speech-start", "utterance-end"]);
+});
+
+test("clicks shorter than minSpeechMs are discarded as noise", () => {
+  const vad = new VadSegmenter();
+  const events: VadEvent[] = [];
+  let t = feed(vad, 0, 100, 0.2, events);
+  feed(vad, t, 1500, 0.001, events);
+  assert.deepEqual(events.map((e) => e.type), ["speech-start", "noise-discarded"]);
+});
+
+test("two utterances separated by silence give two segments", () => {
+  const vad = new VadSegmenter();
+  const events: VadEvent[] = [];
+  let t = feed(vad, 0, 800, 0.1, events);
+  t = feed(vad, t, 1500, 0.001, events);
+  t = feed(vad, t, 800, 0.1, events);
+  feed(vad, t, 1500, 0.001, events);
+  assert.equal(events.filter((e) => e.type === "utterance-end").length, 2);
+});
+
+test("continuous speech is force-cut at maxUtteranceMs", () => {
+  const vad = new VadSegmenter({ maxUtteranceMs: 3000 });
+  const events: VadEvent[] = [];
+  feed(vad, 0, 3500, 0.1, events);
+  const end = events.find((e) => e.type === "utterance-end");
+  assert.ok(end && end.type === "utterance-end" && end.forced);
+});
+
+test("transcribe URL gets https:// when the scheme is missing", () => {
+  assert.equal(transcribeUrl("trs.zeroman.my.id/v1/transcribe"), "https://trs.zeroman.my.id/v1/transcribe");
+  assert.equal(transcribeUrl("http://localhost:8080/v1/transcribe"), "http://localhost:8080/v1/transcribe");
+  assert.equal(transcribeUrl("  "), "");
+  assert.equal(transcribeUrl(undefined), "");
+});
+
+test("recorder mime prefers webm/opus and falls back to mp4 for Safari", () => {
+  assert.equal(pickRecorderMime((t) => t.startsWith("audio/webm")), "audio/webm;codecs=opus");
+  assert.equal(pickRecorderMime((t) => t === "audio/mp4"), "audio/mp4");
+  assert.equal(pickRecorderMime(() => false), "");
+});
+
+function mockFetch(responses: Array<() => Response>) {
+  const calls: Array<{ url: string; name: string | null }> = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const file = (init?.body as FormData).get("audio") as File;
+    calls.push({ url: String(url), name: file?.name ?? null });
+    const next = responses.shift();
+    if (!next) throw new Error("unexpected fetch");
+    return next();
+  }) as typeof fetch;
+  return { calls, restore: () => { globalThis.fetch = original; } };
+}
+
+const ok = (text: string) => () => new Response(JSON.stringify({ text, language: "id-ID" }), { status: 200, headers: { "Content-Type": "application/json" } });
+const fail = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
+
+test("VAD utterances → transcribe → batcher flushes once after 10 s quiet and keeps capturing", async () => {
+  process.env.NEXT_PUBLIC_TRANSCRIBE_URL = "trs.example.test/v1/transcribe";
+  const fetchMock = mockFetch([ok("nasi dua"), fail, ok("rendang satu"), ok("es teh satu")]);
+  const timers: Array<{ at: number; cb: () => void; id: number }> = [];
+  let now = 0;
+  let nextId = 1;
+  const batches: string[] = [];
+  const batcher = new TranscriptBatcher({
+    onBatch: (b) => batches.push(b.transcript),
+    now: () => now,
+    setTimer: (cb, delay) => { const id = nextId++; timers.push({ at: now + delay, cb, id }); return id as unknown as ReturnType<typeof setTimeout>; },
+    clearTimer: (id) => { const i = timers.findIndex((t) => t.id === (id as unknown as number)); if (i >= 0) timers.splice(i, 1); },
+  });
+  const advance = (ms: number) => {
+    now += ms;
+    for (let due = timers.filter((t) => t.at <= now); due.length; due = timers.filter((t) => t.at <= now)) {
+      const t = due[0];
+      timers.splice(timers.indexOf(t), 1);
+      t.cb();
+    }
+  };
+  const errors: string[] = [];
+  const latencies: number[] = [];
+  const queue = new UtteranceQueue({
+    transcribe: (audio) => liveApi.transcribe(audio),
+    onText: (text, r) => { latencies.push(r.attempts); batcher.addFinal(text); },
+    onError: (m) => errors.push(m),
+    wait: async () => undefined,
+  });
+  const audio = () => new Blob([new Uint8Array(100)], { type: "audio/mp4" });
+
+  batcher.activity();
+  await queue.push(audio());
+  batcher.activity();
+  await queue.push(audio()); // first try 503, retried once
+  advance(9_999);
+  assert.deepEqual(batches, []);
+  advance(1);
+  assert.deepEqual(batches, ["nasi dua rendang satu"]);
+  advance(30_000);
+  assert.equal(batches.length, 1, "no duplicate flush while idle");
+
+  batcher.activity();
+  await queue.push(audio());
+  advance(10_000);
+  assert.deepEqual(batches, ["nasi dua rendang satu", "es teh satu"]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(latencies, [1, 2, 1]);
+  assert.equal(fetchMock.calls[0].url, "https://trs.example.test/v1/transcribe");
+  assert.equal(fetchMock.calls[0].name, "audio.m4a");
+  fetchMock.restore();
+});
+
+test("upload failing twice reports one error and later utterances still go through", async () => {
+  process.env.NEXT_PUBLIC_TRANSCRIBE_URL = "https://trs.example.test/v1/transcribe";
+  const fetchMock = mockFetch([fail, fail, ok("ayam pop satu")]);
+  const errors: string[] = [];
+  const texts: string[] = [];
+  const queue = new UtteranceQueue({
+    transcribe: (audio) => liveApi.transcribe(audio),
+    onText: (t) => texts.push(t),
+    onError: (m) => errors.push(m),
+    wait: async () => undefined,
+  });
+  void queue.push(new Blob([new Uint8Array(10)], { type: "audio/webm" }));
+  void queue.push(new Blob([new Uint8Array(10)], { type: "audio/webm" }));
+  await queue.drain();
+  assert.equal(errors.length, 1);
+  assert.deepEqual(texts, ["ayam pop satu"]);
+  assert.equal(fetchMock.calls.length, 3);
+  assert.equal(fetchMock.calls[0].name, "audio.webm");
+  fetchMock.restore();
+});

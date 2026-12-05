@@ -53,6 +53,9 @@ export default function Kasir() {
   };
 
   const voice = useVoice({ onFinal: handleText });
+  const voiceError = voice.error;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (voiceError) toast.show(voiceError); }, [voiceError]);
   const total = sumItems(cart);
   const count = cart.reduce((n, c) => n + c.qty, 0);
   const qtyOf = (id: string) => cart.find((c) => c.menuId === id)?.qty ?? 0;
@@ -83,9 +86,9 @@ export default function Kasir() {
       <div className="stack">
         <section className={`voice-hero ${voice.listening ? "on" : ""}`} aria-label="Pesan dengan suara">
           <MicButton big on={voice.listening} busy={voice.busy} onClick={voice.toggle} label={voice.listening ? "Selesai mendengar" : "Mulai dengar pesanan"} />
-          <div className="voice-hint">{voice.listening ? "Lagi dengerin… sebut pesanannya" : "Tekan mic, pelanggan tinggal ngomong"}</div>
+          <div className="voice-hint">{voice.listening ? (voice.processing > 0 ? "Memproses…" : "Mendengarkan… sebut pesanannya") : voice.processing > 0 ? "Memproses…" : "Tekan mic, pelanggan tinggal ngomong"}</div>
           <div className={`bubble ${heard || voice.interim ? "" : "ghost"}`} aria-live="polite">
-            {heard && !voice.interim ? <>“{heard}”</> : null}
+            {heard && !voice.interim ? <>“{voice.listening && voice.transcript ? voice.transcript : heard}”</> : null}
             {voice.interim && <span className="interim">{voice.interim}</span>}
             {!heard && !voice.interim && <>Coba bilang: “Nasi 2, rendang 1”</>}
           </div>

@@ -124,7 +124,6 @@ export default function Owner() {
 
   const voice = useVoice({
     continuous: true,
-    browserOnly: true,
     onFinal: (text, recovered) => recovered ? batcherRef.current?.addRecovered(text) : batcherRef.current?.addFinal(text),
     onSpeechActivity: () => batcherRef.current?.activity(),
     onStopped: () => batcherRef.current?.stop(),
@@ -134,7 +133,9 @@ export default function Owner() {
   const recovering = voice.status === "recovering";
   const connecting = voice.status === "starting";
   const waiting = voice.status === "waiting";
-  const listeningLabel = recovering ? "Menyambungkan ulang…" : connecting ? "Menyiapkan mikrofon…" : waiting ? "Mikrofon aktif…" : "Lagi dengerin…";
+  useEffect(() => { if (voice.error) showToast(voice.error); }, [voice.error, showToast]);
+  const processingSpeech = voice.processing > 0;
+  const listeningLabel = processingSpeech ? "Memproses…" : recovering ? "Menyambungkan ulang…" : connecting ? "Menyiapkan mikrofon…" : waiting ? "Mikrofon aktif…" : "Lagi dengerin…";
   const submitTyped = () => {
     const transcript = typed.trim();
     if (!transcript) return;
@@ -180,7 +181,7 @@ export default function Owner() {
             </span>
             <span className="listen-text">
               <span className="listen-title">{voice.listening ? listeningLabel : "Mulai dengar"}</span>
-              <span className="listen-sub">{recovering ? "Pengenalan suara terputus. Sedang mencoba lagi…" : waiting ? "Bicara sekarang. Menunggu hasil pengenalan suara browser…" : voice.listening ? `Batch dikirim setelah ${QUIET_SECONDS} detik hening. Ketuk untuk berhenti.` : "Mic tetap aktif di layar ini. Bicara alami tanpa kata pemicu."}</span>
+              <span className="listen-sub">{recovering ? "Pengenalan suara terputus. Sedang mencoba lagi…" : waiting ? "Bicara sekarang. Menunggu hasil pengenalan suara browser…" : processingSpeech ? "Mengubah suara jadi teks. Mic tetap mendengarkan." : voice.listening ? `Batch dikirim setelah ${QUIET_SECONDS} detik hening. Ketuk untuk berhenti.` : "Mic tetap aktif di layar ini. Bicara alami tanpa kata pemicu."}</span>
             </span>
             {voice.status === "listening" && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}
           </button>
@@ -270,7 +271,7 @@ export default function Owner() {
           {voice.listening && (
             <div className="tx-live" aria-live="polite">
               <span className="tx-dot" aria-hidden />
-              <span>{voice.transcript || (recovering || connecting || waiting ? listeningLabel : "Mendengarkan…")}</span>
+              <span>{voice.transcript || (recovering || connecting || waiting || processingSpeech ? listeningLabel : "Mendengarkan…")}</span>
             </div>
           )}
           {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}

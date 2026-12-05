@@ -31,14 +31,28 @@ const qs = (p: Record<string, string | undefined>) => {
   return s ? `?${s}` : "";
 };
 
+/** Full transcribe endpoint; a value without a scheme gets https://. */
+export function transcribeUrl(raw = process.env.NEXT_PUBLIC_TRANSCRIBE_URL) {
+  const value = raw?.trim();
+  if (!value) return "";
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value.replace(/^\/+/, "")}`;
+}
+
+function audioName(type: string) {
+  if (type.includes("mp4") || type.includes("aac")) return "audio.m4a";
+  if (type.includes("ogg")) return "audio.ogg";
+  if (type.includes("wav")) return "audio.wav";
+  return "audio.webm";
+}
+
 export const liveApi: PetungApi = {
   getMenu: () => req("/v1/menu"),
   transcribe: async (audio) => {
-    const url = process.env.NEXT_PUBLIC_TRANSCRIBE_URL;
+    const url = transcribeUrl();
     if (!url) throw new Error("Server transkripsi belum dikonfigurasi. Pakai ketik manual.");
     if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
     const result = await fetchJSON<{ text: string; language?: string }>(url, {
-      ...upload("audio", audio, "audio.webm"), signal: AbortSignal.timeout(120000),
+      ...upload("audio", audio, audioName(audio.type)), signal: AbortSignal.timeout(120000),
     });
     if (typeof result?.text !== "string" || !result.text.trim()) throw new Error("Suara tidak terdeteksi.");
     return { text: result.text, language: result.language ?? "id-ID" };

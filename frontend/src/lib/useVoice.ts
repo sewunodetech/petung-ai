@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { LiveTranscript } from "./transcript-batcher";
 import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState, type SRCtor } from "./continuous-recognition";
-import { recordVoiceDebug } from "./voice-debug";
+import { recordVoiceDebug, updateVadDebug, voiceDebugEnabled } from "./voice-debug";
+import { transcribeUrl } from "./api/live";
+import { canRecordUtterances, VadRecorder } from "./vad-recorder";
+import { UtteranceQueue } from "./utterance-queue";
 
 function getSR(): SRCtor | null {
   if (typeof window === "undefined") return null;
@@ -12,7 +15,13 @@ function getSR(): SRCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-export type VoiceEngine = "browser" | "api";
+export type VoiceEngine = "browser" | "api" | "vad";
+
+/** Server transcription with VAD is primary; Web Speech only when it cannot run. */
+export function pickVoiceEngine(): VoiceEngine {
+  if (transcribeUrl() && canRecordUtterances()) return "vad";
+  return getSR() ? "browser" : "api";
+}
 
 interface VoiceOptions {
   continuous?: boolean;
@@ -31,6 +40,9 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [engine, setEngine] = useState<VoiceEngine>("api");
+  const [processing, setProcessing] = useState(0);
+  const vadRef = useRef<VadRecorder | null>(null);
+  const finishVadRef = useRef<(() => Promise<void>) | null>(null);
   const recognizerRef = useRef<ContinuousRecognizer | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const wantRef = useRef(false);
@@ -44,7 +56,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   activityCb.current = onSpeechActivity;
   stoppedCb.current = onStopped;
 
-  useEffect(() => setEngine(getSR() ? "browser" : "api"), []);
+  useEffect(() => setEngine(pickVoiceEngine()), []);
 
   const clearTranscript = useCallback(() => {
     liveRef.current.clear();
@@ -142,6 +154,67 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     setStatus("listening");
   }, [finishRecording, notifyStopped]);
 
+  const startVad = useCallback(async (session: number) => {
+    const debug = voiceDebugEnabled();
+    let utterances = 0;
+    updateVadDebug({ engine: "vad", utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null });
+    const queue = new UtteranceQueue({
+      transcribe: (audio) => api.transcribe(audio),
+      onDebug: recordVoiceDebug,
+      onPending: (pending) => {
+        if (session !== sessionRef.current) return;
+        setProcessing(pending);
+        updateVadDebug({ pending });
+      },
+      onText: (text, result) => {
+        updateVadDebug({ lastUpload: `ok (${result.attempts}x)`, lastLatencyMs: result.latencyMs });
+        if (session !== sessionRef.current) return;
+        liveRef.current.appendFinal(text);
+        setTranscript(liveRef.current.value);
+        finalCb.current(text);
+      },
+      onError: (message) => {
+        updateVadDebug({ lastUpload: "failed" });
+        if (session === sessionRef.current) setError(message);
+      },
+    });
+    const recorder = new VadRecorder({
+      onDebug: recordVoiceDebug,
+      onLevel: debug ? (level) => updateVadDebug({ level }) : undefined,
+      onSpeechStart: () => { if (session === sessionRef.current) activityCb.current?.(); },
+      onUtterance: (audio) => {
+        updateVadDebug({ utterances: ++utterances });
+        void queue.push(audio);
+      },
+    });
+    vadRef.current = recorder;
+    try {
+      await recorder.start();
+    } catch (cause) {
+      vadRef.current = null;
+      await recorder.stop().catch(() => undefined);
+      recordVoiceDebug(`vad start failed: ${(cause as Error).message}`);
+      if (session !== sessionRef.current) return;
+      setError("Mikrofon tidak tersedia atau izinnya ditolak. Pakai ketik manual.");
+      wantRef.current = false;
+      notifyStopped(session);
+      return;
+    }
+    if (session !== sessionRef.current || !wantRef.current) {
+      await recorder.stop();
+      return;
+    }
+    setStatus("listening");
+    finishVadRef.current = async () => {
+      await recorder.stop();
+      await queue.drain();
+      queue.close();
+      if (vadRef.current === recorder) vadRef.current = null;
+      finishVadRef.current = null;
+      notifyStopped(session);
+    };
+  }, [notifyStopped]);
+
   const start = useCallback(async () => {
     if (wantRef.current) return;
     const session = ++sessionRef.current;
@@ -151,6 +224,11 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     wantRef.current = true;
     setListening(true);
     setStatus("starting");
+    if (pickVoiceEngine() === "vad") {
+      setEngine("vad");
+      await startVad(session);
+      return;
+    }
     const Ctor = getSR();
     if (Ctor) {
       startBrowser(Ctor, session);
@@ -163,11 +241,17 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
       return;
     }
     await startRecorder(session);
-  }, [browserOnly, clearTranscript, notifyStopped, startBrowser, startRecorder]);
+  }, [browserOnly, clearTranscript, notifyStopped, startBrowser, startRecorder, startVad]);
 
   const stop = useCallback(() => {
     const session = sessionRef.current;
     wantRef.current = false;
+    if (finishVadRef.current) {
+      setStatus("stopped");
+      setListening(false);
+      void finishVadRef.current();
+      return;
+    }
     if (recognizerRef.current) {
       recognizerRef.current.stop();
       return;
@@ -184,11 +268,13 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     sessionRef.current++;
     recognizerRef.current?.dispose();
     recognizerRef.current = null;
+    void vadRef.current?.stop();
+    vadRef.current = null;
     if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
   }, []);
 
   return {
-    listening, status, busy, interim, transcript, error, engine, start, stop, clearTranscript,
+    listening, status, busy: busy, processing, interim, transcript, error, engine, start, stop, clearTranscript,
     toggle: () => (listening ? stop() : start()),
   };
 }
