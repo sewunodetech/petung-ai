@@ -20,6 +20,34 @@ import (
 )
 
 var errBusy = errors.New("antrean penuh, coba lagi")
+var errInvalidAudio = errors.New("rekaman audio kosong, rusak, atau format tidak didukung; rekam ulang setelah mikrofon aktif")
+
+// Keep decoder diagnostics on the server, never in the HTTP response.
+type conversionError struct{ cause error }
+
+func (e *conversionError) Error() string { return "konversi audio gagal: " + e.cause.Error() }
+func (e *conversionError) Unwrap() error { return e.cause }
+
+type processError struct {
+	binary, diagnostic string
+	cause              error
+}
+
+func (e *processError) Error() string { return "proses " + e.binary + " gagal" }
+func (e *processError) Unwrap() error { return e.cause }
+
+func invalidAudio(err error) bool {
+	var p *processError
+	if !errors.As(err, &p) {
+		return false
+	}
+	for _, marker := range []string{"Invalid data found when processing input", "EBML header parsing failed", "moov atom not found", "does not contain any stream", "End of file"} {
+		if strings.Contains(p.diagnostic, marker) {
+			return true
+		}
+	}
+	return false
+}
 
 type transcriber struct {
 	c           Config
@@ -51,8 +79,8 @@ func (s *transcriber) transcribe(ctx context.Context, input, dir string) (string
 	wav := filepath.Join(dir, "audio.wav")
 	if err := runBounded(ctx, s.c.FFmpeg, io.Discard,
 		"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-protocol_whitelist", "file,pipe", "-i", input,
-		"-vn", "-t", strconv.Itoa(s.c.AudioSeconds+1), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-threads", "1", "-y", wav); err != nil {
-		return "", fmt.Errorf("konversi audio gagal: %w", err)
+		"-vn", "-t", strconv.Itoa(s.c.AudioSeconds+1), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-bitexact", "-threads", "1", "-y", wav); err != nil {
+		return "", &conversionError{cause: err}
 	}
 	// Bound decoded audio too; do not silently truncate a long recording.
 	info, err := os.Stat(wav)
@@ -62,16 +90,20 @@ func (s *transcriber) transcribe(ctx context.Context, input, dir string) (string
 	if info.Size() > int64(s.c.AudioSeconds)*32000+1024 {
 		return "", fmt.Errorf("audio melebihi %d detik", s.c.AudioSeconds)
 	}
+	// -bitexact suppresses WAV metadata, leaving a 44-byte header for empty PCM.
 	if info.Size() <= 44 {
-		return "", fmt.Errorf("audio kosong")
+		return "", errInvalidAudio
 	}
 	var text string
 	if s.c.STTMode == "sidecar" {
 		text, err = s.sidecar(ctx, wav)
 	} else {
 		out := &cappedBuffer{max: 64 << 10}
-		err = runBounded(ctx, s.c.WhisperBin, out,
-			"-m", s.c.WhisperModel, "-l", s.c.Language, "-t", strconv.Itoa(s.c.Threads), "-nt", "-np", "-f", wav)
+		args := []string{"-m", s.c.WhisperModel, "-l", s.c.Language, "-t", strconv.Itoa(s.c.Threads), "-nt", "-np", "-f", wav}
+		if s.c.AdaptiveContext {
+			args = append(args, "-ac", strconv.Itoa(audioContext(info.Size())))
+		}
+		err = runBounded(ctx, s.c.WhisperBin, out, args...)
 		if err == nil && out.overflow {
 			err = fmt.Errorf("transkrip terlalu panjang")
 		}
@@ -85,6 +117,15 @@ func (s *transcriber) transcribe(ctx context.Context, input, dir string) (string
 		return "", fmt.Errorf("suara tidak terdeteksi")
 	}
 	return text, nil
+}
+
+// ffmpeg emits 16 kHz mono PCM16 with a 44-byte header. Whisper has 50
+// encoder positions per second. Keep two seconds of padding, a minimum of
+// 7.68 seconds, and use the standard 30-second window for longer recordings.
+func audioContext(wavBytes int64) int {
+	frames := (max(wavBytes-44, 0) + 639) / 640
+	context := max(int((frames+100+127)/128)*128, 384)
+	return min(context, 1500)
 }
 
 // Bounded writers keep child diagnostics/output from growing heap without limit.
@@ -112,7 +153,8 @@ func (b *cappedBuffer) String() string { return b.b.String() }
 func runBounded(ctx context.Context, binary string, stdout io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Stdout = stdout
-	cmd.Stderr = &cappedBuffer{max: 4096}
+	diagnostic := &cappedBuffer{max: 4096}
+	cmd.Stderr = diagnostic
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -121,7 +163,7 @@ func runBounded(ctx context.Context, binary string, stdout io.Writer, args ...st
 		if errors.As(err, &missing) || errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("binary %s tidak tersedia", filepath.Base(binary))
 		}
-		return fmt.Errorf("proses %s gagal", filepath.Base(binary))
+		return &processError{binary: filepath.Base(binary), diagnostic: diagnostic.String(), cause: err}
 	}
 	return nil
 }
@@ -138,6 +180,15 @@ func (s *transcriber) sidecar(ctx context.Context, wav string) (string, error) {
 				return err
 			}
 			defer f.Close()
+			if s.c.AdaptiveContext {
+				info, err := f.Stat()
+				if err != nil {
+					return err
+				}
+				if err = mw.WriteField("audio_ctx", strconv.Itoa(audioContext(info.Size()))); err != nil {
+					return err
+				}
+			}
 			part, err := mw.CreateFormFile("file", "audio.wav")
 			if err != nil {
 				return err

@@ -50,7 +50,9 @@ curl -F 'audio=@rekaman.webm' http://localhost:8000/v1/transcribe
 
 Gunakan WebM/Opus mono sekitar 24–32 kbps jika browser mendukungnya; periksa `MediaRecorder.isTypeSupported()`, lalu gunakan format browser yang tersedia. Backend menerima format yang bisa dibaca ffmpeg dan mengonversi menjadi WAV mono PCM 16-bit 16 kHz.
 
-Upload dialirkan ke direktori privat di disk dan dihapus setelah request, termasuk saat gagal. Konversi dan inferensi berbagi satu slot, dengan antrean terbatas. Error berbentuk `{ "error": "pesan" }`: 400 untuk upload tidak valid, 403 untuk origin ditolak, 503 dengan `Retry-After: 2` saat antrean penuh, 504 untuk timeout, dan 502 untuk kegagalan ffmpeg/Whisper/sidecar. Tidak ada transkrip mock.
+Upload dialirkan ke direktori privat di disk dan dihapus setelah request, termasuk saat gagal. Konversi dan inferensi berbagi satu slot, dengan antrean terbatas. Error berbentuk `{ "error": "pesan" }`: 400 untuk upload tidak valid, rekaman kosong, atau kerusakan/format audio yang dikenali decoder; 403 untuk origin ditolak; 503 dengan `Retry-After: 2` saat antrean penuh; 504 untuk timeout; dan 502 untuk kegagalan infrastruktur ffmpeg/Whisper/sidecar. Tidak ada transkrip mock.
+
+Konversi WAV memakai `-bitexact` agar header tanpa metadata berukuran 44 byte dan rekaman tanpa sampel dapat ditolak sebelum inferensi. Jika ffmpeg gagal, diagnostik stderr dibatasi 4096 byte dan dicatat hanya di log server, bukan respons HTTP. Log ini dapat memuat path dan metadata rekaman; kelola sebagai log privat. File audio tetap dihapus setelah request.
 
 Swagger UI 5.36.0 disertakan dalam binary melalui `go:embed`, tanpa CDN atau proses tambahan. Lisensi Apache-2.0: [LICENSE](apidocs/LICENSE) dan [NOTICE](apidocs/NOTICE). Validator online dinonaktifkan.
 
@@ -77,6 +79,7 @@ Referensi: [`.env.example`](.env.example). Simpan nilai lokal di `be/.env` yang 
 | `WHISPER_MODEL` | `./models/ggml-large-v3-turbo-q5_0.bin` | Path file bobot model yang dibaca CLI. |
 | `WHISPER_LANGUAGE` | `id` | Bahasa transkripsi; `auto` untuk deteksi otomatis. |
 | `WHISPER_THREADS` | `2` | Thread inferensi CLI. Rentang 1–16; thread sidecar diatur saat menjalankan `whisper-server`. |
+| `WHISPER_ADAPTIVE_CONTEXT` | `false` | Opt-in konteks audio mengikuti durasi WAV; berlaku untuk CLI (`-ac`) dan sidecar (`audio_ctx`). Mengurangi kerja encoder untuk rekaman pendek; dapat mengubah hasil transkripsi. |
 | `FFMPEG_BIN` | `ffmpeg` | Path executable konversi audio; dipakai dalam kedua mode STT. |
 | `WHISPER_URL` | `http://127.0.0.1:8081/inference` | Endpoint inferensi HTTP, hanya dipakai dalam mode sidecar. |
 | `STT_TIMEOUT` | `120s` | Deadline STT termasuk upload, antrean, konversi, dan inferensi. |
@@ -85,15 +88,27 @@ Referensi: [`.env.example`](.env.example). Simpan nilai lokal di `be/.env` yang 
 
 **`WHISPER_BIN` adalah program yang menjalankan inferensi, sedangkan `WHISPER_MODEL` adalah file bobot model yang digunakan program tersebut.** Ekstensi `.bin` pada nama model berarti file data biner, bukan executable `whisper-cli`.
 
-Konfigurasi lokal yang sudah disiapkan pada mesin ini:
+Konfigurasi lokal yang sudah disiapkan pada mesin ini (Intel iGPU melalui Vulkan):
 
 ```dotenv
-STT_MODE=cli
-WHISPER_BIN=./vendor/whisper-build/bin/whisper-cli
+STT_MODE=sidecar
+WHISPER_URL=http://127.0.0.1:18081/inference
+WHISPER_ADAPTIVE_CONTEXT=true
+WHISPER_BIN=./vendor/whisper-vulkan/bin/whisper-cli
 WHISPER_MODEL=/home/anton/Koding/ai/stt-cool/models/ggml-large-v3-turbo-q5_0.bin
+LD_LIBRARY_PATH=/home/anton/Koding/hackaton/petung-ai/be/vendor/whisper-vulkan/bin
+FFMPEG_BIN=/home/anton/.local/bin/ffmpeg
 WHISPER_LANGUAGE=id
 WHISPER_THREADS=2
 ```
+
+`LD_LIBRARY_PATH` memastikan executable memakai library Vulkan yang disalin bersama binary, bukan library dari direktori build lain. Nilai lokal berada di `be/.env` dan dimuat oleh unit systemd user `~/.config/systemd/user/petung-transcribe.service`. Unit memakai working directory `be/`, `Restart=on-failure`, dan aktif saat boot melalui `default.target` dengan lingering user aktif. Setelah mengganti `.env` atau membangun ulang backend, jalankan `systemctl --user restart petung-transcribe`; log tersedia lewat `journalctl --user -u petung-transcribe -f`.
+
+Binary Vulkan dan seluruh `lib*.so*` tersedia di `be/vendor/whisper-vulkan/bin/` (diabaikan Git), dibangun dari source whisper.cpp lokal `/home/anton/Koding/ai/stt-cool/.runtime/whisper.cpp-1.9.6` dengan `GGML_VULKAN=ON`. Binary CPU lama tetap tersedia di `be/vendor/whisper-build/bin/`. Untuk build Vulkan baru gunakan opsi CMake `-DGGML_VULKAN=ON -DGGML_CUDA=OFF`, Vulkan headers/loader, dan compiler shader `glslc`; lalu build target `whisper-cli`/`whisper-server` dan salin executable beserta library runtime. Verifikasi tanpa `-np`: log harus menampilkan perangkat Intel dan `using Vulkan0 backend`.
+
+Pada mesin ini model tetap dimuat oleh unit systemd user `~/.config/systemd/user/petung-whisper.service`, yang mendengarkan hanya di `127.0.0.1:18081`. Port 8081 sudah digunakan service lain. Unit memulai `whisper-server --host 127.0.0.1 --port 18081 -m ${WHISPER_MODEL} -l id -t 2 -bs 5 -bo 5`, dengan environment dari `be/.env`, health check `/health` saat startup, dan restart otomatis. `petung-transcribe.service` memiliki `Wants`/`After` ke unit ini. Keduanya enabled saat boot. Model tetap `large-v3-turbo-q5_0`; beam/best-of tetap 5 seperti CLI. Model resident memakai memori terus-menerus (terukur sekitar 1,4 GiB pada cgroup service termasuk buffer/file cache), bukan hanya saat ada request. Restart engine setelah mengganti model/library: `systemctl --user restart petung-whisper`. Untuk kembali ke mode on-demand, set `STT_MODE=cli`, restart backend, lalu disable/stop `petung-whisper` dan hapus dependency unit backend bila tidak dibutuhkan.
+
+Konteks adaptif menghitung durasi dari WAV mono PCM16 16 kHz yang baru dikonversi: 50 posisi encoder per detik, ditambah padding dua detik, dibulatkan ke kelipatan 128, minimal 384 posisi (7,68 detik), dan maksimal 1500 posisi (konteks standar 30 detik). Seluruh audio pendek tetap tercakup; rekaman panjang memakai konteks standar dan segmentasi bawaan Whisper. Pengaturan ini tidak memotong file audio, tetapi panjang konteks dapat memengaruhi hasil/akurasi; validasi dengan rekaman toko. Set `WHISPER_ADAPTIVE_CONTEXT=false` dan restart backend untuk memakai konteks standar kembali.
 
 Secara konsep, backend memanggil `whisper-cli -m /path/model.bin -f /path/audio.wav`: executable berasal dari `WHISPER_BIN`, argumen `-m` berasal dari `WHISPER_MODEL`. Model dipakai bersama kode inferensi dalam executable untuk menghasilkan teks.
 
@@ -105,7 +120,7 @@ Default menggunakan `STT_MODE=cli`: model dimuat saat ada audio lalu proses bera
 
 Model default adalah **`ggml-large-v3-turbo-q5_0.bin`**, sesuai model pilihan proyek. Gunakan file lokal yang sudah ada dengan mengatur path absolut `WHISPER_MODEL`; tidak perlu menyalin atau mengunduh ulang. Sisa RAM 600 MB tetap perlu dibandingkan dengan peak RSS inferensi: ukuran file model berbeda dari total memori saat berjalan. Antrean satu-satu mencegah model ganda, tetapi bukan hard cap RAM.
 
-Pada mesin development saat ini, model ditemukan di `/home/anton/Koding/ai/stt-cool/models/ggml-large-v3-turbo-q5_0.bin` (574.041.195 bytes). `be/.env` menunjuk file ini, dan CLI CPU dibangun di `be/vendor/whisper-build/bin/whisper-cli` dari source whisper.cpp lokal. Kedua path ini khusus mesin development; atur kembali jika pindah host.
+Pada mesin development saat ini, model ditemukan di `/home/anton/Koding/ai/stt-cool/models/ggml-large-v3-turbo-q5_0.bin` (574.041.195 bytes). `be/.env` menunjuk file ini dan CLI Vulkan yang dijelaskan di atas. Path ini khusus mesin development; atur kembali jika pindah host.
 
 Smoke test nyata melalui `POST /v1/transcribe` berhasil HTTP 200: potongan 3 detik dari sampel publik JFK upstream, CPU 2 thread, bahasa konfigurasi `id`, whisper.cpp 1.9.6-dev. Peak RSS proses Whisper terukur **820.616 KiB (sekitar 801 MiB)** dan waktu proses **36,77 detik**. Ini pengukuran satu sampel pada host development, bukan batas maksimum atau uji akurasi Bahasa Indonesia. Jika anggaran total yang tersedia hanya 600 MB, hasil ini melampauinya; mode on-demand membebaskan RAM setelah proses selesai, bukan menurunkan peak saat inferensi.
 

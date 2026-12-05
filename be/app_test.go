@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +129,41 @@ head -c 640 /dev/zero > "$out"
 	}
 }
 
+func TestDecoderFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, decoder string
+		status        int
+	}{
+		{"invalid recording", "printf 'private-input: Invalid data found when processing input\\n' >&2\nexit 1\n", 400},
+		{"empty decoded audio", "for arg do out=\"$arg\"; done\nhead -c 44 /dev/zero > \"$out\"\n", 400},
+		{"decoder infrastructure failure", "printf 'Permission denied: private-input\\n' >&2\nexit 1\n", 502},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testConfig(t)
+			c.FFmpeg = executable(t, "ffmpeg", tc.decoder)
+			c.WhisperBin = executable(t, "whisper-cli", "echo 'SHOULD NOT RUN'\n")
+			s, _ := newTestServer(t, c)
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, audioRequest(t, "/v1/transcribe"))
+			if w.Code != tc.status || strings.Contains(w.Body.String(), "private-input") || strings.Contains(w.Body.String(), "SHOULD NOT RUN") {
+				t.Fatalf("unexpected decoder response: %d %s", w.Code, w.Body)
+			}
+			entries, err := os.ReadDir(c.TempDir)
+			if err != nil || len(entries) != 0 || len(s.stt.queue) != 0 || len(s.stt.slot) != 0 {
+				t.Fatalf("decoder failure leaked files or slots: %v %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestProcessDiagnostics(t *testing.T) {
+	err := runBounded(context.Background(), executable(t, "ffmpeg", "printf 'decoder detail' >&2\nexit 1\n"), io.Discard)
+	var p *processError
+	if !errors.As(err, &p) || p.diagnostic != "decoder detail" || strings.Contains(err.Error(), "decoder detail") {
+		t.Fatalf("diagnostic lost or exposed in public error: %v", err)
+	}
+}
+
 func TestSidecarMultipart(t *testing.T) {
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1024); err != nil {
@@ -155,6 +191,49 @@ func TestSidecarMultipart(t *testing.T) {
 	text, err := newSTT(c).sidecar(context.Background(), path)
 	if err != nil || text != "nasi dua" {
 		t.Fatalf("%q %v", text, err)
+	}
+}
+
+func TestAdaptiveAudioContext(t *testing.T) {
+	for _, tc := range []struct{ seconds, want int }{
+		{0, 384}, {3, 384}, {4, 384}, {6, 512}, {10, 640}, {27, 1500}, {30, 1500}, {60, 1500},
+	} {
+		got := audioContext(int64(tc.seconds)*32000 + 44)
+		if got != tc.want || (tc.seconds < 28 && got*640 < tc.seconds*32000) {
+			t.Errorf("%ds: context = %d, want %d", tc.seconds, got, tc.want)
+		}
+	}
+}
+
+func TestSidecarAdaptiveContext(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(strconv.FormatBool(enabled), func(t *testing.T) {
+			sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := r.ParseMultipartForm(1 << 20); err != nil {
+					t.Error(err)
+					return
+				}
+				defer r.MultipartForm.RemoveAll()
+				want := ""
+				if enabled {
+					want = "384"
+				}
+				if r.FormValue("audio_ctx") != want {
+					t.Errorf("audio_ctx = %q, want %q", r.FormValue("audio_ctx"), want)
+				}
+				io.WriteString(w, `{"text":"nasi dua"}`)
+			}))
+			defer sidecar.Close()
+			c := testConfig(t)
+			c.AdaptiveContext, c.WhisperURL = enabled, sidecar.URL
+			path := filepath.Join(t.TempDir(), "audio.wav")
+			if err := os.WriteFile(path, make([]byte, 3*32000+44), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := newSTT(c).sidecar(context.Background(), path); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 func TestOnlyTranscriptionAPI(t *testing.T) {

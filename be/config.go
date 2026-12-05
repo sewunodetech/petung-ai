@@ -13,6 +13,7 @@ type Config struct {
 	STTMode, WhisperBin, WhisperModel, WhisperURL, FFmpeg, Language string
 	Threads, AudioSeconds, MaxRequests, STTQueue                    int
 	STTTimeout                                                      time.Duration
+	AdaptiveContext                                                 bool
 }
 
 func LoadConfig() (Config, error) {
@@ -39,6 +40,10 @@ func LoadConfig() (Config, error) {
 		*v.target = n
 	}
 	var err error
+	c.AdaptiveContext, err = strconv.ParseBool(env("WHISPER_ADAPTIVE_CONTEXT", "false"))
+	if err != nil {
+		return c, fmt.Errorf("WHISPER_ADAPTIVE_CONTEXT harus boolean")
+	}
 	c.STTTimeout, err = time.ParseDuration(env("STT_TIMEOUT", "120s"))
 	if err != nil || c.STTTimeout <= 0 {
 		return c, fmt.Errorf("STT_TIMEOUT harus durasi positif")

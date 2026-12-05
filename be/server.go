@@ -83,7 +83,16 @@ func fail(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 func (s *Server) transcribeError(w http.ResponseWriter, err error) {
+	var conversion *conversionError
+	if errors.As(err, &conversion) {
+		var process *processError
+		if errors.As(err, &process) {
+			slog.Warn("Audio conversion failed", "error", err, "decoder", process.diagnostic)
+		}
+	}
 	switch {
+	case errors.Is(err, errInvalidAudio), conversion != nil && invalidAudio(err):
+		fail(w, 400, errInvalidAudio.Error())
 	case errors.Is(err, errBusy):
 		w.Header().Set("Retry-After", "2")
 		fail(w, 503, err.Error())
