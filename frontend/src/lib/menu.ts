@@ -30,3 +30,11 @@ export const CATEGORY_LABEL: Record<MenuItem["category"], string> = {
   tambahan: "Tambahan",
   minuman: "Minuman",
 };
+
+export const CATEGORY_EMOJI: Record<MenuItem["category"], string> = {
+  nasi: "🍚",
+  lauk: "🍗",
+  sayur: "🥬",
+  tambahan: "🥔",
+  minuman: "🥤",
+};

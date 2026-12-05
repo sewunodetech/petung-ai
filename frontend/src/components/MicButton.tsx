@@ -1,8 +1,8 @@
 "use client";
 
-export function MicButton({ on, busy, onClick, label }: { on: boolean; busy?: boolean; onClick: () => void; label: string }) {
+export function MicButton({ on, busy, big, onClick, label }: { on: boolean; busy?: boolean; big?: boolean; onClick: () => void; label: string }) {
   return (
-    <button type="button" className={`mic ${on ? "on" : ""}`} onClick={onClick} aria-pressed={on} aria-label={label} disabled={busy}>
+    <button type="button" className={`mic ${on ? "on" : ""} ${big ? "big" : ""}`} onClick={onClick} aria-pressed={on} aria-label={label} disabled={busy}>
       {busy ? (
         <span className="spinner" style={{ borderTopColor: "#fff" }} />
       ) : on ? (

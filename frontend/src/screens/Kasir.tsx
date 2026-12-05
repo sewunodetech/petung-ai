@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { api, type LineItem, type MenuItem } from "@/lib/api";
-import { CATEGORY_LABEL, SEED_MENU } from "@/lib/menu";
+import { CATEGORY_EMOJI, CATEGORY_LABEL, SEED_MENU } from "@/lib/menu";
 import { rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { MicButton } from "@/components/MicButton";
@@ -71,32 +71,28 @@ export default function Kasir() {
   return (
     <div className="stack kasir">
       <div className="stack">
-        <section className="card stack" aria-label="Pesan dengan suara">
-          <div className="row" style={{ gap: 16 }}>
-            <MicButton on={voice.listening} busy={voice.busy} onClick={voice.toggle} label={voice.listening ? "Selesai mendengar" : "Mulai dengar pesanan"} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="small muted">{voice.listening ? "Lagi dengerin pelanggan…" : "Tekan mic, pelanggan sebut pesanannya"}</div>
-              <div className="transcript">
-                {heard && !voice.interim ? <>“{heard}”</> : null}
-                {voice.interim && <span className="interim">{voice.interim}</span>}
-                {!heard && !voice.interim && <span className="muted small">Contoh: “{EXAMPLE}”</span>}
-              </div>
-              {parsing && <div className="row small muted"><span className="spinner" /> Mencocokkan menu…</div>}
-              {unmatched.length > 0 && <div className="small" style={{ color: "var(--amber)" }}>Tidak dikenali: {unmatched.join(", ")}</div>}
-              {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
-            </div>
+        <section className={`voice-hero ${voice.listening ? "on" : ""}`} aria-label="Pesan dengan suara">
+          <MicButton big on={voice.listening} busy={voice.busy} onClick={voice.toggle} label={voice.listening ? "Selesai mendengar" : "Mulai dengar pesanan"} />
+          <div className="voice-hint">{voice.listening ? "Lagi dengerin… sebut pesanannya" : "Tekan mic, pelanggan tinggal ngomong"}</div>
+          <div className={`bubble ${heard || voice.interim ? "" : "ghost"}`} aria-live="polite">
+            {heard && !voice.interim ? <>“{heard}”</> : null}
+            {voice.interim && <span className="interim">{voice.interim}</span>}
+            {!heard && !voice.interim && <>Coba bilang: “Nasi 2, rendang 1”</>}
           </div>
-          <form className="row" style={{ flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); handleText(typed); setTyped(""); }}>
-            <input className="field" style={{ flex: "1 1 100%" }} placeholder="Atau ketik pesanan…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Ketik pesanan" />
-            <button className="btn btn-ghost" style={{ flex: 1 }} type="submit">Proses</button>
-            <button className="btn btn-ghost" style={{ flex: 1 }} type="button" onClick={() => handleText(EXAMPLE)}>Contoh</button>
+          {parsing && <div className="row small muted"><span className="spinner" /> Mencocokkan menu…</div>}
+          {unmatched.length > 0 && <div className="small" style={{ color: "var(--amber)" }}>Belum kenal: {unmatched.join(", ")}</div>}
+          {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
+          <form className="type-row" onSubmit={(e) => { e.preventDefault(); handleText(typed); setTyped(""); }}>
+            <input className="field" placeholder="Atau ketik pesanan…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Ketik pesanan" />
+            <button className="btn btn-ghost" type="submit">Proses</button>
+            <button className="btn btn-soft" type="button" onClick={() => handleText(EXAMPLE)}>Contoh</button>
           </form>
         </section>
 
         <section aria-label="Menu">
           {grouped.map(([cat, items]) => (
             <div key={cat} style={{ marginBottom: 12 }}>
-              <div className="section-title">{CATEGORY_LABEL[cat as MenuItem["category"]]}</div>
+              <div className="section-title">{CATEGORY_EMOJI[cat as MenuItem["category"]]} {CATEGORY_LABEL[cat as MenuItem["category"]]}</div>
               <div className="menu-grid">
                 {items.map((m) => {
                   const q = qtyOf(m.id);
@@ -104,6 +100,7 @@ export default function Kasir() {
                     <button key={m.id} type="button" className={`menu-item ${q ? "sel" : ""}`}
                       onClick={() => setCart((c) => mergeItems(c, [{ menuId: m.id, name: m.name, qty: 1, price: m.price }]))}>
                       {q > 0 && <span key={q} className="qty">{q}</span>}
+                      <span className="emoji" aria-hidden>{CATEGORY_EMOJI[m.category]}</span>
                       <div className="name">{m.name}</div>
                       <div className="price">{rupiah(m.price)}</div>
                     </button>
