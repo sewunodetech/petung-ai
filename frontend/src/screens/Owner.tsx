@@ -41,8 +41,11 @@ function summarizeLocally(batchId: string, transcript: string, catalog: ReturnTy
   return { batchId, summary, ...(paymentMethod ? { paymentMethod } : {}), ...parsed };
 }
 
+const NOISY_MODE_KEY = "petung.voice.noisy.v1";
+
 export default function Owner() {
   const [forceStaff, setForceStaff] = useState(false);
+  const [noisyMode, setNoisyMode] = useState(false);
   const [list, setList] = useState<Transaction[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ items: LineItem[]; type: Transaction["type"] } | null>(null);
@@ -90,6 +93,7 @@ export default function Owner() {
     batchesRef.current = stored;
     saveVoiceBatches(stored);
     setBatches(stored);
+    try { setNoisyMode(localStorage.getItem(NOISY_MODE_KEY) === "1"); } catch {}
   }, []);
 
   const processBatch = useCallback(async (batchId: string) => {
@@ -241,13 +245,17 @@ export default function Owner() {
       for (let i = 0; i < savable.length; i++) {
         const entry = savable[i];
         const type = batch.forcedType || entry.kind;
-        const autoConfirmed = entry.unmatched.length === 0;
+        const needsNoiseCheck = Boolean(batch.lowConfidence);
+        const autoConfirmed = entry.unmatched.length === 0 && !needsNoiseCheck;
         const entryBatchId = savable.length > 1 ? `${batchId}-${i + 1}` : batchId;
+        const reviewUnmatched = entry.unmatched.length
+          ? entry.unmatched
+          : needsNoiseCheck ? ["Suara berisik / cek ulang jumlah"] : undefined;
         const tx = await api.createTransaction({
           type, at: batch.createdAt, items: entry.items, source: "voice", transcript: batch.transcript,
           note: type === "staff_meal" ? "Konsumsi karyawan" : undefined,
           paymentMethod: entry.paymentMethod,
-          unmatched: autoConfirmed ? undefined : entry.unmatched,
+          unmatched: autoConfirmed ? undefined : reviewUnmatched,
           reviewStatus: autoConfirmed ? "confirmed" : "pending",
           batchId: entryBatchId, batchSummary: entry.summary,
           catalog: activeCatalog,
@@ -326,12 +334,29 @@ export default function Owner() {
   const voice = useVoice({
     continuous: true,
     keepAwake: true,
-    onFinal: (text, recovered) => recovered ? batcherRef.current?.addRecovered(text) : batcherRef.current?.addFinal(text),
+    noisyMode,
+    onFinal: (text, recovered, meta) => recovered
+      ? batcherRef.current?.addRecovered(text)
+      : batcherRef.current?.addFinal(text, meta?.lowConfidence),
     onSpeechActivity: () => batcherRef.current?.activity(),
     onStopped: () => batcherRef.current?.stop(),
   });
   clearVoiceRef.current = voice.clearTranscript;
   const toggle = () => { if (voice.listening) voice.stop(); else void voice.start(); };
+  const toggleNoisyMode = () => {
+    const next = !noisyMode;
+    setNoisyMode(next);
+    try {
+      if (next) localStorage.setItem(NOISY_MODE_KEY, "1");
+      else localStorage.removeItem(NOISY_MODE_KEY);
+    } catch {}
+    if (voice.listening) {
+      voice.stop();
+      showToast(next ? "Mode Bising aktif · tekan mic lagi untuk mulai" : "Mode Normal aktif · tekan mic lagi untuk mulai");
+    } else {
+      showToast(next ? "Mode Bising / Ada Musik aktif (hanya suara dekat kasir)" : "Mode Normal aktif");
+    }
+  };
   const flushNow = () => {
     const flushed = batcherRef.current?.flush("manual");
     if (!flushed && voice.transcript.trim()) {
@@ -464,10 +489,24 @@ export default function Owner() {
           {voice.listening && (
             <div className="chip-row small">
               <span className="tag tag-sale">Mode hands-free aktif</span>
-              <span className="tag tag-modal">Filter bising warung</span>
+              <span className="tag tag-modal">{noisyMode ? "Filter musik & bising ketat" : "Filter bising warung"}</span>
               {voice.wakeLocked && <span className="tag tag-sale">Layar tetap menyala</span>}
             </div>
           )}
+          <div className="row between" style={{ padding: "2px 2px" }}>
+            <div>
+              <div className="small bold">Lingkungan berisik / ada musik</div>
+              <div className="small muted">Matikan penguat suara jauh agar musik tidak ikut terhitung.</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={noisyMode}
+              aria-label="Mode lingkungan berisik atau ada musik"
+              className={`switch ${noisyMode ? "on" : ""}`}
+              onClick={toggleNoisyMode}
+            />
+          </div>
           {(pending > 0 || voice.error) && (
             <div className="stack" style={{ gap: 4 }}>
               {pending > 0 && <div className="row small muted"><span className="spinner" /> Mencatat…</div>}

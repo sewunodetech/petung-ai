@@ -72,7 +72,18 @@ export const liveApi: PetungApi = {
       throw cause;
     }
     const latencyMs = Date.now() - started;
-    const body = await res.json().catch(() => null) as { text?: unknown; dropped?: string; language?: string; provider?: string; fallback?: boolean; error?: string } | null;
+    const body = await res.json().catch(() => null) as {
+      text?: unknown;
+      dropped?: string;
+      lowConfidence?: boolean;
+      avgLogprob?: number;
+      noSpeechProb?: number;
+      droppedSegments?: number;
+      language?: string;
+      provider?: string;
+      fallback?: boolean;
+      error?: string;
+    } | null;
     if (!res.ok) {
       const error = new Error(typeof body?.error === "string" ? body.error : `API ${res.status}`) as TranscribeError;
       error.status = res.status;
@@ -96,21 +107,43 @@ export const liveApi: PetungApi = {
         latencyMs,
         provider: body?.provider,
         audioBytes: audio.size,
+        avgLogprob: body?.avgLogprob,
+        noSpeechProb: body?.noSpeechProb,
+        droppedSegments: body?.droppedSegments,
         droppedText: body?.dropped,
-        outcome: body?.dropped ? `Dibuang filter halusinasi: "${body.dropped}"` : "Suara kosong / tidak terdeteksi",
+        outcome: body?.droppedSegments
+          ? `Dibuang filter musik/bising (${body.droppedSegments} segmen)`
+          : body?.dropped
+            ? `Dibuang filter halusinasi: "${body.dropped}"`
+            : "Suara kosong / tidak terdeteksi",
       });
       throw new Error("Suara tidak terdeteksi.");
     }
     appendDevLog({
       stage: "transcribe",
-      status: "ok",
+      status: body.lowConfidence ? "fallback" : "ok",
       latencyMs,
       provider: body.fallback ? `${body.provider ?? "server"} (fallback)` : body.provider,
       audioBytes: audio.size,
+      avgLogprob: body.avgLogprob,
+      noSpeechProb: body.noSpeechProb,
+      droppedSegments: body.droppedSegments,
+      lowConfidence: body.lowConfidence,
       transcript: body.text,
-      outcome: "Transkrip diterima",
+      outcome: body.lowConfidence
+        ? "Transkrip suara berisik (akurasi rendah → masuk Perlu dicek)"
+        : "Transkrip diterima",
     });
-    return { text: body.text, language: body.language ?? "id-ID", provider: body.provider, fallback: body.fallback };
+    return {
+      text: body.text,
+      language: body.language ?? "id-ID",
+      provider: body.provider,
+      fallback: body.fallback,
+      lowConfidence: body.lowConfidence,
+      avgLogprob: body.avgLogprob,
+      noSpeechProb: body.noSpeechProb,
+      droppedSegments: body.droppedSegments,
+    };
   },
   parseOrder: (text, context) => req("/v1/orders/parse", json({ text, context })),
   summarizeOwnerBatch: async (input) => validateOwnerBatchResult(

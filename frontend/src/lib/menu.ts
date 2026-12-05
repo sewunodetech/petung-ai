@@ -134,11 +134,9 @@ export const MENU_PRESETS: MenuPreset[] = [
   },
 ];
 
-/** Build a short Whisper vocabulary hint from the store's active menu items (ID + Javanese numbers). */
+/** Build a short Whisper vocabulary hint (menu nouns only — no numbers so music cannot trigger prompt echoes). */
 export function buildWhisperPrompt(items: MenuItem[]): string {
   const names = items.filter((item) => item.active !== false).map((item) => item.name.trim()).filter(Boolean);
   if (!names.length) return "";
-  const list = names.slice(0, 30).join(", ");
-  const jawHint = "Angka: siji, loro, telu, papat, limo, enem, pitu, wolu, songo, setunggal, kalih, tigo, sekawan, gangsal, rolas, selawe, seket.";
-  return `Catatan warung: ${list}. ${jawHint}`.slice(0, 580);
+  return `Menu warung: ${names.slice(0, 35).join(", ")}.`.slice(0, 580);
 }

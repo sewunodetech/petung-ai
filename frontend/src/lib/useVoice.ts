@@ -29,13 +29,15 @@ interface VoiceOptions {
   browserOnly?: boolean;
   /** Keep mobile screen awake while continuous ambient listening is active. */
   keepAwake?: boolean;
-  onFinal: (text: string, recovered?: boolean) => void;
+  /** Optimize mic capture for loud music / busy street warungs (disables AGC, stricter VAD). */
+  noisyMode?: boolean;
+  onFinal: (text: string, recovered?: boolean, meta?: { lowConfidence?: boolean }) => void;
   onSpeechActivity?: () => void;
   onStopped?: () => void;
 }
 
 /** Foreground, user-started capture. Web Speech text is kept in memory; audio is not retained. */
-export function useVoice({ continuous = false, browserOnly = false, keepAwake = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
+export function useVoice({ continuous = false, browserOnly = false, keepAwake = false, noisyMode = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState<RecognitionState>("stopped");
   const [busy, setBusy] = useState(false);
@@ -186,7 +188,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
         if (!mountedRef.current) return;
         liveRef.current.appendFinal(text);
         setTranscript(liveRef.current.value);
-        finalCb.current(text);
+        finalCb.current(text, false, result.lowConfidence ? { lowConfidence: true } : undefined);
       },
       onError: (message) => {
         updateVadDebug({ lastUpload: "failed" });
@@ -211,6 +213,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       },
     });
     const recorder = new VadRecorder({
+      noisyMode,
       onDebug: recordVoiceDebug,
       onLevel: debug ? (level) => updateVadDebug({ level }) : undefined,
       onSpeechStart: () => { if (session === sessionRef.current) activityCb.current?.(); },
@@ -245,7 +248,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       finishVadRef.current = null;
       notifyStopped(session);
     };
-  }, [notifyStopped, startBrowser]);
+  }, [noisyMode, notifyStopped, startBrowser]);
 
   const start = useCallback(async () => {
     if (wantRef.current) return;

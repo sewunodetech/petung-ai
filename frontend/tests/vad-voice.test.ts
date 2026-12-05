@@ -262,3 +262,19 @@ test("adaptive VAD adapts to noisy warung ambient floor without endless triggers
   feed(vad, t, 1400, 0.025, events);
   assert.equal(events.filter((e) => e.type === "utterance-end").length, 1);
 });
+
+test("adaptive VAD recovers from loud continuous music after a forced cut instead of locking open", () => {
+  const vad = new VadSegmenter({ adaptive: true, floorMultiplier: 3.0, maxThreshold: 0.16, maxUtteranceMs: 3000 });
+  const events: VadEvent[] = [];
+  // Quiet start then sudden loud music at 0.045 RMS
+  let t = feed(vad, 0, 200, 0.005, events);
+  t = feed(vad, t, 3100, 0.045, events); // triggers one forced cut
+  assert.equal(events.filter((e) => e.type === "utterance-end").length, 1);
+  // After floor adapts to loud music (0.045 -> threshold 0.135), continuing music at 0.045 does NOT re-trigger!
+  t = feed(vad, t, 5000, 0.045, events);
+  assert.equal(events.filter((e) => e.type === "utterance-end").length, 1);
+  // Close-range voice louder than music (0.20) STILL triggers cleanly!
+  t = feed(vad, t, 600, 0.2, events);
+  feed(vad, t, 1400, 0.045, events);
+  assert.equal(events.filter((e) => e.type === "utterance-end").length, 2);
+});

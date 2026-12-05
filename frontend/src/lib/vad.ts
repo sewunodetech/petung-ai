@@ -11,6 +11,10 @@ export interface VadOptions {
   maxUtteranceMs?: number;
   /** Adapt threshold dynamically to ambient warung noise floor. */
   adaptive?: boolean;
+  /** Multiplier above ambient noise floor for adaptive threshold (higher = stricter in loud music). */
+  floorMultiplier?: number;
+  /** Maximum adaptive threshold cap. */
+  maxThreshold?: number;
 }
 
 export type VadEvent =
@@ -18,7 +22,15 @@ export type VadEvent =
   | { type: "utterance-end"; at: number; speechMs: number; forced: boolean }
   | { type: "noise-discarded"; at: number };
 
-export const VAD_DEFAULTS = { threshold: 0.02, hangoverMs: 1200, minSpeechMs: 250, maxUtteranceMs: 25_000, adaptive: false } as const;
+export const VAD_DEFAULTS = {
+  threshold: 0.02,
+  hangoverMs: 1200,
+  minSpeechMs: 250,
+  maxUtteranceMs: 25_000,
+  adaptive: false,
+  floorMultiplier: 2.5,
+  maxThreshold: 0.1,
+} as const;
 
 export function rms(samples: ArrayLike<number>) {
   if (!samples.length) return 0;
@@ -39,6 +51,7 @@ export class VadSegmenter {
   private lastFrameAt: number | null = null;
   private voicedMs = 0;
   private noiseFloor: number | null = null;
+  private activeMinLevel = Infinity;
 
   constructor(options: VadOptions = {}) {
     this.o = { ...VAD_DEFAULTS, ...options };
@@ -48,7 +61,7 @@ export class VadSegmenter {
 
   get effectiveThreshold() {
     if (!this.o.adaptive || this.noiseFloor === null) return this.o.threshold;
-    return Math.min(0.08, Math.max(0.012, this.noiseFloor * 2.5));
+    return Math.min(this.o.maxThreshold, Math.max(0.012, this.noiseFloor * this.o.floorMultiplier));
   }
 
   push(level: number, at: number): VadEvent | null {
@@ -56,12 +69,11 @@ export class VadSegmenter {
     this.lastFrameAt = at;
     if (this.o.adaptive && !this.inSpeech) {
       if (this.noiseFloor === null) {
-        this.noiseFloor = Math.min(level, 0.03);
+        this.noiseFloor = Math.min(level, 0.04);
       } else if (level < this.effectiveThreshold) {
-        this.noiseFloor = this.noiseFloor * 0.92 + level * 0.08;
+        this.noiseFloor = this.noiseFloor * 0.9 + level * 0.1;
       } else {
-        // Slowly follow steady rise in ambient noise (e.g. fan/frying)
-        this.noiseFloor = this.noiseFloor * 0.995 + Math.min(level, 0.04) * 0.005;
+        this.noiseFloor = this.noiseFloor * 0.99 + Math.min(level, 0.06) * 0.01;
       }
     }
     const voiced = level >= this.effectiveThreshold;
@@ -71,8 +83,10 @@ export class VadSegmenter {
       this.startedAt = at;
       this.lastVoiceAt = at;
       this.voicedMs = 0;
+      this.activeMinLevel = level;
       return { type: "speech-start", at };
     }
+    if (level < this.activeMinLevel) this.activeMinLevel = level;
     if (voiced) {
       this.voicedMs += dt;
       this.lastVoiceAt = at;
@@ -87,12 +101,19 @@ export class VadSegmenter {
     this.voicedMs = 0;
     this.lastFrameAt = null;
     this.noiseFloor = null;
+    this.activeMinLevel = Infinity;
   }
 
   private end(at: number, forced: boolean): VadEvent {
     this.inSpeech = false;
     const speechMs = this.voicedMs;
     this.voicedMs = 0;
+    // If continuous loud music forced a max-length cut, lift the noise floor to the
+    // quietest frame observed during the forced segment so music stops locking VAD open.
+    if (this.o.adaptive && forced && Number.isFinite(this.activeMinLevel)) {
+      this.noiseFloor = Math.max(this.noiseFloor ?? 0, this.activeMinLevel);
+    }
+    this.activeMinLevel = Infinity;
     if (!forced && speechMs < this.o.minSpeechMs) return { type: "noise-discarded", at };
     return { type: "utterance-end", at, speechMs, forced };
   }

@@ -18,6 +18,10 @@ export interface DevLogEntry {
   provider?: string;
   engine?: string;
   audioBytes?: number;
+  avgLogprob?: number;
+  noSpeechProb?: number;
+  droppedSegments?: number;
+  lowConfidence?: boolean;
   transcript?: string;
   droppedText?: string;
   outcome?: string;

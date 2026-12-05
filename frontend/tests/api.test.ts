@@ -193,7 +193,7 @@ test("transcribe route: groq by default, server fallback without key, 429 passth
   assert.deepEqual({ ...(await res.json()), upstreamMs: 0 }, { text: "Nasi 2, rendang 1.", language: "id-ID", provider: "groq", fallback: false, upstreamMs: 0 });
   assert.equal(calls[0].url, GROQ_URL);
   assert.equal(calls[0].auth, "Bearer gsk_test");
-  assert.deepEqual(calls[0].fields, { file: "blob:audio.webm", model: "whisper-large-v3-turbo", language: "id", response_format: "json", temperature: "0", prompt: GROQ_PROMPT });
+  assert.deepEqual(calls[0].fields, { file: "blob:audio.webm", model: "whisper-large-v3-turbo", language: "id", response_format: "verbose_json", temperature: "0", prompt: GROQ_PROMPT });
 
   res = await handleTranscribe(form(), { NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>, fetcher(okJson("es teh")));
   const body = await res.json();
@@ -224,6 +224,24 @@ test("transcribe route: groq by default, server fallback without key, 429 passth
 
   res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>, fetcher(okJson(" Terima kasih telah menonton!")));
   assert.equal((await res.json()).text, "");
+
+  // Verbose JSON acoustic filter drops music/noise segments & flags borderline low-confidence clips.
+  res = await handleTranscribe(
+    form(),
+    { GROQ_API_KEY: "gsk_test" } as Record<string, string>,
+    fetcher(() => Response.json({
+      text: "♪ cinta satu malam ♪ Nasi 2 rendang 1",
+      segments: [
+        { text: "♪ cinta satu malam ♪", no_speech_prob: 0.78, avg_logprob: -0.9, compression_ratio: 1.2 },
+        { text: "Nasi 2 rendang 1", no_speech_prob: 0.12, avg_logprob: -0.75, compression_ratio: 1.1 },
+      ],
+    })),
+  );
+  const noisyBody = await res.json();
+  assert.equal(noisyBody.text, "Nasi 2 rendang 1");
+  assert.equal(noisyBody.droppedSegments, 1);
+  assert.equal(noisyBody.lowConfidence, true);
+  assert.equal(cleanTranscript("[Musik] Warung makan: nasi putih, rendang."), "");
 
   assert.equal(cleanTranscript(" Terima kasih."), "");
   assert.equal(cleanTranscript("Sampai jumpa di video berikutnya."), "");

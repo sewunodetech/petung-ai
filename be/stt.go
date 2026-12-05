@@ -79,7 +79,7 @@ func (s *transcriber) transcribe(ctx context.Context, input, dir, prompt string)
 	wav := filepath.Join(dir, "audio.wav")
 	if err := runBounded(ctx, s.c.FFmpeg, io.Discard,
 		"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-protocol_whitelist", "file,pipe", "-i", input,
-		"-vn", "-t", strconv.Itoa(s.c.AudioSeconds+1), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-bitexact", "-threads", "1", "-y", wav); err != nil {
+		"-vn", "-af", "highpass=f=100", "-t", strconv.Itoa(s.c.AudioSeconds+1), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-bitexact", "-threads", "1", "-y", wav); err != nil {
 		return "", &conversionError{cause: err}
 	}
 	// Bound decoded audio too; do not silently truncate a long recording.

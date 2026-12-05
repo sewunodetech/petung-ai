@@ -6,6 +6,7 @@ export interface TranscriptBatch {
   id: string;
   transcript: string;
   createdAt: string;
+  lowConfidence?: boolean;
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -76,6 +77,7 @@ export class TranscriptBatcher {
   private readonly clearTimer: NonNullable<BatcherOptions["clearTimer"]>;
   private readonly debug: (event: string) => void;
   private fragments: string[] = [];
+  private lowConfidence = false;
   private timer: Timer | null = null;
   private maxTimer: Timer | null = null;
   private generation = 0;
@@ -95,11 +97,12 @@ export class TranscriptBatcher {
     this.debug = options.onDebug ?? (() => undefined);
   }
 
-  addFinal(text: string) {
+  addFinal(text: string, lowConfidence = false) {
     if (this.disposed) return;
     const clean = cleanSpeech(text);
     if (!clean) return;
     this.fragments.push(clean);
+    if (lowConfidence) this.lowConfidence = true;
     this.armMaxTimer();
     if (this.maxChars && this.bufferedChars() >= this.maxChars) {
       this.flush("max chars");
@@ -139,8 +142,15 @@ export class TranscriptBatcher {
     this.debug(`flush(${reason}) ${this.fragments.length} fragments`);
     this.cancelTimers();
     const transcript = this.fragments.join(" ");
+    const lowConfidence = this.lowConfidence;
     this.fragments = [];
-    const batch = { id: this.makeId(), transcript, createdAt: new Date(this.now()).toISOString() };
+    this.lowConfidence = false;
+    const batch: TranscriptBatch = {
+      id: this.makeId(),
+      transcript,
+      createdAt: new Date(this.now()).toISOString(),
+      ...(lowConfidence ? { lowConfidence: true } : {}),
+    };
     this.onBatch(batch);
     return batch;
   }
@@ -152,6 +162,7 @@ export class TranscriptBatcher {
   dispose() {
     this.disposed = true;
     this.fragments = [];
+    this.lowConfidence = false;
     this.cancelTimers();
   }
 

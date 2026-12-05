@@ -6,12 +6,12 @@ export type TranscribeProvider = "groq" | "server";
 export const GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 export const GROQ_MODEL = "whisper-large-v3-turbo";
 const MAX_AUDIO = 8 * 1024 * 1024;
-/** Vocabulary hint for Whisper (max ~224 tokens): warung menu words and number style. */
-export const GROQ_PROMPT = "Catatan penjualan warung makan Padang: nasi, nasi putih, rendang, ayam pop, ayam gulai, ayam bakar, "
+/** Vocabulary hint for Whisper (nouns only — never include example numbers so Whisper cannot echo phantom orders during music). */
+export const GROQ_PROMPT = "Warung makan: nasi putih, rendang, ayam pop, ayam gulai, ayam bakar, "
   + "dendeng balado, gulai tunjang, gulai ikan tongkol, gulai nangka, telur balado, telur dadar, perkedel, "
-  + "daun singkong, kerupuk kulit, kuah gulai, es teh, teh hangat, teh tawar, es jeruk, air mineral. Nasi 2, rendang 1.";
+  + "daun singkong, kerupuk kulit, kuah gulai, es teh, teh hangat, teh tawar, es jeruk, air mineral.";
 
-/** Phrases Whisper invents on silence, noise or very short clips (YouTube subtitle credits etc.). */
+/** Phrases Whisper invents on silence, music, noise or prompt echoes. */
 const HALLUCINATIONS = [
   /^terima ?kasih( banyak)?( (sudah|telah|udah) (menonton|nonton|menyaksikan))?( (video|vidio) ini)?$/,
   /^(sampai jumpa|sampai bertemu)( (lagi|di video berikutnya|di video selanjutnya))?$/,
@@ -20,6 +20,8 @@ const HALLUCINATIONS = [
   /^(you|bye|ya|oke|ok|hmm+|mm+|ah+|eh+)$/,
   /^(sub(title|judul)|terjemah(an)?|translated|subtitle(s)? by|diterjemahkan).*/,
   /amara\.org|untertitel|by bwd6|zeroman|indosub/,
+  /^(musik|music|lagu|instrumental|applause|tepuk tangan|tertawa|laughter)$/,
+  /^(catatan (warung|penjualan)|warung makan|angka siji loro)/,
 ];
 
 function normalized(text: string) {
@@ -46,9 +48,14 @@ export function collapseRepeats(text: string) {
   return text.trim();
 }
 
-/** Drops hallucinated sentences and loops while keeping real speech intact. */
+/** Drops hallucinated sentences, music tags, and loops while keeping real speech intact. */
 export function cleanTranscript(raw: string) {
-  const sentences = raw.trim().match(/[^.!?]+[.!?]*/g) ?? [];
+  const withoutMusicTags = raw
+    .replace(/[♪♫♬]+/g, " ")
+    .replace(/\[(?:musik|music|lagu|applause|laughter|tepuk tangan|suara bising|noise)\]/gi, " ")
+    .replace(/\((?:musik|music|lagu|instrumental)\)/gi, " ")
+    .trim();
+  const sentences = withoutMusicTags.match(/[^.!?]+[.!?]*/g) ?? [];
   const kept: string[] = [];
   let consecutiveSame = 1;
   for (const sentence of sentences) {
@@ -66,6 +73,56 @@ export function cleanTranscript(raw: string) {
     kept.push(s);
   }
   return collapseRepeats(kept.join(" "));
+}
+
+export interface WhisperSegment {
+  text?: unknown;
+  no_speech_prob?: unknown;
+  avg_logprob?: unknown;
+  compression_ratio?: unknown;
+}
+
+/**
+ * Filters Groq Whisper `verbose_json` segments using acoustic confidence so
+ * background music, TV noise, and hallucinated loops are rejected before LLM.
+ */
+export function filterVerboseSegments(segments: WhisperSegment[]): {
+  text: string;
+  droppedSegments: number;
+  avgLogprob?: number;
+  noSpeechProb?: number;
+  lowConfidence: boolean;
+} {
+  const keptTexts: string[] = [];
+  const logprobs: number[] = [];
+  const noSpeechProbs: number[] = [];
+  let droppedSegments = 0;
+
+  for (const seg of segments) {
+    const segText = typeof seg.text === "string" ? seg.text.trim() : "";
+    if (!segText) continue;
+    const noSpeech = typeof seg.no_speech_prob === "number" && Number.isFinite(seg.no_speech_prob) ? seg.no_speech_prob : 0;
+    const logprob = typeof seg.avg_logprob === "number" && Number.isFinite(seg.avg_logprob) ? seg.avg_logprob : 0;
+    const comp = typeof seg.compression_ratio === "number" && Number.isFinite(seg.compression_ratio) ? seg.compression_ratio : 1;
+
+    // Reject clear music / silence / noise hallucinations & rhythm loops
+    if (noSpeech >= 0.6 || logprob < -1.0 || comp > 2.4 || /[♪♫♬]/.test(segText)) {
+      droppedSegments++;
+      continue;
+    }
+    keptTexts.push(segText);
+    if (typeof seg.avg_logprob === "number" && Number.isFinite(seg.avg_logprob)) logprobs.push(logprob);
+    if (typeof seg.no_speech_prob === "number" && Number.isFinite(seg.no_speech_prob)) noSpeechProbs.push(noSpeech);
+  }
+
+  const avgLogprob = logprobs.length ? Math.round((logprobs.reduce((a, b) => a + b, 0) / logprobs.length) * 100) / 100 : undefined;
+  const noSpeechProb = noSpeechProbs.length ? Math.round((Math.max(...noSpeechProbs)) * 100) / 100 : undefined;
+  // Borderline acoustic confidence (heavy music/noise) flags the result for quick owner check.
+  const lowConfidence = Boolean(
+    (avgLogprob !== undefined && avgLogprob < -0.65)
+    || (noSpeechProb !== undefined && noSpeechProb >= 0.42),
+  );
+  return { text: keptTexts.join(" "), droppedSegments, avgLogprob, noSpeechProb, lowConfidence };
 }
 
 function normalizeUrl(raw?: string) {
@@ -120,7 +177,7 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
     upstream.append("file", audio, name);
     upstream.append("model", GROQ_MODEL);
     upstream.append("language", "id");
-    upstream.append("response_format", "json");
+    upstream.append("response_format", "verbose_json");
     upstream.append("temperature", "0");
     upstream.append("prompt", customPrompt || GROQ_PROMPT);
     return fetcher(GROQ_URL, {
@@ -162,8 +219,21 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
     return json({ error: `Transkripsi tidak terhubung (${usedProvider}): ${(cause as Error).message}`, provider: usedProvider }, 502, { "X-Transcribe-Provider": usedProvider });
   }
   if (!res.ok) return upstreamFailure(usedProvider, res, await res.text().catch(() => ""));
-  const data = await res.json().catch(() => null) as { text?: unknown } | null;
+  const data = await res.json().catch(() => null) as { text?: unknown; segments?: WhisperSegment[] } | null;
   const raw = typeof data?.text === "string" ? data.text.trim() : "";
-  const text = cleanTranscript(raw);
-  return json({ text, ...(raw && !text ? { dropped: raw.slice(0, 200) } : {}), language: "id-ID", provider: usedProvider, fallback: usedFallback, upstreamMs: Date.now() - started }, 200, { "X-Transcribe-Provider": usedProvider });
+  const segStats = Array.isArray(data?.segments) && data.segments.length ? filterVerboseSegments(data.segments) : null;
+  const sourceText = segStats ? segStats.text : raw;
+  const text = cleanTranscript(sourceText);
+  return json({
+    text,
+    ...(raw && !text ? { dropped: raw.slice(0, 200) } : {}),
+    ...(segStats?.lowConfidence ? { lowConfidence: true } : {}),
+    ...(segStats?.avgLogprob !== undefined ? { avgLogprob: segStats.avgLogprob } : {}),
+    ...(segStats?.noSpeechProb !== undefined ? { noSpeechProb: segStats.noSpeechProb } : {}),
+    ...(segStats?.droppedSegments ? { droppedSegments: segStats.droppedSegments } : {}),
+    language: "id-ID",
+    provider: usedProvider,
+    fallback: usedFallback,
+    upstreamMs: Date.now() - started,
+  }, 200, { "X-Transcribe-Provider": usedProvider });
 }

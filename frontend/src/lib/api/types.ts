@@ -92,6 +92,11 @@ export interface TranscribeResult {
   /** Which backend answered: groq, or the owner's server (also when groq has no key). */
   provider?: string;
   fallback?: boolean;
+  /** True when Whisper acoustic confidence was borderline (heavy music/noise). */
+  lowConfidence?: boolean;
+  avgLogprob?: number;
+  noSpeechProb?: number;
+  droppedSegments?: number;
 }
 
 export type ReceiptCategory = "belanja_modal" | "operasional";

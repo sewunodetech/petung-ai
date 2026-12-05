@@ -266,6 +266,15 @@ export default function Settings() {
                     </div>
                     {entry.outcome && <div className="small bold">{entry.outcome}</div>}
                     {entry.transcript && <div className="small" style={{ fontFamily: "monospace", wordBreak: "break-word" }}>Teks: “{entry.transcript}”</div>}
+                    {(entry.avgLogprob !== undefined || entry.noSpeechProb !== undefined || entry.droppedSegments) && (
+                      <div className="small muted" style={{ fontFamily: "monospace" }}>
+                        Akustik:
+                        {entry.avgLogprob !== undefined ? ` logprob=${entry.avgLogprob}` : ""}
+                        {entry.noSpeechProb !== undefined ? ` noSpeech=${entry.noSpeechProb}` : ""}
+                        {entry.droppedSegments ? ` droppedSeg=${entry.droppedSegments}` : ""}
+                        {entry.lowConfidence ? " [BERISIK]" : ""}
+                      </div>
+                    )}
                     {entry.droppedText && <div className="small warning-text" style={{ fontFamily: "monospace" }}>Dropped: “{entry.droppedText}”</div>}
                     {entry.aiResult && (
                       <div className="small muted" style={{ fontFamily: "monospace", wordBreak: "break-word" }}>

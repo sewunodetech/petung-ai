@@ -24,6 +24,8 @@ interface VadRecorderOptions {
   frameMs?: number;
   /** Restart a silent segment after this long so idle audio never piles up. */
   idleRollMs?: number;
+  /** Disable browser AGC and raise adaptive threshold for loud music / busy street warungs. */
+  noisyMode?: boolean;
 }
 
 /**
@@ -44,14 +46,24 @@ export class VadRecorder {
   private running = false;
 
   constructor(private readonly o: VadRecorderOptions) {
-    this.seg = new VadSegmenter({ adaptive: true, ...o.vad });
+    this.seg = new VadSegmenter({
+      adaptive: true,
+      ...(o.noisyMode ? { floorMultiplier: 3.4, maxThreshold: 0.16, minSpeechMs: 380, maxUtteranceMs: 15_000 } : {}),
+      ...o.vad,
+    });
   }
 
   get mimeType() { return this.mime; }
 
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        // Turning AGC off in noisy/music mode prevents the mic from amplifying distant music during pauses.
+        autoGainControl: !this.o.noisyMode,
+        channelCount: 1,
+      },
     });
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.ctx = new Ctx();

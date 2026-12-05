@@ -4,10 +4,10 @@
  * a 429 waits for Retry-After before that retry.
  */
 
-export interface UploadResult { text: string; latencyMs: number; attempts: number; provider?: string }
+export interface UploadResult { text: string; latencyMs: number; attempts: number; provider?: string; lowConfidence?: boolean }
 
 interface QueueOptions {
-  transcribe: (audio: Blob) => Promise<{ text: string; provider?: string; fallback?: boolean }>;
+  transcribe: (audio: Blob) => Promise<{ text: string; provider?: string; fallback?: boolean; lowConfidence?: boolean }>;
   onText: (text: string, result: UploadResult) => void;
   onError: (message: string) => void;
   /** Non-fatal notice, e.g. rate limited and retrying. */
@@ -112,7 +112,7 @@ export class UtteranceQueue {
         if (res.provider) this.o.onProvider?.(res.provider, !!res.fallback);
         this.o.onDebug?.(`upload #${n} ok ${latencyMs}ms via ${res.provider ?? "?"}${res.fallback ? " (fallback)" : ""} "${res.text.slice(0, 40)}"`);
         const text = res.text.trim();
-        return text ? { text, result: { text, latencyMs, attempts: attempt, provider: res.provider } } : null;
+        return text ? { text, result: { text, latencyMs, attempts: attempt, provider: res.provider, ...(res.lowConfidence ? { lowConfidence: true } : {}) } } : null;
       } catch (cause) {
         const error = cause as Error & { status?: number; retryAfterMs?: number };
         lastError = error.message || "Transkripsi gagal";
