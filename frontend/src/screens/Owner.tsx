@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
 import { api, type LineItem, type Transaction } from "@/lib/api";
@@ -7,7 +7,7 @@ import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { OrderLines } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
-import { usePaged } from "@/components/LoadMore";
+import { LoadMore, usePaged } from "@/components/LoadMore";
 
 const SAMPLES = [
   "nasi dua rendang satu ayam pop satu es teh dua",
@@ -53,31 +53,7 @@ export default function Owner() {
   const voice = useVoice({ continuous: true, onFinal: record });
   const toggle = () => { if (on) voice.stop(); else voice.start(); setOn(!on); };
 
-  const page = usePaged(list, 5, 10);
-  // chat order: oldest at top, newest at bottom
-  const shown = [...page.visible].reverse();
-  const scroller = useRef<HTMLDivElement>(null);
-  const topRef = useRef<HTMLDivElement>(null);
-  const prevH = useRef<number | null>(null);
-  const newest = list[0]?.id;
-  // stick to the newest bubble when one arrives
-  useLayoutEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [newest]);
-  // keep the viewport steady when older bubbles are prepended
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && prevH.current !== null) { el.scrollTop += el.scrollHeight - prevH.current; prevH.current = null; }
-  }, [page.visible.length]);
-  const loadOlder = useCallback(() => {
-    if (scroller.current) prevH.current = scroller.current.scrollHeight;
-    page.more();
-  }, [page]);
-  useEffect(() => {
-    const el = topRef.current, root = scroller.current;
-    if (!el || !root || !page.hasMore || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) loadOlder(); }, { root, rootMargin: "80px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [page.hasMore, loadOlder]);
+  const page = usePaged(list, 8, 10);
   const sales = list.filter((t) => t.type === "sale");
   const staff = list.filter((t) => t.type === "staff_meal");
 
@@ -115,9 +91,8 @@ export default function Owner() {
             </span>
             {on && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}
           </button>
-          {(voice.interim || pending > 0 || voice.error) && (
+          {(pending > 0 || voice.error) && (
             <div className="stack" style={{ gap: 4 }}>
-              {voice.interim && <div className="bubble-me interim">{voice.interim}</div>}
               {pending > 0 && <div className="row small muted"><span className="spinner" /> Mencatat…</div>}
               {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
             </div>
@@ -137,68 +112,53 @@ export default function Owner() {
         </section>
 
         <section className="card">
-          <div className="section-title">Obrolan hari ini</div>
-          {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}
-          <div className="chat-scroll" ref={scroller}>
-          {page.hasMore && (
-            <div ref={topRef} className="stack" style={{ gap: 8, marginBottom: 8 }}>
-              {page.loading ? <><div className="skeleton skel-row" aria-label="Memuat" /><div className="skeleton skel-row" /></>
-                : <button type="button" className="btn btn-ghost small" onClick={loadOlder}>Lihat {page.rest} obrolan sebelumnya</button>}
+          <div className="row between" style={{ alignItems: "baseline" }}>
+            <div className="section-title" style={{ margin: 0 }}>Transkrip hari ini</div>
+            <span className="small muted">{list.length} catatan</span>
+          </div>
+          <div className="row between small" style={{ margin: "6px 0 4px" }}>
+            <span className="muted">Total penjualan hari ini</span>
+            <span className="bold" style={{ fontSize: 15 }}>{rupiah(sales.reduce((s, t) => s + t.total, 0))}</span>
+          </div>
+          {staff.length > 0 && <div className="small muted" style={{ marginBottom: 4 }}>Konsumsi karyawan {rupiah(staff.reduce((s, t) => s + t.total, 0))} (biaya, tidak ditagih)</div>}
+          {on && (
+            <div className="tx-live" aria-live="polite">
+              <span className="tx-dot" aria-hidden />
+              <span>{voice.interim || "Mendengarkan…"}</span>
             </div>
           )}
-          <div className="timeline">
-            {shown.map((t, i) => (
-              <Fragment key={t.id}>
-              {(i === 0 || new Date(shown[i - 1].at).getHours() !== new Date(t.at).getHours()) && (
-                <div className="hour-sep small muted">{String(new Date(t.at).getHours()).padStart(2, "0")}.00</div>
-              )}
-              <div className="chat">
-                <div style={{ minWidth: 0 }}>
-                  {editing === t.id && draft ? (
-                    <div className="stack">
-                      <div className="seg">
-                        <button type="button" className={draft.type === "sale" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "sale" })}>Penjualan</button>
-                        <button type="button" className={draft.type === "staff_meal" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "staff_meal" })}>Karyawan</button>
-                      </div>
-                      <OrderLines items={draft.items} onChange={(items) => setDraft({ ...draft, items })} />
-                      <div className="row">
-                        <button className="btn btn-primary" onClick={saveEdit}>Simpan {rupiah(sumItems(draft.items))}</button>
-                        <button className="btn btn-ghost" onClick={() => setEditing(null)}>Batal</button>
-                        <button className="btn btn-ghost" style={{ color: "var(--red)" }} onClick={() => remove(t.id)}>Hapus</button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {t.transcript && <div className="bubble-me">“{t.transcript}”</div>}
-                      <div className="parsed">
-                        <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-                          <span className={`tag ${t.type === "sale" ? "tag-sale" : "tag-staff"}`}>{t.type === "sale" ? "Penjualan" : <><Icon name="utensils" size={12} /> Makan karyawan</>}</span>
-                          {t.source === "kasir" && <span className="tag tag-modal">Kasir</span>}
-                          <time className="small muted" dateTime={t.at}>{jam(t.at)}</time>
-                        </div>
-                        <div style={{ marginTop: 4 }}>{t.items.map((i) => `${i.name} ×${i.qty}`).join(", ")}</div>
-                        <div className="row between" style={{ marginTop: 6 }}>
-                          <span className="bold" style={{ fontSize: 17 }}>{rupiah(t.total)}</span>
-                          <button className="btn btn-ghost small" style={{ minHeight: 32, padding: "4px 12px" }} onClick={() => openEdit(t)}>Ubah</button>
-                        </div>
-                      </div>
-                    </>
-                  )}
+          {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}
+          <div className="chat-scroll">
+            {page.visible.map((t) => editing === t.id && draft ? (
+              <div key={t.id} className="stack" style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
+                <div className="seg">
+                  <button type="button" className={draft.type === "sale" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "sale" })}>Penjualan</button>
+                  <button type="button" className={draft.type === "staff_meal" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "staff_meal" })}>Karyawan</button>
+                </div>
+                <OrderLines items={draft.items} onChange={(items) => setDraft({ ...draft, items })} />
+                <div className="row">
+                  <button className="btn btn-primary" onClick={saveEdit}>Simpan {rupiah(sumItems(draft.items))}</button>
+                  <button className="btn btn-ghost" onClick={() => setEditing(null)}>Batal</button>
+                  <button className="btn btn-ghost" style={{ color: "var(--red)" }} onClick={() => remove(t.id)}>Hapus</button>
                 </div>
               </div>
-              </Fragment>
+            ) : (
+              <button key={t.id} type="button" className="tx-row" onClick={() => openEdit(t)} aria-label={`Ubah catatan ${jam(t.at)}`}>
+                <time className="tx-time" dateTime={t.at}>{jam(t.at)}</time>
+                <span style={{ minWidth: 0 }}>
+                  <span className="tx-text">{t.transcript || t.items.map((i) => `${i.name} ${i.qty}`).join(", ")}</span>
+                  <span className="tx-meta" style={{ display: "block" }}>
+                    {t.type === "staff_meal" && <span className="tag tag-staff"><Icon name="utensils" size={10} /> Karyawan</span>}
+                    {t.source === "kasir" && <span className="tag tag-modal">Kasir</span>}
+                    {t.items.map((i) => `${i.name} x${i.qty}`).join(", ")} · {rupiah(t.total)}
+                  </span>
+                </span>
+              </button>
             ))}
-          </div>
+            <LoadMore hasMore={page.hasMore} loading={page.loading} rest={page.rest} onMore={page.more} />
           </div>
         </section>
       </div>
-
-      <aside className="card stack">
-        <div className="section-title" style={{ margin: 0 }}>Ringkasan hari ini</div>
-        <div className="row between"><span className="muted">Penjualan ({sales.length} catatan)</span><span className="bold">{rupiah(sumItems(sales.map((t) => ({ qty: 1, price: t.total }))))}</span></div>
-        <div className="row between"><span className="muted">Konsumsi karyawan</span><span className="bold" style={{ color: "var(--amber)" }}>{rupiah(staff.reduce((s, t) => s + t.total, 0))}</span></div>
-        <p className="small muted" style={{ margin: 0 }}>Konsumsi karyawan dicatat sebagai biaya operasional, tidak ditagih.</p>
-      </aside>
       {toast.node}
     </div>
   );
