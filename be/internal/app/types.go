@@ -15,6 +15,7 @@ type MenuItem struct {
 	Price    int64    `json:"price"`
 	Category string   `json:"category"`
 	Aliases  []string `json:"aliases"`
+	Active   *bool    `json:"active,omitempty"`
 }
 type LineItem struct {
 	MenuID string  `json:"menuId,omitempty"`
@@ -33,6 +34,12 @@ type Transaction struct {
 	Note          string     `json:"note,omitempty"`
 	Transcript    string     `json:"transcript,omitempty"`
 	PaymentMethod string     `json:"paymentMethod,omitempty"`
+	ReviewStatus  string     `json:"reviewStatus,omitempty"`
+	Unmatched     []string   `json:"unmatched,omitempty"`
+	IsDemo        bool       `json:"isDemo,omitempty"`
+	BatchID       string     `json:"batchId,omitempty"`
+	BatchSummary  string     `json:"batchSummary,omitempty"`
+	Catalog       []MenuItem `json:"catalog,omitempty"`
 }
 type Order struct {
 	Kind      string     `json:"kind"`
@@ -44,6 +51,14 @@ type Receipt struct {
 	Date     string     `json:"date"`
 	Items    []LineItem `json:"items"`
 	Total    int64      `json:"total"`
+}
+
+type OwnerBatch struct {
+	BatchID   string     `json:"batchId"`
+	Summary   string     `json:"summary"`
+	Kind      string     `json:"kind"`
+	Items     []LineItem `json:"items"`
+	Unmatched []string   `json:"unmatched"`
 }
 
 // JSON seed is embedded: no runtime dependency on the frontend or working directory.
@@ -87,6 +102,29 @@ func normalizeItems(items []LineItem, menu []MenuItem, canonical bool) (int64, e
 	}
 	return int64(math.Round(total)), nil
 }
+
+func validateCatalog(menu []MenuItem) error {
+	if len(menu) == 0 || len(menu) > 200 {
+		return fmt.Errorf("catalog harus berisi 1..200 menu aktif")
+	}
+	seen := make(map[string]bool, len(menu))
+	for _, item := range menu {
+		if strings.TrimSpace(item.ID) == "" || len(item.ID) > 100 || strings.TrimSpace(item.Name) == "" || len(item.Name) > 200 || item.Price < 0 || item.Price > 1000000000 || len(item.Aliases) > 50 || (item.Active != nil && !*item.Active) {
+			return fmt.Errorf("catalog aktif tidak valid")
+		}
+		if seen[item.ID] {
+			return fmt.Errorf("catalog memiliki id duplikat")
+		}
+		seen[item.ID] = true
+		for _, alias := range item.Aliases {
+			if strings.TrimSpace(alias) == "" || len(alias) > 100 {
+				return fmt.Errorf("alias catalog tidak valid")
+			}
+		}
+	}
+	return nil
+}
+
 func (t *Transaction) validate(menu []MenuItem) error {
 	switch t.Type {
 	case "sale", "staff_meal", "belanja_modal", "operasional":
@@ -104,7 +142,23 @@ func (t *Transaction) validate(menu []MenuItem) error {
 	if t.PaymentMethod != "" && t.PaymentMethod != "tunai" && t.PaymentMethod != "qris" {
 		return fmt.Errorf("paymentMethod tidak valid")
 	}
-	n, err := normalizeItems(t.Items, menu, false)
+	if t.ReviewStatus != "" && t.ReviewStatus != "pending" && t.ReviewStatus != "confirmed" && t.ReviewStatus != "discarded" {
+		return fmt.Errorf("reviewStatus tidak valid")
+	}
+	if len(t.Unmatched) > 100 || len(t.BatchID) > 100 || len(t.BatchSummary) > 1000 {
+		return fmt.Errorf("metadata batch tidak valid")
+	}
+	canonicalMenu := menu
+	if len(t.Catalog) > 0 {
+		if t.Source != "voice" || t.BatchID == "" {
+			return fmt.Errorf("catalog snapshot hanya untuk batch suara")
+		}
+		if err := validateCatalog(t.Catalog); err != nil {
+			return err
+		}
+		canonicalMenu = t.Catalog
+	}
+	n, err := normalizeItems(t.Items, canonicalMenu, false)
 	if err != nil {
 		return err
 	}

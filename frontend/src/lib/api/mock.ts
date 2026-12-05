@@ -3,6 +3,7 @@ import { parseOrderText } from "../parse";
 import { sumItems } from "../format";
 import { countsInSummary } from "../closing";
 import { getActiveCatalog, getStoreProfile } from "../store";
+import { validateOwnerBatchResult } from "../voice-batches";
 import type {
   NewTransaction, PetungApi, ReceiptResult, Summary, SummaryBucket, SummaryRange, Transaction,
 } from "./types";
@@ -12,6 +13,7 @@ const wait = (min: number, max: number) =>
   new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+const AI_BASE = (process.env.NEXT_PUBLIC_AI_API_URL ?? "").replace(/\/$/, "");
 
 /** deterministic PRNG so seeded history looks the same on every device */
 function rng(seed: number) {
@@ -180,6 +182,19 @@ export const mockApi: PetungApi = {
     await wait(250, 500);
     return parseOrderText(text, getActiveCatalog());
   },
+  async summarizeOwnerBatch(input) {
+    if (!AI_BASE) throw new Error("AI lokal belum dikonfigurasi. Isi NEXT_PUBLIC_AI_API_URL.");
+    const response = await fetch(`${AI_BASE}/v1/owner/batches/summarize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { error?: string } | null;
+      throw new Error(body?.error || `AI lokal gagal (${response.status})`);
+    }
+    return validateOwnerBatchResult(await response.json(), input.batchId, input.catalog);
+  },
   async parseReceipt() {
     await wait(1400, 2200);
     const base = RECEIPTS[receiptIdx++ % RECEIPTS.length];
@@ -195,6 +210,10 @@ export const mockApi: PetungApi = {
   async createTransaction(tx: NewTransaction) {
     await wait(150, 300);
     const all = load();
+    if (tx.batchId) {
+      const existing = all.find((item) => item.batchId === tx.batchId);
+      if (existing) return existing;
+    }
     const t: Transaction = { ...tx, id: uid(), total: tx.total ?? sumItems(tx.items) };
     all.push(t);
     save(all);

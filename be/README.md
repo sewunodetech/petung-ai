@@ -166,21 +166,16 @@ Isi URL **lengkap sampai `/chat/completions`**, model yang tersedia di akunmu, d
 | Provider | `LLM_URL` |
 | --- | --- |
 | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` |
-| Groq | `https://api.groq.com/openai/v1/chat/completions` |
 | OpenRouter | `https://openrouter.ai/api/v1/chat/completions` |
 | OpenAI | `https://api.openai.com/v1/chat/completions` |
 
 Contoh konfigurasi (ganti model sesuai akun, jangan gunakan placeholder secara literal):
 
 ```bash
-LLM_URL=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
-LLM_API_KEY='key-gemini-milikmu'
-LLM_MODEL='model-gemini-milikmu'
-LLM_VISION=true
-LLM_FALLBACK_URL=https://api.groq.com/openai/v1/chat/completions
-LLM_FALLBACK_API_KEY='key-groq-milikmu'
-LLM_FALLBACK_MODEL='model-groq-milikmu'
-LLM_FALLBACK_VISION=false
+LLM_URL='endpoint-openai-compatible-yang-sudah-dikonfigurasi'
+LLM_API_KEY='key-provider-milikmu'
+LLM_MODEL='model-yang-sudah-dikonfigurasi'
+LLM_VISION=false
 ```
 
 Satu HTTP client dipakai ulang. Timeout per attempt 20 detik, retry default 1 hanya untuk `429/5xx`, backoff singkat dan menghormati `Retry-After` hingga 2 detik. Waktu tunggu lebih panjang, error koneksi/timeout, error HTTP lain, JSON/schema rusak, atau completion terpotong langsung beralih ke fallback. Batas total mencakup antrean LLM, seluruh provider, dan retry. Key dan body respons provider tidak ditulis ke log/error klien.

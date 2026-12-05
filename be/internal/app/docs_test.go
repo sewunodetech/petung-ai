@@ -42,7 +42,7 @@ func TestDocsRoutesAndSpecification(t *testing.T) {
 	paths := spec["paths"].(map[string]any)
 	expected := map[string][]string{
 		"/healthz": {"get"}, "/v1/menu": {"get"}, "/v1/transcribe": {"post"}, "/v1/voice/parse": {"post"},
-		"/v1/orders/parse": {"post"}, "/v1/receipts/parse": {"post"}, "/v1/transactions": {"get", "post"},
+		"/v1/orders/parse": {"post"}, "/v1/owner/batches/summarize": {"post"}, "/v1/receipts/parse": {"post"}, "/v1/transactions": {"get", "post"},
 		"/v1/transactions/{id}": {"patch", "delete"}, "/v1/summary": {"get"},
 	}
 	ids := map[string]bool{}

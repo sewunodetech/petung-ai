@@ -88,6 +88,44 @@ func TestLLMInvalidSchemaFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnerBatchUsesConfiguredActiveCatalogAndCanonicalPrice(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		completion(w, `{"summary":"Dua kopi susu terjual.","kind":"sale","items":[{"menuId":"kopi-susu","qty":2,"price":1,"name":"salah"}],"unmatched":[]}`)
+	}))
+	defer model.Close()
+	c := testConfig(t)
+	c.Providers = []Provider{{Name: "deepseek-test", URL: model.URL, Model: "deepseek-chat"}}
+	s, _ := New(c)
+	body := `{"batchId":"batch-stable-123","text":"kopi susu dua","catalog":[{"id":"kopi-susu","name":"Kopi Susu","price":12000,"category":"minuman","aliases":["kopi susu"],"active":true}]}`
+	w := request(t, s.Handler(), "POST", "/v1/owner/batches/summarize", body)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var result OwnerBatch
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if result.BatchID != "batch-stable-123" || result.Summary == "" || len(result.Items) != 1 || result.Items[0].Name != "Kopi Susu" || result.Items[0].Price != 12000 {
+		t.Fatalf("unvalidated batch result: %+v", result)
+	}
+}
+
+func TestBatchTransactionCreateIsIdempotent(t *testing.T) {
+	c := testConfig(t)
+	s, _ := New(c)
+	h := s.Handler()
+	body := `{"type":"sale","at":"2026-12-05T12:00:00+07:00","items":[{"menuId":"nasi","name":"Nasi","qty":1,"price":5000}],"source":"voice","batchId":"batch-stable-123","batchSummary":"Nasi terjual","reviewStatus":"pending"}`
+	first := request(t, h, "POST", "/v1/transactions", body)
+	second := request(t, h, "POST", "/v1/transactions", body)
+	if first.Code != 201 || second.Code != 201 {
+		t.Fatalf("unexpected status %d/%d", first.Code, second.Code)
+	}
+	var a, b Transaction
+	json.Unmarshal(first.Body.Bytes(), &a)
+	json.Unmarshal(second.Body.Bytes(), &b)
+	if a.ID == "" || a.ID != b.ID {
+		t.Fatalf("duplicate batch created: %q/%q", a.ID, b.ID)
+	}
+}
 func TestLLMDeadlineAndConcurrency(t *testing.T) {
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})

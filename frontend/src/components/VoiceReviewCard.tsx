@@ -31,10 +31,15 @@ export function VoiceReviewCard({ transaction, catalog, onSaved }: {
     setSaving(true);
     setError("");
     try {
+      const canonicalItems = items.map((item) => {
+        const menu = catalog.find((candidate) => candidate.id === item.menuId);
+        return menu ? { menuId: menu.id, name: menu.name, price: menu.price, qty: item.qty } : item;
+      });
       const next = await api.updateTransaction(transaction.id, {
-        items: status === "discarded" ? transaction.items : items,
+        items: status === "discarded" ? transaction.items : canonicalItems,
         reviewStatus: status,
         unmatched: status === "confirmed" ? [] : transaction.unmatched,
+        catalog: status === "confirmed" ? catalog : transaction.catalog,
       });
       onSaved(next);
     } catch (cause) {

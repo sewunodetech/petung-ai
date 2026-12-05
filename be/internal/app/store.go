@@ -87,13 +87,29 @@ func (s *store) create(t Transaction, menu []MenuItem) (Transaction, error) {
 	if err := t.validate(menu); err != nil {
 		return t, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t.BatchID != "" {
+		var existing Transaction
+		err := s.walk(func(candidate Transaction) error {
+			if candidate.BatchID == t.BatchID {
+				existing = candidate
+				return io.EOF
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, io.EOF) {
+			return t, err
+		}
+		if existing.ID != "" {
+			return existing, nil
+		}
+	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return t, err
 	}
 	t.ID = hex.EncodeToString(id[:])
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return t, s.write(t)
 }
 func (s *store) patch(id string, patch map[string]json.RawMessage, menu []MenuItem) (Transaction, error) {
@@ -108,7 +124,7 @@ func (s *store) patch(id string, patch map[string]json.RawMessage, menu []MenuIt
 	json.Unmarshal(b, &merged)
 	for k, v := range patch {
 		switch k {
-		case "type", "at", "items", "source", "note", "transcript", "paymentMethod", "total":
+		case "type", "at", "items", "source", "note", "transcript", "paymentMethod", "total", "reviewStatus", "unmatched", "catalog":
 		default:
 			return t, fmt.Errorf("%w: field patch tidak dikenal: %s", errInvalid, k)
 		}
@@ -244,6 +260,9 @@ func (s *store) summarize(period string, now time.Time) (summary, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	err := s.walk(func(t Transaction) error {
+		if t.ReviewStatus == "pending" || t.ReviewStatus == "discarded" || t.IsDemo {
+			return nil
+		}
 		for i := range result.Buckets {
 			b := &result.Buckets[i]
 			if t.At.Before(b.Start) || !t.At.Before(b.Start.AddDate(0, 0, step)) {

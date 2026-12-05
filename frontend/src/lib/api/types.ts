@@ -40,6 +40,11 @@ export interface Transaction {
   unmatched?: string[];
   /** generated sample history, never mixed into a configured real store close */
   isDemo?: boolean;
+  /** stable key used to make owner batch retries idempotent */
+  batchId?: string;
+  batchSummary?: string;
+  /** active catalog snapshot used to canonicalize review prices */
+  catalog?: MenuItem[];
 }
 
 export type NewTransaction = Omit<Transaction, "id" | "total"> & { total?: number };
@@ -50,6 +55,11 @@ export interface ParsedOrder {
   items: LineItem[];
   /** words the parser could not map to the menu */
   unmatched: string[];
+}
+
+export interface OwnerBatchResult extends ParsedOrder {
+  batchId: string;
+  summary: string;
 }
 
 export interface TranscribeResult {
@@ -85,6 +95,7 @@ export interface PetungApi {
   getMenu(): Promise<MenuItem[]>;
   transcribe(audio: Blob): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
+  summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[] }): Promise<OwnerBatchResult>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;
   listTransactions(params?: { from?: string; to?: string; type?: TxType }): Promise<Transaction[]>;
   createTransaction(tx: NewTransaction): Promise<Transaction>;

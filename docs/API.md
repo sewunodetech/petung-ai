@@ -20,7 +20,8 @@ Interactive Swagger UI: **`GET /docs`**. Importable OpenAPI 3.0.3 specification:
 ```ts
 LineItem    { menuId?: string; name: string; qty: number; unit?: string; price: number }   // price = unit price
 Transaction { id; type: "sale" | "staff_meal" | "belanja_modal" | "operasional"; at; items: LineItem[];
-              total; source: "kasir" | "voice" | "receipt" | "manual"; note?; transcript?; paymentMethod?: "tunai" | "qris" }
+              total; source: "kasir" | "voice" | "receipt" | "manual"; note?; transcript?; paymentMethod?: "tunai" | "qris";
+              reviewStatus?: "pending" | "confirmed" | "discarded"; batchId?; batchSummary?; catalog?: MenuItem[] }
 MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" | "tambahan"; aliases: string[] }
 ```
 
@@ -68,6 +69,20 @@ Liveness only: `{ "status": "ok", "sttMode": "cli", "llmConfigured": false }`. D
 ```
 `kind` is `staff_meal` when the speaker says it is a staff meal ("makan karyawan ..."). Prices come from the stored menu.
 
+### `POST /v1/owner/batches/summarize`
+
+Summarizes one finalized Catat Seharian text batch with the configured server-side model. The browser sends finalized text only; it does not upload or retain audio for this flow.
+
+```json
+{
+  "batchId": "95a12f2d-1807-42ad-a995-58e3059c5792",
+  "text": "tadi nasi dua rendang satu lalu es teh dua",
+  "catalog": [{ "id": "nasi", "name": "Nasi Putih", "price": 5000, "category": "nasi", "aliases": ["nasi"], "active": true }]
+}
+```
+
+Response: `{ "batchId", "summary", "kind", "items", "unmatched" }`. Item IDs and positive integer quantities are validated against the supplied active catalog; names and prices are replaced with catalog values. The endpoint never creates a transaction. The frontend creates one provisional `reviewStatus: "pending"` record with the same `batchId`; repeated creates are idempotent.
+
 ### `POST /v1/receipts/parse`
 `multipart/form-data`, field `image` (JPEG/WebP, already downscaled to max 1600 px by the client).
 ```json
@@ -87,6 +102,8 @@ The frontend lets the owner correct the items, then saves them with `POST /v1/tr
 | POST | `/v1/transactions` | `Transaction` without `id` (`total` optional, server computes) | `Transaction` |
 | PATCH | `/v1/transactions/:id` | partial `Transaction` | `Transaction` |
 | DELETE | `/v1/transactions/:id` | — | `204` |
+
+Owner batch transactions carry an active catalog snapshot so the backend can canonicalize configured menu prices during review. Pending and discarded voice records do not count in summaries.
 
 ### `GET /v1/summary?range=daily|weekly`
 `daily` = last 7 days, one bucket per day. `weekly` = last 2 weeks, one bucket per week.

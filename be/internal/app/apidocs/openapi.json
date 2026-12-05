@@ -649,6 +649,48 @@
         }
       }
     },
+    "/v1/owner/batches/summarize": {
+      "post": {
+        "tags": ["Pesanan"],
+        "operationId": "summarizeOwnerBatch",
+        "summary": "Ringkas satu batch Catat Seharian",
+        "description": "Mengirim teks final dan katalog aktif ke LLM server-side. Hasil divalidasi dan memakai nama/harga katalog. Tidak menyimpan transaksi atau audio.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/OwnerBatchInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OwnerBatchResult" }
+              }
+            }
+          },
+          "400": {
+            "description": "Input atau katalog tidak valid",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "502": {
+            "description": "Model gagal atau menghasilkan schema tidak valid",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "503": {
+            "description": "Model belum dikonfigurasi atau antrean penuh",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "default": {
+            "description": "Pesan error JSON",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
     "/v1/receipts/parse": {
       "post": {
         "tags": [
@@ -1439,6 +1481,34 @@
           "context"
         ],
         "additionalProperties": false
+      },
+      "OwnerBatchInput": {
+        "type": "object",
+        "properties": {
+          "batchId": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 16000 },
+          "catalog": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": { "$ref": "#/components/schemas/MenuItem" }
+          }
+        },
+        "required": ["batchId", "text", "catalog"],
+        "additionalProperties": false
+      },
+      "OwnerBatchResult": {
+        "allOf": [
+          { "$ref": "#/components/schemas/ParsedOrder" },
+          {
+            "type": "object",
+            "properties": {
+              "batchId": { "type": "string" },
+              "summary": { "type": "string", "minLength": 1, "maxLength": 500 }
+            },
+            "required": ["batchId", "summary"]
+          }
+        ]
       },
       "ParsedOrder": {
         "type": "object",

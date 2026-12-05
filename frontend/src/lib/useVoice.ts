@@ -1,15 +1,23 @@
 "use client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { RecognitionResultDeduper } from "./transcript-batcher";
 
-/* Minimal typings for the Web Speech API (not in lib.dom for all TS versions). */
 interface SRAlt { transcript: string }
 interface SRResult { isFinal: boolean; 0: SRAlt }
 interface SREvent { resultIndex: number; results: ArrayLike<SRResult> }
 interface SR {
-  lang: string; continuous: boolean; interimResults: boolean;
-  onresult: ((e: SREvent) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null;
-  start(): void; stop(): void;
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SREvent) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onspeechstart: (() => void) | null;
+  onsoundstart: (() => void) | null;
+  start(): void;
+  stop(): void;
 }
 
 function getSR(): (new () => SR) | null {
@@ -20,12 +28,16 @@ function getSR(): (new () => SR) | null {
 
 export type VoiceEngine = "browser" | "api";
 
-/**
- * Voice capture. Uses the browser Web Speech API (id-ID) when available,
- * otherwise records audio and sends it to api.transcribe() (mock returns sample speech).
- * `continuous` keeps listening and emits each final phrase (Catat Seharian screen).
- */
-export function useVoice({ continuous = false, onFinal }: { continuous?: boolean; onFinal: (text: string) => void }) {
+interface VoiceOptions {
+  continuous?: boolean;
+  browserOnly?: boolean;
+  onFinal: (text: string) => void;
+  onSpeechActivity?: () => void;
+  onStopped?: () => void;
+}
+
+/** Foreground, user-started capture. No audio is retained when Web Speech is available. */
+export function useVoice({ continuous = false, browserOnly = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [interim, setInterim] = useState("");
@@ -34,121 +46,189 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
   const srRef = useRef<SR | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const wantRef = useRef(false);
-  const cb = useRef(onFinal);
-  const emittedResults = useRef(new Set<string>());
-  cb.current = onFinal;
+  const sessionRef = useRef(0);
+  const recognitionRef = useRef(0);
+  const stoppedSessionRef = useRef(0);
+  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastInterimRef = useRef("");
+  const deduperRef = useRef(new RecognitionResultDeduper());
+  const finalCb = useRef(onFinal);
+  const activityCb = useRef(onSpeechActivity);
+  const stoppedCb = useRef(onStopped);
+  finalCb.current = onFinal;
+  activityCb.current = onSpeechActivity;
+  stoppedCb.current = onStopped;
 
   useEffect(() => setEngine(getSR() ? "browser" : "api"), []);
 
-  const startBrowser = useCallback((Ctor: new () => SR) => {
-    const sr = new Ctor();
-    emittedResults.current.clear();
-    sr.lang = "id-ID";
-    sr.continuous = continuous;
-    sr.interimResults = true;
-    sr.onresult = (e) => {
-      let tmp = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) {
-          const transcript = r[0].transcript.trim();
-          const resultKey = `${i}:${transcript}`;
-          if (transcript && !emittedResults.current.has(resultKey)) {
-            emittedResults.current.add(resultKey);
-            cb.current(transcript);
+  const notifyStopped = useCallback((session: number) => {
+    if (session !== sessionRef.current || stoppedSessionRef.current === session) return;
+    stoppedSessionRef.current = session;
+    if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
+    stopTimerRef.current = null;
+    setListening(false);
+    setInterim("");
+    lastInterimRef.current = "";
+    stoppedCb.current?.();
+  }, []);
+
+  const startBrowser = useCallback((Ctor: new () => SR, session: number) => {
+    const openCycle = () => {
+      if (!wantRef.current || session !== sessionRef.current) return;
+      const recognition = ++recognitionRef.current;
+      const sr = new Ctor();
+      deduperRef.current.restart();
+      sr.lang = "id-ID";
+      sr.continuous = continuous;
+      sr.interimResults = true;
+      const isCurrent = () => session === sessionRef.current && recognition === recognitionRef.current && srRef.current === sr;
+      const activity = () => {
+        if (isCurrent()) activityCb.current?.();
+      };
+      sr.onspeechstart = activity;
+      sr.onsoundstart = activity;
+      sr.onresult = (event) => {
+        if (!isCurrent()) return;
+        let nextInterim = "";
+        for (let index = event.resultIndex; index < event.results.length; index++) {
+          const result = event.results[index];
+          const transcript = result[0].transcript.trim();
+          if (result.isFinal) {
+            if (transcript && deduperRef.current.accept(index, transcript)) {
+              activityCb.current?.();
+              finalCb.current(transcript);
+            }
+          } else {
+            nextInterim += result[0].transcript;
           }
         }
-        else tmp += r[0].transcript;
-      }
-      setInterim(tmp);
-    };
-    sr.onerror = (e) => {
-      if (e.error === "not-allowed") {
+        const cleanInterim = nextInterim.trim();
+        if (cleanInterim !== lastInterimRef.current) {
+          lastInterimRef.current = cleanInterim;
+          if (cleanInterim) activityCb.current?.();
+        }
+        setInterim(cleanInterim);
+      };
+      sr.onerror = (event) => {
+        if (!isCurrent()) return;
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          wantRef.current = false;
+          setError("Izin mikrofon ditolak. Pakai ketik manual.");
+        } else if (event.error !== "no-speech" && event.error !== "aborted") {
+          setError("Suara tidak tertangkap, coba lagi.");
+        }
+      };
+      sr.onend = () => {
+        if (!isCurrent()) return;
+        srRef.current = null;
+        setInterim("");
+        lastInterimRef.current = "";
+        if (continuous && wantRef.current) {
+          window.setTimeout(openCycle, 100);
+          return;
+        }
         wantRef.current = false;
-        setError("Izin mikrofon ditolak. Pakai ketik manual.");
-      } else if (e.error !== "no-speech" && e.error !== "aborted") {
-        setError("Suara tidak tertangkap, coba lagi.");
+        notifyStopped(session);
+      };
+      srRef.current = sr;
+      try {
+        sr.start();
+      } catch {
+        srRef.current = null;
+        wantRef.current = false;
+        setError("Mikrofon tidak bisa dimulai. Coba lagi.");
+        notifyStopped(session);
       }
     };
-    sr.onend = () => {
-      setInterim("");
-      // Chrome stops after silence; restart while the owner keeps the mic on
-      if (continuous && wantRef.current) {
-        try { sr.start(); return; } catch {}
-      }
-      wantRef.current = false;
-      setListening(false);
-    };
-    srRef.current = sr;
-    sr.start();
-  }, [continuous]);
+    openCycle();
+  }, [continuous, notifyStopped]);
 
-  const startRecorder = useCallback(async () => {
+  const finishRecording = useCallback(async (blob: Blob, session: number) => {
+    setBusy(true);
+    try {
+      const { text } = await api.transcribe(blob);
+      if (session === sessionRef.current && text.trim()) finalCb.current(text.trim());
+    } catch (cause) {
+      if (session === sessionRef.current) setError((cause as Error).message);
+    } finally {
+      if (session === sessionRef.current) {
+        setBusy(false);
+        notifyStopped(session);
+      }
+    }
+  }, [notifyStopped]);
+
+  const startRecorder = useCallback(async (session: number) => {
     let stream: MediaStream | null = null;
     try {
       stream = await navigator.mediaDevices?.getUserMedia({ audio: true });
     } catch {
       stream = null;
     }
-    if (!stream || typeof MediaRecorder === "undefined") {
+    if (!stream || typeof MediaRecorder === "undefined" || session !== sessionRef.current) {
+      stream?.getTracks().forEach((track) => track.stop());
       setError("Mikrofon tidak tersedia. Pakai input ketik untuk mencoba.");
       wantRef.current = false;
-      setListening(false);
-      recRef.current = null;
+      notifyStopped(session);
       return;
     }
     const chunks: Blob[] = [];
-    const rec = new MediaRecorder(stream);
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = () => {
-      stream!.getTracks().forEach((t) => t.stop());
-      void finish(new Blob(chunks, { type: rec.mimeType }));
+    const recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+    recorder.onstop = () => {
+      stream?.getTracks().forEach((track) => track.stop());
+      recRef.current = null;
+      void finishRecording(new Blob(chunks, { type: recorder.mimeType }), session);
     };
-    recRef.current = rec;
-    rec.start();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const finish = async (blob: Blob) => {
-    setBusy(true);
-    try {
-      const { text } = await api.transcribe(blob);
-      if (text) cb.current(text);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+    recRef.current = recorder;
+    recorder.start();
+  }, [finishRecording, notifyStopped]);
 
   const start = useCallback(async () => {
+    if (wantRef.current) return;
+    const session = ++sessionRef.current;
+    stoppedSessionRef.current = 0;
     setError(null);
+    setInterim("");
     wantRef.current = true;
-    emittedResults.current.clear();
     setListening(true);
     const Ctor = getSR();
     if (Ctor) {
-      try { startBrowser(Ctor); return; } catch { /* fall through */ }
-    }
-    await startRecorder();
-  }, [startBrowser, startRecorder]);
-
-  const stop = useCallback(() => {
-    wantRef.current = false;
-    setListening(false);
-    setInterim("");
-    if (srRef.current) {
-      srRef.current.stop();
-      srRef.current = null;
+      startBrowser(Ctor, session);
       return;
     }
-    if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
-    else setListening(false);
-    recRef.current = null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (browserOnly) {
+      setError("Web Speech tidak tersedia di browser ini. Pakai input ketik; audio tidak akan diunggah.");
+      wantRef.current = false;
+      notifyStopped(session);
+      return;
+    }
+    await startRecorder(session);
+  }, [browserOnly, notifyStopped, startBrowser, startRecorder]);
 
-  useEffect(() => () => { wantRef.current = false; srRef.current?.stop(); }, []);
+  const stop = useCallback(() => {
+    const session = sessionRef.current;
+    wantRef.current = false;
+    if (srRef.current) {
+      try { srRef.current.stop(); } catch { notifyStopped(session); }
+      stopTimerRef.current = setTimeout(() => notifyStopped(session), 750);
+      return;
+    }
+    if (recRef.current && recRef.current.state !== "inactive") {
+      recRef.current.stop();
+      return;
+    }
+    notifyStopped(session);
+  }, [notifyStopped]);
+
+  useEffect(() => () => {
+    wantRef.current = false;
+    sessionRef.current++;
+    recognitionRef.current++;
+    if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
+    try { srRef.current?.stop(); } catch {}
+    if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
+  }, []);
 
   return { listening, busy, interim, error, engine, start, stop, toggle: () => (listening ? stop() : start()) };
 }
