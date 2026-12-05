@@ -33,11 +33,16 @@ function seedHistory(): Transaction[] {
     const day = new Date(now);
     day.setDate(now.getDate() - d);
     const weekend = day.getDay() === 0 || day.getDay() === 6;
-    const orders = d === 0 ? Math.min(14, Math.max(4, now.getHours() - 7)) : (weekend ? 46 : 34) + Math.floor(r() * 12);
+    const orders = d === 0 ? Math.max(8, Math.round((now.getHours() + now.getMinutes() / 60 - 7) * 6)) : (weekend ? 46 : 34) + Math.floor(r() * 12);
     for (let i = 0; i < orders; i++) {
       const t = new Date(day);
-      const hour = 9 + Math.floor(r() * 12);
-      t.setHours(d === 0 ? Math.min(hour, Math.max(9, now.getHours() - 1)) : hour, Math.floor(r() * 60), 0, 0);
+      const hour = 8 + Math.floor(r() * 13);
+      if (d === 0) {
+        // spread today's seeded sales between 07:00 and now
+        const start = new Date(day); start.setHours(7, 0, 0, 0);
+        const span = Math.max(1, now.getTime() - start.getTime());
+        t.setTime(start.getTime() + Math.floor(r() * span));
+      } else t.setHours(hour, Math.floor(r() * 60), 0, 0);
       const pax = 1 + Math.floor(r() * 3);
       const items = [li("nasi", pax), li(lauk[Math.floor(r() * lauk.length)], pax)];
       if (r() > 0.4) items.push(li(sides[Math.floor(r() * sides.length)], 1 + Math.floor(r() * 2)));
