@@ -1,35 +1,101 @@
-# Petung AI
+<div align="center">
 
-Pembukuan suara untuk warung makan (kasir suara, catat seharian, foto struk belanja, laporan laba).
+<img src="docs/media/logo.svg" alt="Petung AI" width="320" />
 
-## Struktur repo
+### Pembukuan warung cukup diucapkan.
 
-| Folder | Isi |
+Asisten kasir suara dan pembukuan otomatis untuk warung makan Indonesia.
+
+<a href="https://petung-ai.vercel.app"><img src="https://img.shields.io/badge/Coba_langsung-petung--ai.vercel.app-F04556?style=for-the-badge" alt="Coba langsung" /></a>
+
+<img src="https://img.shields.io/badge/Next.js-16-111?style=flat-square&logo=nextdotjs" alt="Next.js 16" />
+<img src="https://img.shields.io/badge/React-19-F04556?style=flat-square&logo=react&logoColor=white" alt="React 19" />
+<img src="https://img.shields.io/badge/TypeScript-F04556?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+<img src="https://img.shields.io/badge/PWA-ready-F04556?style=flat-square&logo=pwa&logoColor=white" alt="PWA" />
+<img src="https://img.shields.io/badge/Turso-libSQL-111?style=flat-square&logo=turso" alt="Turso" />
+
+</div>
+
+## Video demo
+
+<div align="center">
+<a href="docs/media/petung-ai-demo.mp4"><img src="docs/media/demo-preview.gif" alt="Cuplikan demo Petung AI, klik untuk menonton video lengkap" width="640" /></a>
+
+<sub>Klik cuplikan untuk menonton video demo lengkap (45 detik).</sub>
+</div>
+
+## Masalahnya
+
+Di warung nasi padang yang ramai saat jam makan siang, tangan pemilik sibuk menyendok rendang, membungkus, dan menerima uang. Pesanan seperti *"nasi rendang dua, telur balado satu, es teh tiga"* jarang sempat dicatat. Nota belanja pasar menumpuk di laci. Di akhir hari, pemilik hanya tahu isi laci uang, bukan laba sebenarnya.
+
+**Petung AI** (dari bahasa Jawa *petung*, "hitungan") membuat pencatatan cukup dengan bicara dan memotret.
+
+## Fitur
+
+| | Fitur | Yang dilakukan |
+| --- | --- | --- |
+| 🎙️ | **Kasir Suara** | Ucapkan pesanan, Petung mencocokkan dengan menu, menghitung total, dan mencatat metode bayar tunai atau QRIS. |
+| 🗓️ | **Catat Seharian** | Mikrofon tetap menyala sepanjang hari. Obrolan dipilah otomatis menjadi transaksi untuk ditinjau sebelum disimpan. |
+| 🧾 | **Foto Struk** | Foto nota belanja, item dan tanggal diekstrak lalu dikelompokkan sebagai belanja modal atau operasional, termasuk pajak. |
+| 📊 | **Dashboard** | Omzet, biaya, laba, dan rincian pembayaran harian dalam zona WIB. |
+
+<div align="center">
+<img src="docs/media/kasir.png" alt="Kasir Suara" width="200" />
+<img src="docs/media/owner.png" alt="Catat Seharian" width="200" />
+<img src="docs/media/struk.png" alt="Foto Struk" width="200" />
+<img src="docs/media/laporan.png" alt="Dashboard laporan" width="200" />
+</div>
+
+## Cara kerja
+
+```mermaid
+flowchart LR
+    A["🎙️ Suara pemilik"] --> B["Groq Whisper<br/>large-v3-turbo"]
+    B --> C["DeepSeek LLM<br/>parsing pesanan"]
+    P["🧾 Foto struk"] --> V["DeepSeek Vision<br/>ekstraksi nota"]
+    M[("Menu<br/>Turso")] --> C
+    C --> R{"Tinjau &amp;<br/>konfirmasi"}
+    V --> R
+    R --> T[("Transaksi<br/>Turso")]
+    T --> D["📊 Dashboard<br/>laba harian"]
+
+    classDef coral fill:#F04556,stroke:#F04556,color:#fff
+    class C,V,R coral
+```
+
+## Teknologi
+
+| Lapisan | Pilihan |
 | --- | --- |
-| [`frontend/`](frontend/) | Aplikasi full-stack Next.js, PWA, API, Turso, dan LLM. Lihat [frontend/README.md](frontend/README.md). |
-| [`be/`](be/) | Service Go khusus fallback transkripsi whisper.cpp. Lihat [be/README.md](be/README.md). |
-| [`docs/API.md`](docs/API.md) | Kontrak API antara frontend dan backend. |
+| Frontend | Next.js 16, React 19, TypeScript, PWA |
+| Backend | Next.js API routes (`/api/v1/...`) |
+| Database | Turso (libSQL) |
+| AI | DeepSeek LLM dan vision, Groq Whisper `large-v3-turbo` untuk speech-to-text |
+| Fallback STT | Service Go opsional di [`be/`](be/) dengan whisper.cpp |
 
-## Menjalankan frontend
+## Menjalankan secara lokal
 
 ```bash
 cd frontend
 npm install
-cp .env.example .env.local   # isi konfigurasi LLM dan database
+cp .env.example .env.local
 npm run dev
 ```
 
-API Next.js tersedia pada origin yang sama melalui `/api/v1/...`. Database memakai Turso/libSQL remote saat development dan deployment. Isi `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` dalam env. Transkripsi audio fallback dikirim langsung ke `NEXT_PUBLIC_TRANSCRIBE_URL`.
+Isi variabel berikut di `.env.local` (lihat [`frontend/.env.example`](frontend/.env.example) untuk keterangannya):
 
-## Menjalankan backend Go terpisah
+| Variabel | Kegunaan |
+| --- | --- |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Koneksi database Turso |
+| `LLM_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_VISION` | Endpoint LLM (OpenAI-compatible) |
+| `LLM_FALLBACK_*` | LLM cadangan, opsional |
+| `TRANSCRIBE_PROVIDER`, `GROQ_API_KEY` | Speech-to-text |
+| `TRANSCRIBE_SERVER_URL` | Service transkripsi Go, opsional |
 
-```bash
-cd be
-cp .env.example .env
-# Isi path whisper-cli/model di .env.
-make run
-```
+Dokumentasi lebih lanjut: [frontend/README.md](frontend/README.md), [be/README.md](be/README.md), dan [docs/API.md](docs/API.md).
 
-API: `http://localhost:8000`. Detail instalasi native, batas RAM dan pengujian ada di [be/README.md](be/README.md).
+## Tim
 
-![Kasir](frontend/docs/screenshots/kasir.png)
+Dibuat oleh **Tim Altrai**.
+
+<div align="center"><sub>Petung AI · Hitung warung, cukup dengan suara.</sub></div>
