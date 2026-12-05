@@ -1,12 +1,13 @@
 "use client";
+import type { ReactNode } from "react";
 import type { LineItem } from "@/lib/api";
 import { Empty } from "@/components/Empty";
 import { rupiah } from "@/lib/format";
 
 /** Editable list of line items: +/- qty, remove. Optional price editing for belanja. */
 export function OrderLines({
-  items, onChange, editPrice = false, editName = false,
-}: { items: LineItem[]; onChange: (items: LineItem[]) => void; editPrice?: boolean; editName?: boolean }) {
+  items, onChange, editPrice = false, editName = false, tag,
+}: { items: LineItem[]; onChange: (items: LineItem[]) => void; editPrice?: boolean; editName?: boolean; tag?: (i: number) => ReactNode }) {
   const set = (i: number, patch: Partial<LineItem>) =>
     onChange(items.map((it, k) => (k === i ? { ...it, ...patch } : it)).filter((it) => it.qty > 0));
   if (!items.length) return <Empty>Keranjang masih kosong. Sebut pesanan atau ketuk menu</Empty>;
@@ -25,6 +26,7 @@ export function OrderLines({
             <input className="field num" inputMode="numeric" value={it.price} aria-label="Harga satuan" disabled={!editPrice}
               onChange={(e) => set(i, { price: Number(e.target.value.replace(/\D/g, "")) || 0 })} />
             {it.unit && <span>/ {it.unit}</span>}
+            {tag?.(i)}
           </div>
           <div className="qty-ctl">
             <button type="button" className="icon-btn" aria-label={`Kurangi ${it.name}`} onClick={() => set(i, { qty: it.qty - 1 })}>−</button>

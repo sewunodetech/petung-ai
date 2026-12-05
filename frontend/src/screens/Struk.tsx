@@ -2,21 +2,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
-import { api, type ReceiptResult, type Transaction } from "@/lib/api";
+import { api, type ReceiptItem, type ReceiptResult, type Transaction } from "@/lib/api";
 import { receiptTimestamp, todayWIB } from "@/lib/date";
 import { compressImage } from "@/lib/image";
 import { rupiah, sumItems } from "@/lib/format";
 import { OrderLines } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
-
-type Kind = "belanja_modal" | "operasional";
+import { categoryLabel, splitReceipt } from "@/lib/receipt";
 
 export default function Struk() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [res, setRes] = useState<ReceiptResult | null>(null);
-  const [kind, setKind] = useState<Kind>("belanja_modal");
   const [saving, setSaving] = useState(false);
   const [recent, setRecent] = useState<Transaction[]>([]);
   const toast = useToast();
@@ -51,10 +49,12 @@ export default function Struk() {
     if (!res) return;
     setSaving(true);
     try {
-      await api.createTransaction({
-        type: kind, at: receiptTimestamp(res.date), items: res.items, source: "receipt", note: res.merchant,
-      });
-      toast.show(`Struk kebaca, ${res.items.length} bahan masuk ${kind === "belanja_modal" ? "belanja modal" : "operasional"}`);
+      const at = receiptTimestamp(res.date);
+      const groups = splitReceipt(res.items);
+      for (const g of groups) {
+        await api.createTransaction({ type: g.type, at, items: g.items, source: "receipt", note: res.merchant });
+      }
+      toast.show(`Struk kebaca: ${groups.map((g) => `${g.items.length} ${g.type === "belanja_modal" ? "belanja modal" : "operasional"}`).join(", ")}`);
       setRes(null); setPreview(null);
       if (fileRef.current) fileRef.current.value = "";
       loadRecent();
@@ -105,12 +105,25 @@ export default function Struk() {
                   onChange={(e) => setRes({ ...res, date: e.target.value })} />
               </label>
             </div>
-            <div className="seg" role="radiogroup" aria-label="Jenis pengeluaran">
-              <button type="button" role="radio" aria-checked={kind === "belanja_modal"} className={kind === "belanja_modal" ? "on" : ""} onClick={() => setKind("belanja_modal")}>Belanja modal (bahan)</button>
-              <button type="button" role="radio" aria-checked={kind === "operasional"} className={kind === "operasional" ? "on" : ""} onClick={() => setKind("operasional")}>Operasional</button>
-            </div>
-            <div className="small muted">Periksa dulu, nama dan harga bisa diubah.</div>
-            <OrderLines items={res.items} editName editPrice onChange={(items) => setRes({ ...res, items, total: sumItems(items) })} />
+            <div className="small muted">Periksa dulu, nama dan harga bisa diubah. Ketuk label untuk ganti Bahan/Operasional.</div>
+            <OrderLines items={res.items} editName editPrice
+              onChange={(items) => setRes({ ...res, items: items as ReceiptItem[], total: sumItems(items) })}
+              tag={(i) => {
+                const c = res.items[i].category;
+                return (
+                  <button type="button" className={`tag tag-btn ${c === "belanja_modal" ? "tag-modal" : "tag-ops"}`}
+                    aria-label={`Kategori ${res.items[i].name}: ${categoryLabel(c)}, ketuk untuk ganti`}
+                    onClick={() => setRes({ ...res, items: res.items.map((it, k) => k === i ? { ...it, category: c === "belanja_modal" ? "operasional" : "belanja_modal" } : it) })}>
+                    {categoryLabel(c)} ⇄
+                  </button>
+                );
+              }} />
+            {(["belanja_modal", "operasional"] as const).map((c) => (
+              <div key={c} className="row between small">
+                <span><span className={`tag ${c === "belanja_modal" ? "tag-modal" : "tag-ops"}`}>{categoryLabel(c)}</span> subtotal</span>
+                <span className="bold">{rupiah(sumItems(res.items.filter((it) => it.category === c)))}</span>
+              </div>
+            ))}
             <div className="row between receipt-total"><span className="bold">Total</span><span className="total">{rupiah(sumItems(res.items))}</span></div>
             <button className="btn btn-primary btn-block" disabled={saving || !res.items.length || !res.date} onClick={save}>{saving ? "Menyimpan…" : "Simpan pengeluaran"}</button>
           </fieldset>
