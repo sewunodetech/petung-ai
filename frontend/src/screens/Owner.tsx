@@ -35,13 +35,14 @@ export default function Owner() {
     setPending((p) => p + 1);
     try {
       const r = await api.parseOrder(text, "owner");
-      if (!r.items.length) { toast.show(`Tidak dikenali: “${text}”`); return; }
+      if (!r.items.length) { toast.show(`Hmm, belum paham: “${text}”`); return; }
       const type = forceStaff || r.kind === "staff_meal" ? "staff_meal" : "sale";
       const tx = await api.createTransaction({
         type, at: new Date().toISOString(), items: r.items, source: "voice", transcript: text,
         note: type === "staff_meal" ? "Konsumsi karyawan" : undefined,
       });
       setList((l) => [tx, ...l]);
+      toast.show(`Tercatat. ${r.items.map((i) => `${i.name} ${i.qty}`).join(", ")}, ${rupiah(tx.total)}`);
     } finally {
       setPending((p) => p - 1);
     }
@@ -60,13 +61,13 @@ export default function Owner() {
     const t = await api.updateTransaction(editing, { items: draft.items, type: draft.type });
     setList((l) => l.map((x) => (x.id === t.id ? t : x)));
     setEditing(null);
-    toast.show("Catatan diperbarui");
+    toast.show("Sip, catatan diperbarui");
   };
   const remove = async (id: string) => {
     await api.deleteTransaction(id);
     setList((l) => l.filter((x) => x.id !== id));
     setEditing(null);
-    toast.show("Catatan dihapus");
+    toast.show("Oke, catatan dihapus");
   };
 
   return (

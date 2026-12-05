@@ -47,7 +47,7 @@ export default function Struk() {
       await api.createTransaction({
         type: kind, at: new Date().toISOString(), items: res.items, source: "receipt", note: res.merchant,
       });
-      toast.show(`Tersimpan sebagai ${kind === "belanja_modal" ? "belanja modal" : "operasional"}`);
+      toast.show(`Struk kebaca, ${res.items.length} bahan masuk ${kind === "belanja_modal" ? "belanja modal" : "operasional"}`);
       setRes(null); setPreview(null);
       if (fileRef.current) fileRef.current.value = "";
       loadRecent();

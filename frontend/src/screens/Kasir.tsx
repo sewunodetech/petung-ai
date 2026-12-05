@@ -34,7 +34,8 @@ export default function Kasir() {
       const r = await api.parseOrder(text, "kasir");
       setCart((c) => mergeItems(c, r.items));
       setUnmatched(r.unmatched);
-      if (!r.items.length) toast.show("Menu tidak dikenali, pilih manual ya");
+      if (!r.items.length) toast.show("Hmm, menunya belum ketemu. Pilih manual ya");
+      else toast.show(`Siap, ${r.items.length} menu masuk!`);
     } finally {
       setParsing(false);
     }
@@ -56,7 +57,7 @@ export default function Kasir() {
         type: "sale", at: new Date().toISOString(), items: cart, source: heard ? "voice" : "kasir",
         paymentMethod: pay, transcript: heard || undefined,
       });
-      toast.show(`Lunas ${rupiah(total)} · tersimpan`);
+      toast.show(`Lunas ${rupiah(total)}. Mantap, tercatat!`);
       setCart([]); setHeard(""); setUnmatched([]);
     } catch (e) {
       toast.show((e as Error).message);
@@ -72,7 +73,7 @@ export default function Kasir() {
           <div className="row" style={{ gap: 16 }}>
             <MicButton on={voice.listening} busy={voice.busy} onClick={voice.toggle} label={voice.listening ? "Selesai mendengar" : "Mulai dengar pesanan"} />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="small muted">{voice.listening ? "Mendengarkan pelanggan…" : "Tekan mic, pelanggan sebut pesanannya"}</div>
+              <div className="small muted">{voice.listening ? "Lagi dengerin pelanggan…" : "Tekan mic, pelanggan sebut pesanannya"}</div>
               <div className="transcript">
                 {heard && !voice.interim ? <>“{heard}”</> : null}
                 {voice.interim && <span className="interim">{voice.interim}</span>}
