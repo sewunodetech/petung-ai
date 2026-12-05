@@ -31,7 +31,7 @@ export default function Dashboard() {
         <>
           <div className="kpis">
             {SERIES.map((s) => (
-              <div className="card kpi" key={s.key}>
+              <div className={`kpi kpi-${s.key}`} key={s.key}>
                 <div className="label"><span className="dot" style={{ background: s.color }} />{s.label}</div>
                 <div className="value" style={s.key === "profit" && data.totals.profit < 0 ? { color: "var(--red)" } : undefined}>{rupiah(data.totals[s.key])}</div>
               </div>
