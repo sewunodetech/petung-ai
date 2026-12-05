@@ -151,7 +151,7 @@ export default function Owner() {
         </section>
       </div>
 
-      <aside className="card stack sticky">
+      <aside className="card stack">
         <div className="section-title" style={{ margin: 0 }}>Ringkasan hari ini</div>
         <div className="row between"><span className="muted">Penjualan ({sales.length} catatan)</span><span className="bold">{rupiah(sumItems(sales.map((t) => ({ qty: 1, price: t.total }))))}</span></div>
         <div className="row between"><span className="muted">Konsumsi karyawan</span><span className="bold" style={{ color: "var(--amber)" }}>{rupiah(staff.reduce((s, t) => s + t.total, 0))}</span></div>

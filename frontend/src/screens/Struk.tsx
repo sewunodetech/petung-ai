@@ -100,7 +100,7 @@ export default function Struk() {
         )}
       </div>
 
-      <aside className="card sticky">
+      <aside className="card">
         <div className="section-title">Pengeluaran terakhir</div>
         {recent.length === 0 && <Empty>Belum ada struk. Foto struk belanja, biar kami yang catat</Empty>}
         {recent.map((t) => (
