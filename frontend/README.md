@@ -77,7 +77,8 @@ Tes menjalankan Route Handler dengan SQLite sementara dan provider HTTP lokal un
 ## Catat Seharian (voice)
 
 Speech is captured continuously with Web Speech. The live text grows across
-browser restarts. A batch is sent for AI summary after `QUIET_MS` (10 s,
+browser restarts. A batch is sent for AI summary after `QUIET_MS` (4 s default,
+adaptive 2.5 s on closing cues / 6.5 s on hanging connectors,
 `src/lib/transcript-batcher.ts`) with no speech results. Interim and final
 results restart that timer. Session restarts, including the platform-specific watchdog, do
 not. Open `/owner?debug=1` for a recognition and batch trace overlay.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { rms, VadSegmenter, type VadEvent } from "../src/lib/vad.ts";
 import { UtteranceQueue } from "../src/lib/utterance-queue.ts";
-import { TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
+import { QUIET_MS, TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
 import { liveApi, transcribeUrl } from "../src/lib/api/live.ts";
 import { pickRecorderMime } from "../src/lib/vad-recorder.ts";
 
@@ -135,7 +135,7 @@ test("VAD utterances → transcribe → batcher flushes once after 10 s quiet an
   await queue.push(audio());
   batcher.activity();
   await queue.push(audio()); // first try 503, retried once
-  advance(9_999);
+  advance(QUIET_MS - 1);
   assert.deepEqual(batches, []);
   advance(1);
   assert.deepEqual(batches, ["nasi dua rendang satu"]);

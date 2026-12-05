@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LiveTranscript, RecognitionResultDeduper, TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
+import { adaptiveQuietMs, LiveTranscript, QUIET_FAST_MS, QUIET_HOLD_MS, QUIET_MS, RecognitionResultDeduper, TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
 
 class Clock {
   now = 0;
@@ -186,4 +186,39 @@ test("maxBatchMs flushes during nonstop rush-hour speech and maxChars bounds bat
   // Exceeding maxChars flushes immediately.
   batcher.addFinal("ini ucapan yang sangat panjang sekali melebihi batas karakter");
   assert.equal(batches.length, 2);
+});
+
+test("adaptive quiet window speeds up on closing cues, holds on connectors, and emits deadlines", () => {
+  assert.equal(adaptiveQuietMs("nasi rendang satu bayar qris"), QUIET_FAST_MS);
+  assert.equal(adaptiveQuietMs("oke nasi ayam dua ya"), QUIET_FAST_MS);
+  assert.equal(adaptiveQuietMs("nasi putih satu sama"), QUIET_HOLD_MS);
+  assert.equal(adaptiveQuietMs("nasi rendang"), QUIET_MS);
+
+  const clock = new Clock();
+  const batches: string[] = [];
+  const deadlines: Array<number | null> = [];
+  const batcher = new TranscriptBatcher({
+    onBatch: (b) => batches.push(b.transcript),
+    onDeadline: (d) => deadlines.push(d),
+    adaptive: true,
+    now: () => clock.now,
+    setTimer: clock.set,
+    clearTimer: clock.clear,
+  });
+
+  // Closing cue flushes at QUIET_FAST_MS (2.5 s)
+  batcher.addFinal("nasi rendang satu bayar qris");
+  assert.equal(deadlines[deadlines.length - 1], clock.now + QUIET_FAST_MS);
+  clock.advance(QUIET_FAST_MS - 1);
+  assert.equal(batches.length, 0);
+  clock.advance(1);
+  assert.deepEqual(batches, ["nasi rendang satu bayar qris"]);
+  assert.equal(deadlines[deadlines.length - 1], null);
+
+  // Hanging connector holds until QUIET_HOLD_MS (6.5 s)
+  batcher.addFinal("nasi putih satu sama");
+  clock.advance(QUIET_MS);
+  assert.equal(batches.length, 1);
+  clock.advance(QUIET_HOLD_MS - QUIET_MS);
+  assert.deepEqual(batches, ["nasi rendang satu bayar qris", "nasi putih satu sama"]);
 });

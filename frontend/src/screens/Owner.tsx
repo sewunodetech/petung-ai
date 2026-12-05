@@ -53,6 +53,8 @@ export default function Owner() {
   const [catalog, setCatalog] = useState(getActiveCatalog);
   const [batches, setBatches] = useState<VoiceBatchRecord[]>([]);
   const [confirmingAll, setConfirmingAll] = useState(false);
+  const [flushDeadline, setFlushDeadline] = useState<number | null>(null);
+  const [countdownNow, setCountdownNow] = useState(() => Date.now());
   const batchesRef = useRef<VoiceBatchRecord[]>([]);
   const listRef = useRef<Transaction[]>([]);
   const forceStaffRef = useRef(forceStaff);
@@ -320,7 +322,9 @@ export default function Owner() {
   useEffect(() => {
     const batcher = new TranscriptBatcher({
       onBatch: enqueueBatch,
+      onDeadline: setFlushDeadline,
       onDebug: logVoiceDebug,
+      adaptive: true,
       maxBatchMs: 45_000,
       maxChars: 1500,
     });
@@ -330,6 +334,13 @@ export default function Owner() {
       batcherRef.current = null;
     };
   }, [enqueueBatch]);
+
+  useEffect(() => {
+    if (flushDeadline === null) return;
+    setCountdownNow(Date.now());
+    const id = window.setInterval(() => setCountdownNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [flushDeadline]);
 
   const voice = useVoice({
     continuous: true,
@@ -491,6 +502,25 @@ export default function Owner() {
               <span className="tag tag-sale">Mode hands-free aktif</span>
               <span className="tag tag-modal">{noisyMode ? "Filter musik & bising ketat" : "Filter bising warung"}</span>
               {voice.wakeLocked && <span className="tag tag-sale">Layar tetap menyala</span>}
+            </div>
+          )}
+          {voice.listening && (voice.transcript.trim() || flushDeadline !== null) && (
+            <div className="row between" style={{ gap: 8, padding: "8px 10px", borderRadius: 10, background: "var(--surface-2, rgba(0,0,0,0.04))" }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="small muted">
+                  {flushDeadline !== null
+                    ? `Mencatat otomatis dalam ${Math.max(1, Math.ceil((flushDeadline - countdownNow) / 1000))}d…`
+                    : "Menyimak ucapan…"}
+                </div>
+                {voice.transcript.trim() && (
+                  <div className="small bold" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    “{voice.transcript.trim()}”
+                  </div>
+                )}
+              </div>
+              <button type="button" className="btn btn-soft small" style={{ flex: "none", minHeight: 36, padding: "4px 12px" }} onClick={flushNow}>
+                Catat sekarang
+              </button>
             </div>
           )}
           <div className="row between" style={{ padding: "2px 2px" }}>

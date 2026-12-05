@@ -1,6 +1,25 @@
 /** Catat Seharian sends a batch after this long with no speech results. */
-export const QUIET_MS = 10_000;
+export const QUIET_MS = 4_000;
+/** Faster flush when the buffered speech already has a clear payment/closing cue. */
+export const QUIET_FAST_MS = 2_500;
+/** Longer hold when the speaker ends on a connector or hesitation ("sama...", "bentar"). */
+export const QUIET_HOLD_MS = 6_500;
 export const QUIET_SECONDS = QUIET_MS / 1000;
+
+const TRAILING_HOLD_RE = /\b(sama|terus|trus|minumnya|tambah|nambah|bentar|sebentar|tunggu|eh|eeh|anu|atau|dan|karo|kalih|sek|sik)\s*[,.…]*$/i;
+const CLOSING_CUE_RE = /\b(qris|kris|tunai|cash|transfer|uang\s+pas|kembalian|susuk|jujul|lunas|makasih|terima\s*kasih|suwun|matur\s*nuwun|totalnya|bungkus)\b/i;
+const TRAILING_CONFIRM_RE = /\b(ya|yaa|oke|ok|sip)\s*[.!?]*$/i;
+
+/** Picks an adaptive quiet window based on whether the transcript sounds unfinished or wrapped up. */
+export function adaptiveQuietMs(transcript: string, baseMs = QUIET_MS): number {
+  const trimmed = transcript.trim();
+  if (!trimmed) return baseMs;
+  if (TRAILING_HOLD_RE.test(trimmed)) return Math.max(baseMs, QUIET_HOLD_MS);
+  if (CLOSING_CUE_RE.test(trimmed)) return Math.min(baseMs, QUIET_FAST_MS);
+  const words = trimmed.split(/\s+/).filter(Boolean).length;
+  if (words >= 3 && TRAILING_CONFIRM_RE.test(trimmed)) return Math.min(baseMs, QUIET_FAST_MS);
+  return baseMs;
+}
 
 export interface TranscriptBatch {
   id: string;
@@ -14,6 +33,8 @@ type Timer = ReturnType<typeof setTimeout>;
 interface BatcherOptions {
   onBatch: (batch: TranscriptBatch) => void;
   quietMs?: number;
+  /** Adjusts quiet window automatically (faster on closing cues, longer on hanging connectors). */
+  adaptive?: boolean;
   /** Optional hard upper bound from first fragment so nonstop lunch-rush speech still flushes. */
   maxBatchMs?: number;
   /** Optional character ceiling that triggers an immediate flush before the batch grows too large. */
@@ -22,6 +43,8 @@ interface BatcherOptions {
   now?: () => number;
   setTimer?: (callback: () => void, delay: number) => Timer;
   clearTimer?: (timer: Timer) => void;
+  /** Notifies UI when the quiet flush deadline changes (epoch ms) or clears (null). */
+  onDeadline?: (deadlineMs: number | null) => void;
   /** Debug trace: timer arming and flush reasons. */
   onDebug?: (event: string) => void;
 }
@@ -69,12 +92,14 @@ export class LiveTranscript {
 export class TranscriptBatcher {
   private readonly onBatch: BatcherOptions["onBatch"];
   private readonly quietMs: number;
+  private readonly adaptive: boolean;
   private readonly maxBatchMs: number | undefined;
   private readonly maxChars: number | undefined;
   private readonly makeId: () => string;
   private readonly now: () => number;
   private readonly setTimer: NonNullable<BatcherOptions["setTimer"]>;
   private readonly clearTimer: NonNullable<BatcherOptions["clearTimer"]>;
+  private readonly onDeadline: (deadlineMs: number | null) => void;
   private readonly debug: (event: string) => void;
   private fragments: string[] = [];
   private lowConfidence = false;
@@ -88,12 +113,14 @@ export class TranscriptBatcher {
   constructor(options: BatcherOptions) {
     this.onBatch = options.onBatch;
     this.quietMs = options.quietMs ?? QUIET_MS;
+    this.adaptive = options.adaptive === true;
     this.maxBatchMs = options.maxBatchMs;
     this.maxChars = options.maxChars;
     this.makeId = options.makeId ?? browserId;
     this.now = options.now ?? Date.now;
     this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
     this.clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
+    this.onDeadline = options.onDeadline ?? (() => undefined);
     this.debug = options.onDebug ?? (() => undefined);
   }
 
@@ -182,15 +209,20 @@ export class TranscriptBatcher {
 
   private schedule() {
     this.cancelQuietTimer();
+    const delay = this.adaptive && this.fragments.length > 0
+      ? adaptiveQuietMs(this.fragments.join(" "), this.quietMs)
+      : this.quietMs;
     const current = ++this.generation;
     this.timer = this.setTimer(() => {
       if (this.disposed || current !== this.generation) return;
       this.timer = null;
-      this.flush(`${Math.round(this.quietMs / 1000)}s quiet`);
-    }, this.quietMs);
-    if (this.armedAt === 0 || this.now() - this.armedAt > 5000) {
+      this.onDeadline(null);
+      this.flush(`${(delay / 1000).toFixed(delay % 1000 ? 1 : 0)}s quiet`);
+    }, delay);
+    if (this.fragments.length > 0) this.onDeadline(this.now() + delay);
+    if (this.armedAt === 0 || this.now() - this.armedAt > 3000) {
       this.armedAt = this.now();
-      this.debug(`quiet timer reset (${Math.round(this.quietMs / 1000)}s), ${this.fragments.length} fragments`);
+      this.debug(`quiet timer reset (${(delay / 1000).toFixed(delay % 1000 ? 1 : 0)}s), ${this.fragments.length} fragments`);
     }
   }
 
@@ -200,6 +232,7 @@ export class TranscriptBatcher {
       this.clearTimer(this.timer);
       this.timer = null;
     }
+    this.onDeadline(null);
   }
 
   private cancelTimers() {

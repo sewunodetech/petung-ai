@@ -50,13 +50,13 @@ function clock() {
   };
 }
 
-function setup() {
+function setup(opts?: { quietMs?: number }) {
   FakeSR.instances = [];
   const c = clock();
   const batches: TranscriptBatch[] = [];
   let live = "";
   let ended = 0;
-  const batcher = new TranscriptBatcher({ onBatch: (b) => { batches.push(b); rec.clear(); }, setTimer: c.set, clearTimer: c.clear, now: c.now, makeId: () => `b${batches.length}` });
+  const batcher = new TranscriptBatcher({ onBatch: (b) => { batches.push(b); rec.clear(); }, quietMs: opts?.quietMs, setTimer: c.set, clearTimer: c.clear, now: c.now, makeId: () => `b${batches.length}` });
   const rec: ContinuousRecognizer = new ContinuousRecognizer({
     Ctor: FakeSR, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now,
     onText: (text) => { live = text; },
@@ -68,9 +68,9 @@ function setup() {
   return { c, batches, rec, get live() { return live; }, get ended() { return ended; }, sr: () => FakeSR.instances.at(-1)! };
 }
 
-test("quiet window is 10 s", () => assert.equal(QUIET_MS, 10_000));
+test("quiet window is 4 s", () => assert.equal(QUIET_MS, 4_000));
 
-test("long utterance with pauses under 10 s grows one transcript and sends once after 10 s quiet", () => {
+test("long utterance with pauses under 4 s grows one transcript and sends once after 4 s quiet", () => {
   const s = setup();
   s.rec.start();
   s.sr().interim("nasi");
@@ -82,16 +82,16 @@ test("long utterance with pauses under 10 s grows one transcript and sends once 
   s.c.advance(100); // auto restart
   assert.equal(FakeSR.instances.length, 2);
   assert.ok(s.sr().started);
-  s.c.advance(6_000);
+  s.c.advance(2_500);
   s.sr().interim("es teh");
   assert.equal(s.live, "nasi ayam dua es teh");
   s.sr().final("es teh tiga");
-  s.c.advance(7_000);
+  s.c.advance(2_800);
   s.sr().onerror?.({ error: "no-speech" });
   s.sr().end();
   s.c.advance(100);
-  s.sr().interim("terus sayur");     // 7.1 s after the last final
-  s.c.advance(7_000);                // 14.1 s after that final: would have flushed without the interim reset
+  s.sr().interim("terus sayur");     // 2.9 s after the last final
+  s.c.advance(2_800);                // 5.7 s after that final: would have flushed without the interim reset
   assert.equal(s.batches.length, 0, "interim speech also restarts quiet timer");
   s.sr().final("terus sayur asem satu");
   assert.equal(s.live, "nasi ayam dua es teh tiga terus sayur asem satu");
@@ -110,7 +110,8 @@ test("long utterance with pauses under 10 s grows one transcript and sends once 
 });
 
 test("watchdog restart neither resets the quiet timer nor flushes early", () => {
-  const s = setup();
+  const quietMs = 10_000;
+  const s = setup({ quietMs });
   s.rec.start();
   s.sr().final("nasi dua");          // t=0: quiet deadline t=10s
   s.sr().interim("es teh");          // still t=0
@@ -123,7 +124,7 @@ test("watchdog restart neither resets the quiet timer nor flushes early", () => 
   assert.equal(s.batches.length, 0, "watchdog must not flush");
   s.sr().onstart?.();                // lifecycle events are not speech
   s.sr().onsoundstart?.();
-  s.c.advance(QUIET_MS - 8_000 - ABORT_RELEASE_MS - 1);
+  s.c.advance(quietMs - 8_000 - ABORT_RELEASE_MS - 1);
   assert.equal(s.batches.length, 0);
   s.c.advance(1);                    // original deadline, not pushed back by the restart
   assert.equal(s.batches.length, 1);
@@ -283,7 +284,8 @@ test("finals are read even when resultIndex skips past them", () => {
 });
 
 test("watchdog-recovered interim is not duplicated when the browser re-sends it as final", () => {
-  const s = setup();
+  const quietMs = 10_000;
+  const s = setup({ quietMs });
   s.rec.start();
   s.sr().final("nasi ayam dua es teh tiga");
   s.sr().interim("terus sayur");     // unfinished phrase
@@ -295,7 +297,7 @@ test("watchdog-recovered interim is not duplicated when the browser re-sends it 
   s.sr().final("Terus sayur asem satu.");
   assert.equal(s.live, "nasi ayam dua es teh tiga terus sayur asem satu.");
   s.sr().final("kerupuk dua");        // later finals unaffected
-  s.c.advance(QUIET_MS);
+  s.c.advance(quietMs);
   assert.equal(s.batches.length, 1);
   assert.equal(s.batches[0].transcript, "nasi ayam dua es teh tiga terus sayur asem satu. kerupuk dua");
 });
