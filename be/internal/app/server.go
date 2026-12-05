@@ -38,6 +38,7 @@ func New(c Config) (*Server, error) {
 }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	registerDocs(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"status": "ok", "sttMode": s.c.STTMode, "llmConfigured": len(s.c.Providers) > 0})
 	})
@@ -57,11 +58,17 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		if origin := r.Header.Get("Origin"); origin != "" {
 			w.Header().Add("Vary", "Origin")
-			if origin != s.c.Origin {
+			// Swagger executes on the API's own origin, while the frontend has
+			// a separately configured origin. Match the full scheme and host.
+			scheme := "http"
+			if r.TLS != nil {
+				scheme = "https"
+			}
+			if origin != s.c.Origin && origin != scheme+"://"+r.Host {
 				fail(w, 403, "origin tidak diizinkan")
 				return
 			}
-			w.Header().Set("Access-Control-Allow-Origin", s.c.Origin)
+			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		}

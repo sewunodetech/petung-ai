@@ -1,0 +1,1816 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Petung AI API",
+    "version": "1.0.0",
+    "description": "Backend Go: whisper.cpp lokal + cloud LLM. Semua nilai uang integer rupiah. Mulai dari GET /healthz dan GET /v1/menu; transkripsi tidak memerlukan provider LLM. Tombol Execute menjalankan request asli. POST/PATCH/DELETE transaksi mengubah data nyata. Tidak ada API key provider yang perlu dimasukkan ke Swagger; key disimpan di environment backend."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Backend pada origin yang sama dengan dokumentasi ini"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Status"
+    },
+    {
+      "name": "Menu"
+    },
+    {
+      "name": "Suara"
+    },
+    {
+      "name": "Pesanan"
+    },
+    {
+      "name": "Struk"
+    },
+    {
+      "name": "Transaksi"
+    },
+    {
+      "name": "Laporan"
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "Status"
+        ],
+        "operationId": "health",
+        "summary": "Status backend",
+        "description": "Liveness saja; tidak memeriksa binary, model, API key, atau koneksi provider.",
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                },
+                "example": {
+                  "status": "ok",
+                  "sttMode": "cli",
+                  "llmConfigured": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/menu": {
+      "get": {
+        "tags": [
+          "Menu"
+        ],
+        "operationId": "getMenu",
+        "summary": "Daftar menu dan harga",
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MenuItem"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "nasi",
+                    "name": "Nasi Putih",
+                    "price": 5000,
+                    "category": "nasi",
+                    "aliases": [
+                      "nasi putih",
+                      "nasi",
+                      "sego"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcribe": {
+      "post": {
+        "tags": [
+          "Suara"
+        ],
+        "operationId": "transcribe",
+        "summary": "Audio → transkrip lokal",
+        "description": "Upload maksimal 8 MiB; durasi default maksimal 60 detik (dapat diubah melalui MAX_AUDIO_SECONDS). Disarankan dari UI web: WebM/Opus mono 24–32 kbps; cek MediaRecorder.isTypeSupported() dan gunakan format browser yang didukung sebagai fallback. Backend mengonversi audio ke WAV 16 kHz mono PCM 16-bit. ffmpeg dan Whisper berbagi satu slot aktif. Batas durasi/timeout mengikuti konfigurasi server. Tidak memanggil LLM dan tidak menyimpan transaksi.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "WebM/Opus, Ogg, WAV, atau format audio lain yang didukung ffmpeg."
+                  }
+                },
+                "required": [
+                  "audio"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transcription"
+                },
+                "example": {
+                  "text": "nasi dua rendang satu",
+                  "language": "id-ID"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voice/parse": {
+      "post": {
+        "tags": [
+          "Suara"
+        ],
+        "operationId": "parseVoice",
+        "summary": "Audio → Whisper → LLM → pesanan",
+        "description": "Upload maksimal 8 MiB; durasi default maksimal 60 detik (dapat diubah melalui MAX_AUDIO_SECONDS). Disarankan dari UI web: WebM/Opus mono 24–32 kbps; cek MediaRecorder.isTypeSupported() dan gunakan format browser yang didukung sebagai fallback. Backend mengonversi audio ke WAV 16 kHz mono PCM 16-bit. ffmpeg dan Whisper berbagi satu slot aktif. Batas durasi/timeout mengikuti konfigurasi server. Setelah STT, file audio dihapus dan slot dilepas sebelum LLM dipanggil. Membutuhkan konfigurasi provider LLM. Hasil belum disimpan sebagai transaksi.",
+        "parameters": [
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "description": "Konteks pesanan; kasir jika dikosongkan.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "kasir",
+                "owner"
+              ],
+              "default": "kasir"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Rekaman suara pesanan."
+                  }
+                },
+                "required": [
+                  "audio"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOrder"
+                },
+                "example": {
+                  "text": "nasi dua",
+                  "order": {
+                    "kind": "sale",
+                    "items": [
+                      {
+                        "menuId": "nasi",
+                        "name": "Nasi Putih",
+                        "qty": 2,
+                        "price": 5000
+                      }
+                    ],
+                    "unmatched": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orders/parse": {
+      "post": {
+        "tags": [
+          "Pesanan"
+        ],
+        "operationId": "parseOrder",
+        "summary": "Teks → pesanan melalui LLM",
+        "description": "Membutuhkan konfigurasi provider LLM. Nama/harga diambil dari menu backend, bukan dipercaya dari model. staff_meal untuk konsumsi karyawan. Tidak menyimpan transaksi.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderInput"
+              },
+              "example": {
+                "text": "nasi dua rendang satu",
+                "context": "kasir"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsedOrder"
+                },
+                "example": {
+                  "kind": "sale",
+                  "items": [
+                    {
+                      "menuId": "nasi",
+                      "name": "Nasi Putih",
+                      "qty": 2,
+                      "price": 5000
+                    },
+                    {
+                      "menuId": "rendang",
+                      "name": "Rendang",
+                      "qty": 1,
+                      "price": 18000
+                    }
+                  ],
+                  "unmatched": []
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/receipts/parse": {
+      "post": {
+        "tags": [
+          "Struk"
+        ],
+        "operationId": "parseReceipt",
+        "summary": "Foto struk → item belanja",
+        "description": "Upload maksimal 2 MiB, JPEG/PNG/WebP. Membutuhkan provider dengan LLM_VISION=true (atau fallback vision). Tinjau hasil lalu simpan sebagai belanja_modal melalui POST /v1/transactions. Tidak menyimpan otomatis.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Foto struk JPEG, PNG, atau WebP."
+                  }
+                },
+                "required": [
+                  "image"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                },
+                "example": {
+                  "merchant": "Kios Daging Pak Slamet",
+                  "date": "2026-12-05",
+                  "items": [
+                    {
+                      "name": "Daging sapi",
+                      "qty": 3,
+                      "unit": "kg",
+                      "price": 138000
+                    }
+                  ],
+                  "total": 414000
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transactions": {
+      "get": {
+        "tags": [
+          "Transaksi"
+        ],
+        "operationId": "listTransactions",
+        "summary": "Daftar transaksi terbaru",
+        "description": "Urutan terbaru dahulu. Hasil maksimal 5.000 record atau estimasi 2 MiB; jika terlampaui, HTTP 400 dan persempit rentang tanggal. Tanpa filter, mengembalikan semua record dalam batas tersebut.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Batas waktu inklusif (ISO 8601).",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Batas waktu eksklusif (ISO 8601); harus setelah from.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "Filter tipe transaksi.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sale",
+                "staff_meal",
+                "belanja_modal",
+                "operasional"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Transaction"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Transaksi"
+        ],
+        "operationId": "createTransaction",
+        "summary": "Simpan transaksi",
+        "description": "Membuat data nyata di DATA_DIR. ID dibuat backend; harga menu dan total dihitung ulang. Gunakan tanggal at saat ini jika ingin muncul pada ringkasan periode berjalan.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTransaction"
+              },
+              "example": {
+                "type": "sale",
+                "at": "2026-12-05T12:00:00+07:00",
+                "items": [
+                  {
+                    "menuId": "nasi",
+                    "name": "Nasi Putih",
+                    "qty": 2,
+                    "price": 5000
+                  }
+                ],
+                "source": "kasir",
+                "paymentMethod": "tunai"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                },
+                "example": {
+                  "id": "0123456789abcdef0123456789abcdef",
+                  "type": "sale",
+                  "at": "2026-12-05T12:00:00+07:00",
+                  "items": [
+                    {
+                      "menuId": "nasi",
+                      "name": "Nasi Putih",
+                      "qty": 2,
+                      "price": 5000
+                    }
+                  ],
+                  "source": "kasir",
+                  "paymentMethod": "tunai",
+                  "total": 10000
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transactions/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "ID dari hasil create/list transaksi.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          }
+        }
+      ],
+      "patch": {
+        "tags": [
+          "Transaksi"
+        ],
+        "operationId": "updateTransaction",
+        "summary": "Ubah transaksi",
+        "description": "Minimal satu field; field tidak boleh null. Total selalu dihitung ulang dari items.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionPatch"
+              },
+              "example": {
+                "note": "Catatan diperbarui"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Transaksi"
+        ],
+        "operationId": "deleteTransaction",
+        "summary": "Hapus transaksi",
+        "description": "Menghapus record transaksi dengan ID tersebut.",
+        "responses": {
+          "204": {
+            "description": "Transaksi berhasil dihapus; tanpa response body."
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/summary": {
+      "get": {
+        "tags": [
+          "Laporan"
+        ],
+        "operationId": "getSummary",
+        "summary": "Ringkasan pemasukan, biaya, dan laba",
+        "description": "Zona waktu WIB. daily: 7 hari termasuk hari ini. weekly: 2 bucket masing-masing 7 hari sampai akhir hari ini. staff_meal termasuk biaya operasional. profit = revenue - belanjaModal - operasional.",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "description": "Rentang ringkasan.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly"
+              ],
+              "default": "daily"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh, atau provider LLM/vision yang diperlukan belum dikonfigurasi. Retry-After tersedia jika antrean penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "sttMode": {
+            "type": "string",
+            "enum": [
+              "cli",
+              "sidecar"
+            ]
+          },
+          "llmConfigured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "sttMode",
+          "llmConfigured"
+        ]
+      },
+      "MenuItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "nasi",
+              "lauk",
+              "sayur",
+              "minuman",
+              "tambahan"
+            ]
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "price",
+          "category",
+          "aliases"
+        ]
+      },
+      "LineItem": {
+        "type": "object",
+        "properties": {
+          "menuId": {
+            "type": "string",
+            "description": "Jika diisi, nama dan harga diambil dari menu backend."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "qty": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 100000
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Harga per unit dalam rupiah, bukan subtotal."
+          }
+        },
+        "required": [
+          "name",
+          "qty",
+          "price"
+        ]
+      },
+      "Transcription": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "description": "id-ID untuk konfigurasi id; nilai bahasa mengikuti konfigurasi, bukan hasil deteksi terpisah."
+          }
+        },
+        "required": [
+          "text",
+          "language"
+        ]
+      },
+      "OrderInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          },
+          "context": {
+            "type": "string",
+            "enum": [
+              "kasir",
+              "owner"
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "context"
+        ],
+        "additionalProperties": false
+      },
+      "ParsedOrder": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "staff_meal"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "unmatched": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "items",
+          "unmatched"
+        ]
+      },
+      "VoiceOrder": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "order": {
+            "$ref": "#/components/schemas/ParsedOrder"
+          }
+        },
+        "required": [
+          "text",
+          "order"
+        ]
+      },
+      "Receipt": {
+        "type": "object",
+        "properties": {
+          "merchant": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD, atau string kosong jika tidak terbaca."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "merchant",
+          "date",
+          "items",
+          "total"
+        ]
+      },
+      "NewTransaction": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "staff_meal",
+              "belanja_modal",
+              "operasional"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Opsional. Backend mengabaikan nilai kiriman dan menghitung ulang dari items."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "kasir",
+              "voice",
+              "receipt",
+              "manual"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "transcript": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "tunai",
+              "qris"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "at",
+          "items",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "TransactionPatch": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "staff_meal",
+              "belanja_modal",
+              "operasional"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Opsional. Backend mengabaikan nilai kiriman dan menghitung ulang dari items."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "kasir",
+              "voice",
+              "receipt",
+              "manual"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "transcript": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "tunai",
+              "qris"
+            ]
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "Transaction": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "readOnly": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "staff_meal",
+              "belanja_modal",
+              "operasional"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Opsional. Backend mengabaikan nilai kiriman dan menghitung ulang dari items."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "kasir",
+              "voice",
+              "receipt",
+              "manual"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "transcript": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "tunai",
+              "qris"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "at",
+          "items",
+          "total",
+          "source"
+        ]
+      },
+      "SummaryBucket": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revenue": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "belanjaModal": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "operasional": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "profit": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "label",
+          "start",
+          "revenue",
+          "belanjaModal",
+          "operasional",
+          "profit"
+        ]
+      },
+      "SummaryTotals": {
+        "type": "object",
+        "properties": {
+          "revenue": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "belanjaModal": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "operasional": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "profit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "saleCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "staffMeals": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Total biaya konsumsi karyawan dalam rupiah, bukan jumlah orang."
+          }
+        },
+        "required": [
+          "revenue",
+          "belanjaModal",
+          "operasional",
+          "profit",
+          "saleCount",
+          "staffMeals"
+        ]
+      },
+      "Summary": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ]
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SummaryBucket"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SummaryTotals"
+          }
+        },
+        "required": [
+          "range",
+          "buckets",
+          "totals"
+        ]
+      }
+    }
+  }
+}
