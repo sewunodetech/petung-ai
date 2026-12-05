@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { SEED_MENU } from "../src/lib/menu";
 import { parseOrderText } from "../src/lib/parse";
 import { cleanTranscript } from "../src/lib/server/transcribe";
-import { hasCorrectionOrNuance } from "../src/lib/unmatched";
+import { hasCorrectionOrNuance, isPureChatter } from "../src/lib/unmatched";
 
 test("parseOrderText handles mixed prefix/postfix, clitics, fractions, compound numbers and typos", () => {
   const mixed = parseOrderText("Mbak nasi 2 sama satu es teh dan dua perkedel", SEED_MENU);
@@ -89,4 +89,13 @@ test("self-correction, jokes, and cancellations replace instead of doubling quan
   const twoOrders = parseOrderText("es teh 2, terus es teh 2", SEED_MENU);
   assert.deepEqual(twoOrders.items.map((i) => [i.menuId, i.qty]), [["es-teh", 4]]);
   assert.equal(hasCorrectionOrNuance("nasi 2, rendang 1"), false);
+});
+
+test("isPureChatter skips greetings/laughter at 0ms but never skips food, numbers, or payment cues", () => {
+  assert.equal(isPureChatter("Permisi bu, makasih ya hahahaha"), true);
+  assert.equal(isPureChatter("Halo mas, bentar ya, oke siap"), true);
+  assert.equal(isPureChatter("Permisi nasi"), false);
+  assert.equal(isPureChatter("bayar pakai QRIS"), false);
+  assert.equal(isPureChatter("coklat"), false);
+  assert.equal(isPureChatter("dua"), false);
 });

@@ -534,3 +534,52 @@ test("summarizeOwnerBatch drops non-food chatter from unmatched while keeping un
   assert.deepEqual(chatData.unmatched, []);
   assert.equal(chatData.total, 0);
 });
+
+test("summarizeOwnerBatch extracts paymentMethod, splits multi-customer rush batches, and dedupes recent handover repeats", async () => {
+  const catalog = [
+    { id: "nasi", name: "Nasi Putih", price: 5000, category: "nasi", aliases: ["nasi"], active: true },
+    { id: "es-teh", name: "Es Teh", price: 4000, category: "minuman", aliases: ["es teh"], active: true },
+  ];
+
+  // 1. Multi-transaction rush batch with distinct payment methods
+  process.env.LLM_URL = await provider((_req, res) => completion(res, {
+    summary: "2 transaksi",
+    kind: "sale",
+    items: [],
+    unmatched: [],
+    transactions: [
+      { summary: "Pembeli 1: 2 Nasi", kind: "sale", paymentMethod: "qris", items: [{ menuId: "nasi", qty: 2 }], unmatched: [] },
+      { summary: "Pembeli 2: 1 Es Teh", kind: "sale", paymentMethod: "tunai", items: [{ menuId: "es-teh", qty: 1 }], unmatched: [] },
+    ],
+  }));
+  process.env.LLM_MODEL = "test";
+  const multiRes = await call("POST", "v1/owner/batches/summarize", { batchId: "b-multi", text: "nasi 2 qris, terus es teh 1 tunai", catalog });
+  assert.equal(multiRes.status, 200);
+  const multiData = await multiRes.json();
+  assert.equal(multiData.transactions.length, 2);
+  assert.equal(multiData.transactions[0].paymentMethod, "qris");
+  assert.equal(multiData.transactions[0].total, 10000);
+  assert.equal(multiData.transactions[1].paymentMethod, "tunai");
+  assert.equal(multiData.transactions[1].total, 4000);
+
+  // 2. Cross-batch handover/payment repeat of a recent transaction -> returns duplicateOfId + paymentMethod without double-counting
+  process.env.LLM_URL = await provider((_req, res) => completion(res, {
+    summary: "Pembayaran QRIS untuk transaksi sebelumnya",
+    kind: "sale",
+    paymentMethod: "qris",
+    duplicateOfId: "tx-recent-1",
+    items: [],
+    unmatched: [],
+  }));
+  const dupRes = await call("POST", "v1/owner/batches/summarize", {
+    batchId: "b-dup",
+    text: "nih mas nasi 2 ya, bayar QRIS",
+    catalog,
+    recentTransactions: [{ id: "tx-recent-1", secondsAgo: 25, summary: "Nasi Putih ×2" }],
+  });
+  assert.equal(dupRes.status, 200);
+  const dupData = await dupRes.json();
+  assert.equal(dupData.duplicateOfId, "tx-recent-1");
+  assert.equal(dupData.paymentMethod, "qris");
+  assert.deepEqual(dupData.items, []);
+});

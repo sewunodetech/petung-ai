@@ -164,9 +164,14 @@ export async function summarize(range: SummaryRange, now = new Date()): Promise<
     };
   });
   const db = await database();
-  const results = await db.batch(buckets.map((bucket) => {
-    const start = new Date(bucket.start);
-    return { sql: `SELECT
+  const keys = [
+    ...buckets.map((bucket) => timeKey(bucket.start)),
+    timeKey(new Date(new Date(buckets[count - 1].start).getTime() + step * day).toISOString()),
+  ];
+  const bucketWhen = buckets.slice(0, -1).map((_, i) => `WHEN at_utc < ? THEN ${i}`).join(" ");
+  const result = await db.execute({
+    sql: `SELECT
+      CASE ${bucketWhen} ELSE ${count - 1} END AS bucket_idx,
       coalesce(sum(CASE WHEN type='sale' THEN total ELSE 0 END),0) AS revenue,
       coalesce(sum(CASE WHEN type='belanja_modal' THEN total ELSE 0 END),0) AS belanja,
       coalesce(sum(CASE WHEN type IN ('operasional','staff_meal') THEN total ELSE 0 END),0) AS operational,
@@ -175,27 +180,30 @@ export async function summarize(range: SummaryRange, now = new Date()): Promise<
       coalesce(sum(CASE WHEN type='sale' AND payment_method='qris' THEN total ELSE 0 END),0) AS qris,
       count(CASE WHEN type='sale' THEN 1 END) AS sales
       FROM transactions WHERE at_utc >= ? AND at_utc < ?
-      AND review_status NOT IN ('pending','discarded') AND is_demo=0`,
-      args: [timeKey(start.toISOString()), timeKey(new Date(start.getTime() + step * day).toISOString())] };
-  }), "read");
+      AND review_status NOT IN ('pending','discarded') AND is_demo=0
+      GROUP BY bucket_idx`,
+    args: [...keys.slice(1, count), keys[0], keys[count]],
+  });
+  const byBucket = new Map<number, Row>();
+  for (const row of result.rows) byBucket.set(Number(row.bucket_idx), row);
   const totals: Summary["totals"] = {
     revenue: 0, belanjaModal: 0, operasional: 0, profit: 0, saleCount: 0, staffMeals: 0,
     paymentBreakdown: { tunai: 0, qris: 0, other: 0 },
   };
   buckets.forEach((bucket, i) => {
-    const row = results[i].rows[0];
-    bucket.revenue = Number(row.revenue);
-    bucket.belanjaModal = Number(row.belanja);
-    bucket.operasional = Number(row.operational);
+    const row = byBucket.get(i);
+    bucket.revenue = Number(row?.revenue ?? 0);
+    bucket.belanjaModal = Number(row?.belanja ?? 0);
+    bucket.operasional = Number(row?.operational ?? 0);
     bucket.profit = bucket.revenue - bucket.belanjaModal - bucket.operasional;
     totals.revenue += bucket.revenue;
     totals.belanjaModal += bucket.belanjaModal;
     totals.operasional += bucket.operasional;
     totals.profit += bucket.profit;
-    totals.saleCount += Number(row.sales);
-    totals.staffMeals += Number(row.staff);
-    const tunai = Number(row.tunai);
-    const qris = Number(row.qris);
+    totals.saleCount += Number(row?.sales ?? 0);
+    totals.staffMeals += Number(row?.staff ?? 0);
+    const tunai = Number(row?.tunai ?? 0);
+    const qris = Number(row?.qris ?? 0);
     totals.paymentBreakdown!.tunai += tunai;
     totals.paymentBreakdown!.qris += qris;
     totals.paymentBreakdown!.other += Math.max(0, bucket.revenue - tunai - qris);

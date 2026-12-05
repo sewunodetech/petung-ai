@@ -13,6 +13,10 @@ type Timer = ReturnType<typeof setTimeout>;
 interface BatcherOptions {
   onBatch: (batch: TranscriptBatch) => void;
   quietMs?: number;
+  /** Optional hard upper bound from first fragment so nonstop lunch-rush speech still flushes. */
+  maxBatchMs?: number;
+  /** Optional character ceiling that triggers an immediate flush before the batch grows too large. */
+  maxChars?: number;
   makeId?: () => string;
   now?: () => number;
   setTimer?: (callback: () => void, delay: number) => Timer;
@@ -64,6 +68,8 @@ export class LiveTranscript {
 export class TranscriptBatcher {
   private readonly onBatch: BatcherOptions["onBatch"];
   private readonly quietMs: number;
+  private readonly maxBatchMs: number | undefined;
+  private readonly maxChars: number | undefined;
   private readonly makeId: () => string;
   private readonly now: () => number;
   private readonly setTimer: NonNullable<BatcherOptions["setTimer"]>;
@@ -71,13 +77,17 @@ export class TranscriptBatcher {
   private readonly debug: (event: string) => void;
   private fragments: string[] = [];
   private timer: Timer | null = null;
+  private maxTimer: Timer | null = null;
   private generation = 0;
+  private maxGeneration = 0;
   private armedAt = 0;
   private disposed = false;
 
   constructor(options: BatcherOptions) {
     this.onBatch = options.onBatch;
     this.quietMs = options.quietMs ?? QUIET_MS;
+    this.maxBatchMs = options.maxBatchMs;
+    this.maxChars = options.maxChars;
     this.makeId = options.makeId ?? browserId;
     this.now = options.now ?? Date.now;
     this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
@@ -90,6 +100,11 @@ export class TranscriptBatcher {
     const clean = cleanSpeech(text);
     if (!clean) return;
     this.fragments.push(clean);
+    this.armMaxTimer();
+    if (this.maxChars && this.bufferedChars() >= this.maxChars) {
+      this.flush("max chars");
+      return;
+    }
     this.activity();
   }
 
@@ -102,6 +117,11 @@ export class TranscriptBatcher {
     const clean = cleanSpeech(text);
     if (!clean) return;
     this.fragments.push(clean);
+    this.armMaxTimer();
+    if (this.maxChars && this.bufferedChars() >= this.maxChars) {
+      this.flush("max chars");
+      return;
+    }
     if (this.timer === null) this.schedule();
   }
 
@@ -117,7 +137,7 @@ export class TranscriptBatcher {
       return null;
     }
     this.debug(`flush(${reason}) ${this.fragments.length} fragments`);
-    this.cancelTimer();
+    this.cancelTimers();
     const transcript = this.fragments.join(" ");
     this.fragments = [];
     const batch = { id: this.makeId(), transcript, createdAt: new Date(this.now()).toISOString() };
@@ -132,11 +152,25 @@ export class TranscriptBatcher {
   dispose() {
     this.disposed = true;
     this.fragments = [];
-    this.cancelTimer();
+    this.cancelTimers();
+  }
+
+  private bufferedChars() {
+    return this.fragments.reduce((sum, frag) => sum + frag.length, Math.max(0, this.fragments.length - 1));
+  }
+
+  private armMaxTimer() {
+    if (!this.maxBatchMs || this.maxTimer !== null) return;
+    const current = ++this.maxGeneration;
+    this.maxTimer = this.setTimer(() => {
+      if (this.disposed || current !== this.maxGeneration) return;
+      this.maxTimer = null;
+      this.flush(`${Math.round(this.maxBatchMs! / 1000)}s max window`);
+    }, this.maxBatchMs);
   }
 
   private schedule() {
-    this.cancelTimer();
+    this.cancelQuietTimer();
     const current = ++this.generation;
     this.timer = this.setTimer(() => {
       if (this.disposed || current !== this.generation) return;
@@ -149,11 +183,20 @@ export class TranscriptBatcher {
     }
   }
 
-  private cancelTimer() {
+  private cancelQuietTimer() {
     this.generation++;
     if (this.timer !== null) {
       this.clearTimer(this.timer);
       this.timer = null;
+    }
+  }
+
+  private cancelTimers() {
+    this.cancelQuietTimer();
+    this.maxGeneration++;
+    if (this.maxTimer !== null) {
+      this.clearTimer(this.maxTimer);
+      this.maxTimer = null;
     }
   }
 }

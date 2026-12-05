@@ -57,16 +57,32 @@ export class VadRecorder {
     this.ctx = new Ctx();
     if (this.ctx.state === "suspended") await this.ctx.resume().catch(() => undefined);
     const source = this.ctx.createMediaStreamSource(this.stream);
+    // Focus VAD energy analysis on human speech band (150–3400 Hz) so frying pans,
+    // fans, clinking plates, and passing motorbikes do not trigger false recordings.
+    // The raw mic stream passed to MediaRecorder stays untouched for Whisper fidelity.
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
-    source.connect(this.analyser);
+    if (typeof this.ctx.createBiquadFilter === "function") {
+      const highpass = this.ctx.createBiquadFilter();
+      highpass.type = "highpass";
+      highpass.frequency.value = 150;
+      const lowpass = this.ctx.createBiquadFilter();
+      lowpass.type = "lowpass";
+      lowpass.frequency.value = 3400;
+      source.connect(highpass);
+      highpass.connect(lowpass);
+      lowpass.connect(this.analyser);
+    } else {
+      source.connect(this.analyser);
+    }
     this.mime = pickRecorderMime();
     this.running = true;
-    this.o.onDebug?.(`vad recorder start mime=${this.mime || "default"}`);
+    this.o.onDebug?.(`vad recorder start mime=${this.mime || "default"} speechBand=150-3400Hz`);
     this.startSegment();
     const buf = new Float32Array(this.analyser.fftSize);
     this.timer = setInterval(() => {
       if (!this.analyser) return;
+      if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => undefined);
       this.analyser.getFloatTimeDomainData(buf);
       this.frame(rms(buf), Date.now());
     }, this.o.frameMs ?? 50);

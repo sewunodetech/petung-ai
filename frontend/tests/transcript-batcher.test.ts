@@ -159,3 +159,31 @@ test("a new batch can emit while an earlier batch is still summarizing", () => {
   assert.deepEqual(emitted, ["batch pertama", "batch kedua"]);
   assert.equal(unresolvedSummaries.length, 2);
 });
+
+test("maxBatchMs flushes during nonstop rush-hour speech and maxChars bounds batch length", () => {
+  const clock = new Clock();
+  const batches: string[] = [];
+  let id = 0;
+  const batcher = new TranscriptBatcher({
+    onBatch: (b) => batches.push(b.transcript),
+    makeId: () => `rush-${++id}`,
+    now: () => clock.now,
+    setTimer: clock.set,
+    clearTimer: clock.clear,
+    quietMs: 10_000,
+    maxBatchMs: 30_000,
+    maxChars: 50,
+  });
+  // Continuous speech every 5s (never 10s quiet) must still flush at 30s!
+  batcher.addFinal("nasi 1");
+  for (let i = 0; i < 6; i++) {
+    clock.advance(5_000);
+    if (i < 5) batcher.addFinal("es teh 1");
+  }
+  assert.equal(batches.length, 1);
+  assert.match(batches[0], /^nasi 1/);
+
+  // Exceeding maxChars flushes immediately.
+  batcher.addFinal("ini ucapan yang sangat panjang sekali melebihi batas karakter");
+  assert.equal(batches.length, 2);
+});

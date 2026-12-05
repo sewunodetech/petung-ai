@@ -48,6 +48,22 @@ export function hasCorrectionOrNuance(text: string): boolean {
   return CORRECTION_NUANCE_RE.test(text);
 }
 
+const NUMBER_OR_PAYMENT_CUE = /\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|setengah|qris|kris|tunai|cash|transfer)\b/i;
+
+/**
+ * Fast 0ms pre-filter for ambient listening: returns true ONLY when the entire
+ * transcript is pure conversational chatter with no numbers, payment cues, or
+ * unknown/menu words — safe to skip without spending an LLM call.
+ */
+export function isPureChatter(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (NUMBER_OR_PAYMENT_CUE.test(trimmed)) return false;
+  const tokens = normalizeTokens(trimmed);
+  if (!tokens.length) return true;
+  return tokens.every((t) => isChatterToken(t));
+}
+
 function normalizeTokens(text: string): string[] {
   return text
     .toLowerCase()

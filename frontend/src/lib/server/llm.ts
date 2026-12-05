@@ -87,7 +87,7 @@ export async function complete<T>(messages: Message[], vision: boolean, requestS
             method: "POST", redirect: "error", cache: "no-store",
             signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
             headers: { "Content-Type": "application/json", ...(provider.key ? { Authorization: `Bearer ${provider.key}` } : {}) },
-            body: JSON.stringify({ model: provider.model, messages, response_format: { type: "json_object" }, max_tokens: 2048 }),
+            body: JSON.stringify({ model: provider.model, messages, temperature: 0, response_format: { type: "json_object" }, max_tokens: 2048 }),
           });
           if (!response.ok) {
             await response.body?.cancel();

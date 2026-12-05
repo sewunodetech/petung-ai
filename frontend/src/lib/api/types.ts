@@ -60,9 +60,30 @@ export interface ParsedOrder {
   unmatched: string[];
 }
 
+export interface RecentContextTx {
+  id: string;
+  secondsAgo: number;
+  summary: string;
+  paymentMethod?: "tunai" | "qris";
+}
+
+export interface OwnerBatchTransaction {
+  summary: string;
+  kind: "sale" | "staff_meal";
+  paymentMethod?: "tunai" | "qris";
+  items: LineItem[];
+  total: number;
+  unmatched: string[];
+}
+
 export interface OwnerBatchResult extends ParsedOrder {
   batchId: string;
   summary: string;
+  paymentMethod?: "tunai" | "qris";
+  /** Multiple distinct transactions overheard in the same rush-hour batch. */
+  transactions?: OwnerBatchTransaction[];
+  /** Set when the batch is a handover/payment repeat of a recent transaction (no new sale). */
+  duplicateOfId?: string;
 }
 
 export interface TranscribeResult {
@@ -124,7 +145,7 @@ export interface PetungApi {
   saveMenu(items: MenuItem[]): Promise<MenuItem[]>;
   transcribe(audio: Blob, options?: { hint?: string }): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
-  summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[] }): Promise<OwnerBatchResult>;
+  summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[]; recentTransactions?: RecentContextTx[] }): Promise<OwnerBatchResult>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;
   listTransactions(params?: TransactionFilters): Promise<Transaction[]>;
   createTransaction(tx: NewTransaction): Promise<Transaction>;

@@ -27,13 +27,15 @@ export function pickVoiceEngine(): VoiceEngine {
 interface VoiceOptions {
   continuous?: boolean;
   browserOnly?: boolean;
+  /** Keep mobile screen awake while continuous ambient listening is active. */
+  keepAwake?: boolean;
   onFinal: (text: string, recovered?: boolean) => void;
   onSpeechActivity?: () => void;
   onStopped?: () => void;
 }
 
 /** Foreground, user-started capture. Web Speech text is kept in memory; audio is not retained. */
-export function useVoice({ continuous = false, browserOnly = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
+export function useVoice({ continuous = false, browserOnly = false, keepAwake = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState<RecognitionState>("stopped");
   const [busy, setBusy] = useState(false);
@@ -43,6 +45,8 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   const [engine, setEngine] = useState<VoiceEngine>("api");
   const [processing, setProcessing] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [wakeLocked, setWakeLocked] = useState(false);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const vadRef = useRef<VadRecorder | null>(null);
   const finishVadRef = useRef<(() => Promise<void>) | null>(null);
   const recognizerRef = useRef<ContinuousRecognizer | null>(null);
@@ -305,8 +309,48 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     };
   }, []);
 
+  useEffect(() => {
+    if (!keepAwake || !listening) {
+      if (wakeLockRef.current) {
+        void wakeLockRef.current.release().catch(() => undefined);
+        wakeLockRef.current = null;
+      }
+      setWakeLocked(false);
+      return;
+    }
+    let active = true;
+    const acquire = async () => {
+      if (!("wakeLock" in navigator) || !navigator.wakeLock || !active) return;
+      try {
+        const sentinel = await navigator.wakeLock.request("screen");
+        if (!active) { void sentinel.release().catch(() => undefined); return; }
+        wakeLockRef.current = sentinel;
+        setWakeLocked(true);
+        recordVoiceDebug("screen wakeLock active");
+      } catch {
+        setWakeLocked(false);
+      }
+    };
+    void acquire();
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && (!wakeLockRef.current || wakeLockRef.current.released)) {
+        void acquire();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      if (wakeLockRef.current) {
+        void wakeLockRef.current.release().catch(() => undefined);
+        wakeLockRef.current = null;
+      }
+      setWakeLocked(false);
+    };
+  }, [keepAwake, listening]);
+
   return {
-    listening, status, busy: busy || (!listening && processing > 0), processing, notice, interim, transcript, error, engine, start, stop, clearTranscript,
+    listening, status, busy: busy || (!listening && processing > 0), processing, notice, interim, transcript, error, engine, wakeLocked, start, stop, clearTranscript,
     toggle: () => (listening ? stop() : start()),
   };
 }
