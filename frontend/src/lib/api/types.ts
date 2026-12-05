@@ -9,6 +9,9 @@ export interface MenuItem {
   category: MenuCategory;
   /** spoken variants used for matching, lowercase */
   aliases: string[];
+  /** archived items stay addressable by historical transaction lines */
+  active?: boolean;
+  archivedAt?: string;
 }
 
 export interface LineItem {
@@ -32,6 +35,11 @@ export interface Transaction {
   note?: string;
   transcript?: string;
   paymentMethod?: "tunai" | "qris";
+  /** auto-captured owner speech must be reviewed before it counts */
+  reviewStatus?: "pending" | "confirmed" | "discarded";
+  unmatched?: string[];
+  /** generated sample history, never mixed into a configured real store close */
+  isDemo?: boolean;
 }
 
 export type NewTransaction = Omit<Transaction, "id" | "total"> & { total?: number };

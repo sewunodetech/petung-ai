@@ -3,6 +3,8 @@ import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { BottomNav } from "@/components/BottomNav";
 import { SwRegister } from "@/components/SwRegister";
+import { OnboardingGate } from "@/components/OnboardingGate";
+import { CloseScheduler } from "@/components/CloseScheduler";
 
 const font = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -31,6 +33,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main className="shell">{children}</main>
         <BottomNav />
         <SwRegister />
+        <CloseScheduler />
+        <OnboardingGate />
       </body>
     </html>
   );
