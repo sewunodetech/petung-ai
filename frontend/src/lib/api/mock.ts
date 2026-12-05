@@ -1,6 +1,8 @@
 import { SEED_MENU } from "../menu";
 import { parseOrderText } from "../parse";
 import { sumItems } from "../format";
+import { countsInSummary } from "../closing";
+import { getActiveCatalog, getStoreProfile } from "../store";
 import type {
   NewTransaction, PetungApi, ReceiptResult, Summary, SummaryBucket, SummaryRange, Transaction,
 } from "./types";
@@ -50,13 +52,14 @@ function seedHistory(): Transaction[] {
       out.push({
         id: uid(), type: "sale", at: t.toISOString(), items, total: sumItems(items),
         source: r() > 0.5 ? "kasir" : "voice", paymentMethod: r() > 0.55 ? "qris" : "tunai",
+        isDemo: true,
       });
     }
     // konsumsi karyawan, siang
     const st = new Date(day); st.setHours(13, 30, 0, 0);
     if (d > 0 || now.getHours() >= 14) {
       const items = [li("nasi", 3), li("gulai-ikan", 2), li("telur-balado", 1), li("daun-singkong", 3)];
-      out.push({ id: uid(), type: "staff_meal", at: st.toISOString(), items, total: sumItems(items), source: "voice", note: "Makan siang 3 karyawan" });
+      out.push({ id: uid(), type: "staff_meal", at: st.toISOString(), items, total: sumItems(items), source: "voice", note: "Makan siang 3 karyawan", isDemo: true });
     }
     // belanja pasar pagi
     const pg = new Date(day); pg.setHours(5, 30, 0, 0);
@@ -69,10 +72,10 @@ function seedHistory(): Transaction[] {
       { name: "Santan kelapa", qty: 6, unit: "butir", price: 9000 },
       { name: "Daun singkong", qty: 5, unit: "ikat", price: 3000 },
     ];
-    out.push({ id: uid(), type: "belanja_modal", at: pg.toISOString(), items: bel, total: sumItems(bel), source: "receipt", note: "Pasar Beringharjo" });
+    out.push({ id: uid(), type: "belanja_modal", at: pg.toISOString(), items: bel, total: sumItems(bel), source: "receipt", note: "Pasar Beringharjo", isDemo: true });
     if (day.getDate() % 3 === 0) {
       const ops = [{ name: "Gas LPG 12 kg", qty: 1, price: 210000 }];
-      out.push({ id: uid(), type: "operasional", at: pg.toISOString(), items: ops, total: 210000, source: "manual" });
+      out.push({ id: uid(), type: "operasional", at: pg.toISOString(), items: ops, total: 210000, source: "manual", isDemo: true });
     }
   }
   return out;
@@ -152,6 +155,7 @@ function bucketsFor(range: SummaryRange, all: Transaction[]): SummaryBucket[] {
 function fill(label: string, s: Date, e: Date, all: Transaction[]): SummaryBucket {
   const b = { label, start: s.toISOString(), revenue: 0, belanjaModal: 0, operasional: 0, profit: 0 };
   for (const t of all) {
+    if (!countsInSummary(t)) continue;
     const at = new Date(t.at);
     if (at < s || at >= e) continue;
     if (t.type === "sale") b.revenue += t.total;
@@ -165,7 +169,7 @@ function fill(label: string, s: Date, e: Date, all: Transaction[]): SummaryBucke
 export const mockApi: PetungApi = {
   async getMenu() {
     await wait(80, 200);
-    return SEED_MENU;
+    return getActiveCatalog();
   },
   async transcribe() {
     await wait(600, 1100);
@@ -174,7 +178,7 @@ export const mockApi: PetungApi = {
   },
   async parseOrder(text) {
     await wait(250, 500);
-    return parseOrderText(text, SEED_MENU);
+    return parseOrderText(text, getActiveCatalog());
   },
   async parseReceipt() {
     await wait(1400, 2200);
@@ -213,7 +217,8 @@ export const mockApi: PetungApi = {
   },
   async getSummary(range) {
     await wait(200, 400);
-    const all = load();
+    const profile = getStoreProfile();
+    const all = load().filter((tx) => !(profile.onboardingComplete && tx.isDemo));
     const buckets = bucketsFor(range, all);
     const totals = buckets.reduce(
       (a, b) => ({
@@ -226,6 +231,7 @@ export const mockApi: PetungApi = {
     const from = buckets[0].start;
     for (const t of all) {
       if (t.at < from) continue;
+      if (!countsInSummary(t)) continue;
       if (t.type === "sale") totals.saleCount++;
       if (t.type === "staff_meal") totals.staffMeals += t.total;
     }

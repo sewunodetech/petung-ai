@@ -82,7 +82,9 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
       stream = null;
     }
     if (!stream || typeof MediaRecorder === "undefined") {
-      // no mic available: in mock mode still produce a sample transcript for the demo
+      setError("Mikrofon tidak tersedia. Pakai input ketik untuk mencoba.");
+      wantRef.current = false;
+      setListening(false);
       recRef.current = null;
       return;
     }
@@ -131,7 +133,7 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
       return;
     }
     if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
-    else void finish(new Blob());
+    else setListening(false);
     recRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
