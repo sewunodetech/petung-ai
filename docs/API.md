@@ -11,6 +11,10 @@ Two implementations exist:
 All money values are integers in rupiah. Timestamps are ISO 8601. Base path: `/v1`.
 The backend must allow CORS from the frontend origin.
 
+The Go implementation lives in [`be/`](../be/README.md). It computes transaction totals from items (ignores client-supplied `total`) and canonicalizes names/prices for known `menuId` values. List responses exceeding 5,000 records or an estimated 2 MiB return HTTP 400; narrow `from`/`to` in that case.
+
+Interactive Swagger UI: **`GET /docs`**. Importable OpenAPI 3.0.3 specification: **`GET /openapi.json`**. `GET /` redirects to `/docs`. Swagger assets are served locally from the Go binary; no CDN or additional service is needed. "Try it out" sends real requests, including writes/deletes on transaction endpoints.
+
 ## Types
 
 ```ts
@@ -32,6 +36,18 @@ MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" |
 { "text": "nasi 2 rendang 1 perkedel 2 kuah gulai 1", "language": "id-ID" }
 ```
 In the demo, browsers with the Web Speech API transcribe locally and skip this call.
+
+The Go backend accepts audio uploads up to 8 MiB and 60 seconds by default. It converts audio to 16 kHz mono PCM WAV and serializes conversion/inference. A full queue returns `503` with `Retry-After`.
+
+Recommended browser recording format: WebM/Opus, mono, around 24–32 kbps. Check `MediaRecorder.isTypeSupported()` and fall back to an available browser format. The backend decodes using ffmpeg, so browser-side 16 kHz resampling is unnecessary.
+
+### `POST /v1/voice/parse?context=kasir|owner` (Go backend extension)
+
+Same multipart `audio` input as `/transcribe`; runs local STT, frees its slot and audio files, then parses via the configured LLM. Default context: `kasir`. Response: `{ "text": "transcript", "order": ParsedOrder }`. This does not save a transaction. The existing frontend may continue to call `/transcribe` and `/orders/parse` separately.
+
+### `GET /healthz` (Go backend extension)
+
+Liveness only: `{ "status": "ok", "sttMode": "cli", "llmConfigured": false }`. Does not probe the Whisper model, binaries, or provider credentials.
 
 ### `POST /v1/orders/parse`
 ```json
