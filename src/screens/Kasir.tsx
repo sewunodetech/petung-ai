@@ -22,6 +22,9 @@ export default function Kasir() {
   const toast = useToast();
 
   useEffect(() => { api.getMenu().then(setMenu); }, []);
+  // ?demo preloads the example order (for presentations / screenshots)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (new URLSearchParams(location.search).has("demo")) handleText(EXAMPLE); }, []);
 
   const handleText = async (text: string) => {
     if (!text.trim()) return;
