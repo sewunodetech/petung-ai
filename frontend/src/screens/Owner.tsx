@@ -133,7 +133,8 @@ export default function Owner() {
   const toggle = () => { if (voice.listening) voice.stop(); else void voice.start(); };
   const recovering = voice.status === "recovering";
   const connecting = voice.status === "starting";
-  const listeningLabel = recovering ? "Menyambungkan ulang…" : connecting ? "Menyiapkan mikrofon…" : "Lagi dengerin…";
+  const waiting = voice.status === "waiting";
+  const listeningLabel = recovering ? "Menyambungkan ulang…" : connecting ? "Menyiapkan mikrofon…" : waiting ? "Mikrofon aktif…" : "Lagi dengerin…";
   const submitTyped = () => {
     const transcript = typed.trim();
     if (!transcript) return;
@@ -167,7 +168,6 @@ export default function Owner() {
 
   return (
     <div className="split">
-      <VoiceDebugOverlay />
       <div className="stack">
         <section className="card stack">
           <button type="button" className={`listen-card ${voice.status === "listening" ? "on" : ""}`} role="switch" aria-checked={voice.listening} aria-label="Catat Seharian" onClick={toggle}>
@@ -180,7 +180,7 @@ export default function Owner() {
             </span>
             <span className="listen-text">
               <span className="listen-title">{voice.listening ? listeningLabel : "Mulai dengar"}</span>
-              <span className="listen-sub">{recovering ? "Pengenalan suara terputus. Sedang mencoba lagi…" : voice.listening ? `Batch dikirim setelah ${QUIET_SECONDS} detik hening. Ketuk untuk berhenti.` : "Mic tetap aktif di layar ini. Bicara alami tanpa kata pemicu."}</span>
+              <span className="listen-sub">{recovering ? "Pengenalan suara terputus. Sedang mencoba lagi…" : waiting ? "Bicara sekarang. Menunggu hasil pengenalan suara browser…" : voice.listening ? `Batch dikirim setelah ${QUIET_SECONDS} detik hening. Ketuk untuk berhenti.` : "Mic tetap aktif di layar ini. Bicara alami tanpa kata pemicu."}</span>
             </span>
             {voice.status === "listening" && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}
           </button>
@@ -190,6 +190,7 @@ export default function Owner() {
               {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
             </div>
           )}
+          <VoiceDebugOverlay />
           <div className="seg" role="radiogroup" aria-label="Jenis catatan">
               <button type="button" role="radio" aria-checked={!forceStaff} className={!forceStaff ? "on" : ""} onClick={() => setForceStaff(false)}>Penjualan</button>
               <button type="button" role="radio" aria-checked={forceStaff} className={forceStaff ? "on" : ""} onClick={() => setForceStaff(true)}>Konsumsi karyawan</button>
@@ -269,7 +270,7 @@ export default function Owner() {
           {voice.listening && (
             <div className="tx-live" aria-live="polite">
               <span className="tx-dot" aria-hidden />
-              <span>{voice.transcript || (recovering || connecting ? listeningLabel : "Mendengarkan…")}</span>
+              <span>{voice.transcript || (recovering || connecting || waiting ? listeningLabel : "Mendengarkan…")}</span>
             </div>
           )}
           {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}

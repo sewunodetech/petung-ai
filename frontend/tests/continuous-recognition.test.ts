@@ -132,7 +132,7 @@ test("silence with repeated watchdog restarts sends nothing", () => {
   const s = setup();
   s.rec.start();
   s.c.advance(60_000);
-  assert.ok(s.rec.stats.watchdogs >= 3);
+  assert.ok(s.rec.stats.watchdogs >= 1);
   assert.equal(s.batches.length, 0);
   assert.ok(s.rec.active);
 });
@@ -209,7 +209,9 @@ test("network/audio errors retry with backoff forever while listening", () => {
   assert.equal(FakeSR.instances.length, 13);
   assert.ok(s.sr().started);
   assert.equal(s.ended, 0);
-  assert.deepEqual(s.errors, []);
+  assert.equal(s.errors.length, 12);
+  assert.ok(s.errors.some((message) => message.includes("gagal terhubung")));
+  assert.ok(s.errors.some((message) => message.includes("menangkap audio")));
   s.sr().final("masih jalan");
   assert.equal(s.live, "masih jalan");
 });
@@ -404,7 +406,7 @@ test("recovery state reflects engine lifecycle and stop cancels a pending restar
   rec.start();
   (FakeSR.instances.at(-1)! as SR).onstart?.();
   FakeSR.instances.at(-1)!.onerror?.({ error: "network" });
-  assert.deepEqual(states, ["starting", "listening", "recovering"]);
+  assert.deepEqual(states, ["starting", "waiting", "recovering"]);
   rec.stop();
   c.advance(20_000);
   assert.equal(FakeSR.instances.length, 1);
@@ -443,5 +445,83 @@ test("constructor failure recovers and permission exceptions stop instead of ret
   assert.equal(attempts, 2);
   assert.equal(ended, 0);
   assert.ok(FakeSR.instances.at(-1)!.started);
+  rec.dispose();
+});
+
+test("a slow first transcription can finish without being aborted by the watchdog", () => {
+  FakeSR.instances = [];
+  const c = clock();
+  let live = "";
+  class SlowFirstResult extends FakeSR {
+    start() {
+      super.start();
+      this.onstart?.();
+      c.set(() => { if (this.started) this.final("nasi dua"); }, 12_000);
+    }
+  }
+  const rec = new ContinuousRecognizer({
+    Ctor: SlowFirstResult, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now,
+    onText: (text) => { live = text; }, onFinal: () => undefined, onActivity: () => undefined,
+    onError: () => undefined, onEnd: () => undefined,
+  });
+  rec.start();
+  c.advance(13_000);
+  assert.equal(live, "nasi dua", "startup restarts must not prevent the recognition service from returning its first result");
+  assert.equal(FakeSR.instances.length, 1);
+  rec.dispose();
+});
+
+test("iOS profile uses per-phrase browser sessions while capture keeps restarting", async () => {
+  const { recognitionPlatformOptions } = await import("../src/lib/continuous-recognition");
+  const profile = recognitionPlatformOptions({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1", platform: "iPhone", maxTouchPoints: 5 });
+  assert.equal(profile.sessionContinuous, false);
+  assert.equal(profile.restartDelayMs, 500);
+  assert.equal(recognitionPlatformOptions({ userAgent: "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15", platform: "MacIntel", maxTouchPoints: 5 }).sessionContinuous, false);
+  assert.deepEqual(recognitionPlatformOptions({ userAgent: "Mozilla/5.0 (Linux; Android) Chrome", platform: "Linux", maxTouchPoints: 5 }), {});
+  FakeSR.instances = [];
+  const c = clock();
+  let live = "";
+  let ended = 0;
+  const rec = new ContinuousRecognizer({
+    Ctor: FakeSR, continuous: true, ...profile, setTimer: c.set, clearTimer: c.clear, now: c.now,
+    onText: (text) => { live = text; }, onFinal: () => undefined, onActivity: () => undefined,
+    onError: () => undefined, onEnd: () => { ended++; },
+  });
+  rec.start();
+  assert.equal(FakeSR.instances[0].continuous, false);
+  FakeSR.instances[0].final("nasi dua");
+  c.advance(12_000);
+  assert.equal(FakeSR.instances.length, 1, "iOS must not be interrupted every eight seconds");
+  FakeSR.instances[0].end();
+  c.advance(499);
+  assert.equal(FakeSR.instances.length, 1);
+  c.advance(1);
+  FakeSR.instances[1].final("rendang satu");
+  assert.equal(live, "nasi dua rendang satu");
+  assert.equal(ended, 0);
+  const second = FakeSR.instances[1];
+  second.onerror?.({ error: "network" });
+  c.advance(499);
+  assert.equal(FakeSR.instances.length, 2, "recoverable iOS errors must respect the platform restart delay");
+  c.advance(1);
+  assert.equal(FakeSR.instances.length, 3);
+  rec.dispose();
+});
+
+test("mic opening events alone do not claim a transcript has been recognized", () => {
+  FakeSR.instances = [];
+  const c = clock();
+  const states: string[] = [];
+  const rec = new ContinuousRecognizer({
+    Ctor: FakeSR, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now,
+    onText: () => undefined, onFinal: () => undefined, onActivity: () => undefined,
+    onError: () => undefined, onEnd: () => undefined, onState: (state) => states.push(state),
+  });
+  rec.start();
+  FakeSR.instances[0].onstart?.();
+  FakeSR.instances[0].onsoundstart?.();
+  assert.deepEqual(states, ["starting", "waiting"]);
+  FakeSR.instances[0].interim("nasi");
+  assert.equal(states.at(-1), "listening");
   rec.dispose();
 });

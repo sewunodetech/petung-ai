@@ -19,13 +19,15 @@ export interface SR {
   stop(): void;
 }
 export type SRCtor = new () => SR;
-export type RecognitionState = "stopped" | "starting" | "listening" | "recovering";
+export type RecognitionState = "stopped" | "starting" | "waiting" | "listening" | "recovering";
 
 type Timer = ReturnType<typeof setTimeout>;
 
 export interface RecognizerOptions {
   Ctor: SRCtor;
   continuous: boolean;
+  /** Browser session mode may differ from the app's continuous capture intent. */
+  sessionContinuous?: boolean;
   lang?: string;
   /** Whole running text: accumulated finals plus the replaceable interim tail. */
   onText: (live: string, interim: string) => void;
@@ -41,11 +43,20 @@ export interface RecognizerOptions {
   restartDelayMs?: number;
   /** Restart when transcript content has not progressed for this long. */
   watchdogMs?: number;
+  /** Allow the recognition service to initialize before its first text result. */
+  startupTimeoutMs?: number;
   /** Debug trace: recognition events, errors and restarts. */
   onDebug?: (event: string, stats: RecognizerStats) => void;
   now?: () => number;
   setTimer?: (callback: () => void, delay: number) => Timer;
   clearTimer?: (timer: Timer) => void;
+}
+
+/** iOS speech sessions can stop returning results after forced rapid restarts. */
+export function recognitionPlatformOptions(device: { userAgent: string; platform: string; maxTouchPoints: number }) {
+  const ios = /iPad|iPhone|iPod/.test(device.userAgent)
+    || (device.platform === "MacIntel" && device.maxTouchPoints > 1);
+  return ios ? { sessionContinuous: false, restartDelayMs: 500, watchdogMs: 30_000 } : {};
 }
 
 export interface RecognizerStats { sessions: number; restarts: number; errors: number; watchdogs: number; results: number }
@@ -98,6 +109,7 @@ export class ContinuousRecognizer {
   private stopTimer: Timer | null = null;
   private watchdogTimer: Timer | null = null;
   private lastProgress = 0;
+  private sessionHasResult = false;
   private state: RecognitionState = "stopped";
   private errorStreak = 0;
 
@@ -188,12 +200,12 @@ export class ContinuousRecognizer {
     this.stats.sessions++;
     this.deduper.restart();
     sr.lang = this.o.lang ?? "id-ID";
-    sr.continuous = this.o.continuous;
+    sr.continuous = this.o.sessionContinuous ?? this.o.continuous;
     sr.interimResults = true;
     const current = () => this.sr === sr;
     const ping = (name: string, speech: boolean) => () => {
       if (!current()) return;
-      if (this.want) this.setState("listening");
+      if (this.want && !this.sessionHasResult) this.setState("waiting");
       this.debug(name);
       if (speech) this.o.onActivity();
     };
@@ -203,7 +215,6 @@ export class ContinuousRecognizer {
     sr.onsoundstart = ping("onsoundstart", false);
     sr.onresult = (event) => {
       if (!current()) return;
-      if (this.want) this.setState("listening");
       this.errorStreak = 0;
       this.stats.results++;
       let heard = false;
@@ -216,6 +227,8 @@ export class ContinuousRecognizer {
         if (!result || !result[0]) continue;
         const text = result[0].transcript.trim();
         if (!text) continue;
+        this.sessionHasResult = true;
+        if (this.want) this.setState("listening");
         if (index >= event.resultIndex) heard = true;
         if (!result.isFinal) next += ` ${text}`;
         else if (this.deduper.accept(index, text)) {
@@ -247,6 +260,12 @@ export class ContinuousRecognizer {
         this.o.onError("Izin mikrofon ditolak. Pakai ketik manual.");
       } else if (event.error !== "no-speech" && event.error !== "aborted") {
         this.errorStreak++;
+        if (this.o.continuous && this.want && event.error === "network") {
+          this.o.onError("Layanan pengenalan suara browser gagal terhubung. Sedang mencoba lagi.");
+        }
+        if (this.o.continuous && this.want && event.error === "audio-capture") {
+          this.o.onError("Browser gagal menangkap audio mikrofon. Sedang mencoba lagi.");
+        }
       }
       // Some engines fail to emit onend after an error. Retire this session
       // now so neither a permission failure nor a transport error leaves a
@@ -265,6 +284,7 @@ export class ContinuousRecognizer {
     };
     this.sr = sr;
     this.lastProgress = this.now();
+    this.sessionHasResult = false;
     try {
       sr.start();
     } catch (cause) {
@@ -302,7 +322,8 @@ export class ContinuousRecognizer {
   private scheduleRestart(delay?: number) {
     this.cancelRestart();
     this.setState("recovering");
-    const backoff = this.errorStreak ? Math.min(250 * 2 ** (this.errorStreak - 1), 3000) : (this.o.restartDelayMs ?? 100);
+    const minimumDelay = this.o.restartDelayMs ?? 100;
+    const backoff = this.errorStreak ? Math.max(minimumDelay, Math.min(250 * 2 ** (this.errorStreak - 1), 3000)) : minimumDelay;
     this.stats.restarts++;
     this.debug(`restart in ${delay ?? backoff}ms`);
     this.restartTimer = this.setTimer(() => this.open(), delay ?? backoff);
@@ -310,23 +331,27 @@ export class ContinuousRecognizer {
 
   private armWatchdog() {
     if (!this.o.continuous || !this.want) return;
-    const limit = this.o.watchdogMs ?? 8000;
+    const pollMs = Math.min(2000, this.o.watchdogMs ?? 8000);
     this.cancelWatchdog();
     this.watchdogTimer = this.setTimer(() => {
       this.watchdogTimer = null;
       if (!this.want) return;
+      const limit = this.sessionHasResult ? (this.o.watchdogMs ?? 8000) : (this.o.startupTimeoutMs ?? 30_000);
       if (this.sr && this.now() - this.lastProgress >= limit) {
         this.stats.watchdogs++;
-        this.debug("watchdog: transcript stalled, restarting");
+        this.debug(this.sessionHasResult ? "watchdog: transcript stalled, restarting" : "watchdog: first text timed out, restarting");
+        if (!this.sessionHasResult) {
+          this.o.onError("Mikrofon aktif, tetapi browser belum menghasilkan teks. Periksa koneksi atau coba browser lain.");
+        }
         this.detach();
         this.promoteInterim();
-        this.scheduleRestart(0);
+        this.scheduleRestart(this.o.restartDelayMs ?? 0);
       } else if (!this.sr && !this.restartTimer) {
         this.debug("watchdog: no session, restarting");
-        this.scheduleRestart(0);
+        this.scheduleRestart(this.o.restartDelayMs ?? 0);
       }
       this.armWatchdog();
-    }, Math.min(2000, limit));
+    }, pollMs);
   }
 
   private cancelWatchdog() {

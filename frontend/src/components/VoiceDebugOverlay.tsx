@@ -5,25 +5,41 @@ import { getVoiceDebug, subscribeVoiceDebug, voiceDebugEnabled } from "@/lib/voi
 
 const EMPTY = { lines: [], stats: null };
 
-/** Hidden diagnostics for real-device voice issues. Enable with ?debug=1. */
+/** Inline diagnostics are accessible on phones without a console or URL edits. */
 export function VoiceDebugOverlay() {
   const [enabled, setEnabled] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => setEnabled(voiceDebugEnabled()), []);
   const state = useSyncExternalStore(subscribeVoiceDebug, getVoiceDebug, () => EMPTY);
-  if (!enabled) return null;
-  const s = state.stats;
+  const stats = state.stats;
+  const report = [
+    typeof navigator === "undefined" ? "" : navigator.userAgent,
+    `secure=${typeof window !== "undefined" && window.isSecureContext} online=${typeof navigator !== "undefined" && navigator.onLine}`,
+    `sessions ${stats?.sessions ?? 0} · restarts ${stats?.restarts ?? 0} · results ${stats?.results ?? 0} · errors ${stats?.errors ?? 0} · watchdog ${stats?.watchdogs ?? 0}`,
+    ...state.lines,
+  ].join("\n");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopyStatus("Log disalin");
+    } catch {
+      setCopyStatus("Tekan lama teks log di bawah untuk menyalinnya.");
+    }
+  };
   return (
-    <div role="log" aria-label="Voice debug" style={{
-      position: "fixed", left: 8, right: 8, bottom: 8, maxHeight: "40vh", overflow: "auto", zIndex: 9999,
-      background: "rgba(0,0,0,.85)", color: "#9f9", font: "11px/1.35 ui-monospace,monospace", padding: 8, borderRadius: 8,
-    }}>
-      <div style={{ color: "#fff" }}>
-        {typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 90) : ""}
-      </div>
-      <div style={{ color: "#ff9" }}>
-        sessions {s?.sessions ?? 0} · restarts {s?.restarts ?? 0} · results {s?.results ?? 0} · errors {s?.errors ?? 0} · watchdog {s?.watchdogs ?? 0}
-      </div>
-      {state.lines.map((line, index) => <div key={`${index}-${line}`}>{line}</div>)}
+    <div className="stack" style={{ gap: 8 }}>
+      <button type="button" className="btn btn-ghost small" aria-expanded={enabled} aria-controls="voice-diagnostics" onClick={() => setEnabled((value) => !value)}>
+        {enabled ? "Tutup diagnostik suara" : "Diagnostik suara"}
+      </button>
+      {enabled && (
+        <section id="voice-diagnostics" className="stack" aria-label="Diagnostik suara" style={{ gap: 8 }}>
+          <div className="small muted">Mulai mic dan bicara, lalu salin log untuk memeriksa pengenalan suara.</div>
+          <textarea className="field" aria-label="Log diagnostik suara" readOnly value={report} rows={8}
+            style={{ width: "100%", fontFamily: "monospace", fontSize: 12, resize: "vertical" }} />
+          <button type="button" className="btn btn-soft" onClick={copy}>Salin log</button>
+          {copyStatus && <div className="small" role="status">{copyStatus}</div>}
+        </section>
+      )}
     </div>
   );
 }

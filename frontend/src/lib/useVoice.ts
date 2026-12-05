@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { LiveTranscript } from "./transcript-batcher";
-import { ContinuousRecognizer, type RecognitionState, type SRCtor } from "./continuous-recognition";
+import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState, type SRCtor } from "./continuous-recognition";
 import { recordVoiceDebug } from "./voice-debug";
 
 function getSR(): SRCtor | null {
@@ -66,6 +66,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     const recognizer = new ContinuousRecognizer({
       Ctor,
       continuous,
+      ...recognitionPlatformOptions(navigator),
       onDebug: recordVoiceDebug,
       onText: (live, nextInterim) => {
         if (session !== sessionRef.current) return;
@@ -77,7 +78,11 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
         finalCb.current(text, recovered);
       },
       onActivity: () => { if (session === sessionRef.current) activityCb.current?.(); },
-      onState: (state) => { if (session === sessionRef.current) setStatus(state); },
+      onState: (state) => {
+        if (session !== sessionRef.current) return;
+        setStatus(state);
+        if (state === "listening") setError(null);
+      },
       onError: (message) => { if (session === sessionRef.current) setError(message); },
       onEnd: () => {
         if (session !== sessionRef.current) return;
