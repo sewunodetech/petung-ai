@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Summary, type SummaryRange } from "@/lib/api";
 import { rupiah } from "@/lib/format";
 import { BarChart, SERIES } from "@/components/BarChart";
+import { LoadMore, usePaged } from "@/components/LoadMore";
 
 export default function Dashboard() {
   const [range, setRange] = useState<SummaryRange>("daily");
@@ -16,6 +17,7 @@ export default function Dashboard() {
   }, [range]);
 
   const today = data?.buckets[data.buckets.length - 1];
+  const rows = usePaged(data ? [...data.buckets].reverse() : [], 8, 10);
 
   return (
     <div className="stack">
@@ -52,7 +54,7 @@ export default function Dashboard() {
             <section className="card">
               <div className="section-title">Rincian</div>
               <div className="stack" style={{ gap: 0 }}>
-                {data.buckets.map((b) => (
+                {rows.visible.map((b) => (
                   <div key={b.start} className="rincian">
                     <div className="row between">
                       <span className="bold">{b.label}</span>
@@ -64,6 +66,7 @@ export default function Dashboard() {
                   </div>
                 ))}
               </div>
+              <LoadMore hasMore={rows.hasMore} loading={rows.loading} rest={rows.rest} onMore={rows.more} />
             </section>
             {today && range === "daily" && (
               <section className="card stack">

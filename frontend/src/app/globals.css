@@ -196,6 +196,7 @@ button { cursor: pointer; }
 .nav a.on { color: var(--brand-text); background: var(--brand-soft); }
 .nav svg { width: 24px; height: 24px; }
 .skeleton { height: 240px; border-radius: var(--radius); background: linear-gradient(90deg, #f1f1f3, #f8f8f9, #f1f1f3); background-size: 200% 100%; animation: sh 1.2s infinite; }
+.skeleton.skel-row { height: 56px; }
 @keyframes sh { to { background-position: -200% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
