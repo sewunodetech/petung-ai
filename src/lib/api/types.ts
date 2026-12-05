@@ -1,0 +1,86 @@
+/** Shared contract between the frontend and the Petung AI backend. See docs/API.md. */
+
+export type MenuCategory = "nasi" | "lauk" | "sayur" | "minuman" | "tambahan";
+
+export interface MenuItem {
+  id: string;
+  name: string;
+  price: number; // rupiah
+  category: MenuCategory;
+  /** spoken variants used for matching, lowercase */
+  aliases: string[];
+}
+
+export interface LineItem {
+  menuId?: string; // set for menu items, empty for belanja items
+  name: string;
+  qty: number;
+  unit?: string; // "kg", "ikat", "porsi" ...
+  price: number; // unit price, rupiah
+}
+
+export type TxType = "sale" | "staff_meal" | "belanja_modal" | "operasional";
+export type TxSource = "kasir" | "voice" | "receipt" | "manual";
+
+export interface Transaction {
+  id: string;
+  type: TxType;
+  at: string; // ISO timestamp
+  items: LineItem[];
+  total: number;
+  source: TxSource;
+  note?: string;
+  transcript?: string;
+  paymentMethod?: "tunai" | "qris";
+}
+
+export type NewTransaction = Omit<Transaction, "id" | "total"> & { total?: number };
+
+export interface ParsedOrder {
+  /** "sale" by default; "staff_meal" when the speaker mentions karyawan/konsumsi */
+  kind: "sale" | "staff_meal";
+  items: LineItem[];
+  /** words the parser could not map to the menu */
+  unmatched: string[];
+}
+
+export interface TranscribeResult {
+  text: string;
+  language: string;
+}
+
+export interface ReceiptResult {
+  merchant: string;
+  date: string; // YYYY-MM-DD
+  items: LineItem[];
+  total: number;
+}
+
+export type SummaryRange = "daily" | "weekly";
+
+export interface SummaryBucket {
+  label: string; // "Sen", "07:00", "Mg 48"
+  start: string; // ISO
+  revenue: number;
+  belanjaModal: number;
+  operasional: number; // includes konsumsi karyawan
+  profit: number;
+}
+
+export interface Summary {
+  range: SummaryRange;
+  buckets: SummaryBucket[];
+  totals: Omit<SummaryBucket, "label" | "start"> & { saleCount: number; staffMeals: number };
+}
+
+export interface PetungApi {
+  getMenu(): Promise<MenuItem[]>;
+  transcribe(audio: Blob): Promise<TranscribeResult>;
+  parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
+  parseReceipt(image: Blob): Promise<ReceiptResult>;
+  listTransactions(params?: { from?: string; to?: string; type?: TxType }): Promise<Transaction[]>;
+  createTransaction(tx: NewTransaction): Promise<Transaction>;
+  updateTransaction(id: string, patch: Partial<NewTransaction>): Promise<Transaction>;
+  deleteTransaction(id: string): Promise<void>;
+  getSummary(range: SummaryRange): Promise<Summary>;
+}
