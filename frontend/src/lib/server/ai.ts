@@ -215,10 +215,11 @@ Menu aktif JSON: ${JSON.stringify(context)}${recentBlock}`;
     const single = normalizeBatchRow(raw, catalog, input);
     // Safety net: if the LLM falsely dismisses an explicit order ("Oke, Nasi Ayam 2 ya",
     // "mau beli nasi putih sama rendang minumnya s-t") as "Bukan transaksi", rescue matched
-    // menu items via the deterministic parser unless the utterance is a cancellation.
-    if (!single.items.length && !single.unmatched.length && !CANCELLATION_RE.test(input)) {
+    // menu items via the deterministic parser unless the utterance is a cancellation or
+    // casual food chatter without explicit ordering/quantity cues.
+    if (!single.items.length && !single.unmatched.length && !CANCELLATION_RE.test(input) && ORDER_OR_QTY_CUE_RE.test(input)) {
       const rescued = parseOrderText(input, catalog);
-      if (rescued.items.length >= 2 || (rescued.items.length === 1 && ORDER_OR_QTY_CUE_RE.test(input))) {
+      if (rescued.items.length > 0 && rescued.unmatched.length <= rescued.items.length + 2) {
         const rescuedSummary = rescued.items.map((item) => `${item.name} ×${item.qty}`).join(", ")
           + (rescued.unmatched.length ? ` (+ perlu cek: ${rescued.unmatched.join(", ")})` : "");
         return {

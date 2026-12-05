@@ -32,6 +32,10 @@ export const NON_FOOD_CHATTER = new Set([
   "bayar", "uang", "uangnya", "duit", "duite", "kembalian", "kembaliannya", "susuk", "susuke", "susuknya", "jujul", "jujule", "pas", "tunai", "cash", "kes", "guys", "gais", "qris", "kris", "transfer", "lunas", "bon", "nota", "struk",
   "karyawan", "konsumsi", "staf", "staff", "pegawai", "anak",
   "silakan", "silahkan", "mari", "permisii", "dadah", "bye", "sampai", "jumpa",
+  // Casual food commentary & emphasis (not food items)
+  "enak", "banget", "bgt", "sumpah", "juga", "padang", "warteg", "warung", "mantap", "mantul", "sedap", "lezat",
+  "bagus", "keren", "parah", "beneran", "serius", "emang", "memang", "kayak", "kayaknya", "padahal", "paling",
+  "sangat", "sekali", "lumayan", "wah", "duh", "aduh", "woy", "nih", "tuh",
 ]);
 
 const LAUGHTER_RE = /^(?:ha|he|hi|ho|wk|kw|hu){2,}[a-z]*$/;

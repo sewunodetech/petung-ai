@@ -644,4 +644,12 @@ test("summarizeOwnerBatch extracts paymentMethod, splits multi-customer rush bat
     catalog: catalogWithRendang,
   })).json();
   assert.deepEqual(ignoredChatter.items, []);
+
+  const ignoredReview = await (await call("POST", "v1/owner/batches/summarize", {
+    batchId: "b-ignore-review",
+    text: "Enak banget sih sumpah nasi padang juga. Lu pakai nasi, ada rendang,",
+    catalog: catalogWithRendang,
+  })).json();
+  assert.deepEqual(ignoredReview.items, []);
+  assert.deepEqual(ignoredReview.unmatched, []);
 });
