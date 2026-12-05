@@ -1,0 +1,53 @@
+"use client";
+import type { LineItem } from "@/lib/api";
+import { rupiah } from "@/lib/format";
+
+/** Editable list of line items: +/- qty, remove. Optional price editing for belanja. */
+export function OrderLines({
+  items, onChange, editPrice = false, editName = false,
+}: { items: LineItem[]; onChange: (items: LineItem[]) => void; editPrice?: boolean; editName?: boolean }) {
+  const set = (i: number, patch: Partial<LineItem>) =>
+    onChange(items.map((it, k) => (k === i ? { ...it, ...patch } : it)).filter((it) => it.qty > 0));
+  if (!items.length) return <div className="empty">Belum ada item</div>;
+  return (
+    <div>
+      {items.map((it, i) => (
+        <div className="line" key={(it.menuId ?? it.name) + i}>
+          <div>
+            {editName ? (
+              <input className="field" value={it.name} aria-label="Nama barang" onChange={(e) => set(i, { name: e.target.value })} />
+            ) : (
+              <div className="bold">{it.name}</div>
+            )}
+            {editPrice ? (
+              <div className="row small muted" style={{ marginTop: 6 }}>
+                @ Rp
+                <input className="field num" inputMode="numeric" value={it.price} aria-label="Harga satuan"
+                  onChange={(e) => set(i, { price: Number(e.target.value.replace(/\D/g, "")) || 0 })} />
+                {it.unit && <span>/ {it.unit}</span>}
+              </div>
+            ) : (
+              <div className="small muted">@ {rupiah(it.price)}</div>
+            )}
+          </div>
+          <div className="qty-ctl">
+            <button type="button" className="icon-btn" aria-label={`Kurangi ${it.name}`} onClick={() => set(i, { qty: it.qty - 1 })}>−</button>
+            <span>{it.qty}</span>
+            <button type="button" className="icon-btn" aria-label={`Tambah ${it.name}`} onClick={() => set(i, { qty: it.qty + 1 })}>+</button>
+          </div>
+          <div className="bold" style={{ minWidth: 84, textAlign: "right" }}>{rupiah(it.qty * it.price)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function mergeItems(base: LineItem[], add: LineItem[]): LineItem[] {
+  const out = base.map((x) => ({ ...x }));
+  for (const a of add) {
+    const hit = out.find((x) => x.menuId && x.menuId === a.menuId);
+    if (hit) hit.qty += a.qty;
+    else out.push({ ...a });
+  }
+  return out;
+}
