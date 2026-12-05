@@ -100,7 +100,7 @@ export default function Kasir() {
                   return (
                     <button key={m.id} type="button" className={`menu-item ${q ? "sel" : ""}`}
                       onClick={() => setCart((c) => mergeItems(c, [{ menuId: m.id, name: m.name, qty: 1, price: m.price }]))}>
-                      {q > 0 && <span className="qty">{q}</span>}
+                      {q > 0 && <span key={q} className="qty">{q}</span>}
                       <div className="name">{m.name}</div>
                       <div className="price">{rupiah(m.price)}</div>
                     </button>
