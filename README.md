@@ -22,7 +22,7 @@ Asisten kasir suara dan pembukuan otomatis untuk warung makan Indonesia.
 ## Video demo
 
 <div align="center">
-<a href="docs/media/petung-ai-demo.mp4"><img src="docs/media/demo-preview.gif" alt="Cuplikan demo Petung AI, klik untuk menonton video lengkap" width="640" /></a>
+<a href="https://www.youtube.com/watch?v=fkwj6wpjk9A"><img src="docs/media/demo-thumbnail.jpg" alt="Tonton video demo Petung AI di YouTube" width="640" /></a>
 
 <sub>Klik cuplikan untuk menonton video demo lengkap (45 detik).</sub>
 </div>
