@@ -53,6 +53,27 @@ export interface RecognizerOptions {
  */
 export interface RecognizerStats { sessions: number; restarts: number; errors: number; watchdogs: number; results: number }
 
+const norm = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * Drops the part of `text` that repeats the tail of `recovered` (an interim
+ * phrase kept when a session was ended or replaced). Returns the new words
+ * only; "" if `text` is wholly a repeat. A one-word overlap counts only when
+ * the recovered phrase is itself one word, so coincidental repeats survive.
+ */
+export function stripRecoveredOverlap(recovered: string, text: string) {
+  const prev = recovered.split(/\s+/).map(norm).filter(Boolean);
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const next = words.map(norm);
+  for (let k = Math.min(prev.length, next.length); k >= 1; k--) {
+    if (k === 1 && prev.length > 1) break;
+    let match = true;
+    for (let i = 0; i < k; i++) if (prev[prev.length - k + i] !== next[i]) { match = false; break; }
+    if (match) return words.slice(k).join(" ");
+  }
+  return text.trim();
+}
+
 const FATAL = new Set(["not-allowed", "service-not-allowed"]);
 
 /**
@@ -73,6 +94,8 @@ export class ContinuousRecognizer {
   private want = false;
   private ended = true;
   private interim = "";
+  /** Interim promoted at the last end/watchdog; next session may repeat it. */
+  private recovered = "";
   private restartTimer: Timer | null = null;
   private stopTimer: Timer | null = null;
   private watchdogTimer: Timer | null = null;
@@ -183,11 +206,17 @@ export class ContinuousRecognizer {
         if (!result.isFinal) next += ` ${text}`;
         else if (this.deduper.accept(index, text)) {
           heard = true;
-          this.live.appendFinal(text);
-          this.o.onFinal(text);
+          const fresh = this.recovered ? stripRecoveredOverlap(this.recovered, text) : text;
+          if (this.recovered) this.debug(`dedupe vs recovered: "${text}" -> "${fresh}"`);
+          this.recovered = "";
+          if (fresh) {
+            this.live.appendFinal(fresh);
+            this.o.onFinal(fresh);
+          }
         }
       }
-      this.interim = next.trim().replace(/\s+/g, " ");
+      const interim = next.trim().replace(/\s+/g, " ");
+      this.interim = this.recovered && interim ? stripRecoveredOverlap(this.recovered, interim) : interim;
       this.debug(`onresult #${this.stats.results} n=${event.results.length} i=${event.resultIndex}`);
       if (heard) this.o.onActivity();
       this.emit();
@@ -271,6 +300,7 @@ export class ContinuousRecognizer {
     const pending = this.interim;
     this.interim = "";
     if (pending) {
+      this.recovered = pending;
       this.live.appendFinal(pending);
       this.o.onFinal(pending, true);
     }

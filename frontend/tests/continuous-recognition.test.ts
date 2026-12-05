@@ -277,3 +277,30 @@ test("finals are read even when resultIndex skips past them", () => {
   sr.onresult?.({ resultIndex: 0, results: sr.results });
   assert.equal(s.live, "satu dua tig");
 });
+
+test("watchdog-recovered interim is not duplicated when the browser re-sends it as final", () => {
+  const s = setup();
+  s.rec.start();
+  s.sr().final("nasi ayam dua es teh tiga");
+  s.sr().interim("terus sayur");     // unfinished phrase
+  s.c.advance(9_000);                // artificial silence > 8 s: watchdog recovers "terus sayur"
+  assert.ok(s.rec.stats.watchdogs >= 1);
+  assert.equal(s.live, "nasi ayam dua es teh tiga terus sayur");
+  s.sr().interim("terus sayur asem"); // new session repeats the phrase
+  assert.equal(s.live, "nasi ayam dua es teh tiga terus sayur asem");
+  s.sr().final("Terus sayur asem satu.");
+  assert.equal(s.live, "nasi ayam dua es teh tiga terus sayur asem satu.");
+  s.sr().final("kerupuk dua");        // later finals unaffected
+  s.c.advance(QUIET_MS);
+  assert.equal(s.batches.length, 1);
+  assert.equal(s.batches[0].transcript, "nasi ayam dua es teh tiga terus sayur asem satu. kerupuk dua");
+});
+
+test("exact repeat of recovered phrase is dropped; unrelated finals are kept", async () => {
+  const { stripRecoveredOverlap } = await import("../src/lib/continuous-recognition");
+  assert.equal(stripRecoveredOverlap("terus sayur", "terus sayur"), "");
+  assert.equal(stripRecoveredOverlap("es teh tiga terus sayur", "sayur asem"), "sayur asem", "one-word overlap of a longer phrase is coincidence");
+  assert.equal(stripRecoveredOverlap("tiga terus sayur", "terus sayur asem"), "asem");
+  assert.equal(stripRecoveredOverlap("nasi", "nasi dua"), "dua");
+  assert.equal(stripRecoveredOverlap("nasi dua", "es teh"), "es teh");
+});
