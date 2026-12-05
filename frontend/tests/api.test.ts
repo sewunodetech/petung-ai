@@ -156,7 +156,7 @@ test("receipt extraction uses vision provider and recomputes unit-price totals",
   process.env.LLM_URL = await provider((_req, res) => { textCalls++; res.end(); });
   process.env.LLM_MODEL = "text";
   process.env.LLM_FALLBACK_URL = await provider((_req, res) => completion(res, {
-    merchant: "Toko", date: "2026-12-05", items: [{ name: "Beras", qty: 3, unit: "kg", price: 15000 }], total: 1,
+    merchant: "Toko", date: "2026-12-05", items: [{ name: "Beras", qty: 3, unit: "kg", price: 15000 }, { name: "Gas LPG 3 kg", qty: 1, price: 22000 }, { name: "Plastik", qty: 1, price: 5000, category: "belanja_modal" }], total: 1,
   }));
   process.env.LLM_FALLBACK_MODEL = "vision";
   process.env.LLM_FALLBACK_VISION = "true";
@@ -165,7 +165,9 @@ test("receipt extraction uses vision provider and recomputes unit-price totals",
   const req = new Request("http://localhost/api/v1/receipts/parse", { method: "POST", body: form });
   const res = await POST(req, { params: Promise.resolve({ path: ["v1", "receipts", "parse"] }) });
   assert.equal(res.status, 200, await res.clone().text());
-  assert.equal((await res.json()).total, 45000);
+  const body = await res.json();
+  assert.equal(body.total, 72000);
+  assert.deepEqual(body.items.map((i: { category: string }) => i.category), ["belanja_modal", "operasional", "belanja_modal"]);
   assert.equal(textCalls, 0);
 });
 
@@ -347,4 +349,18 @@ test("receipts on the same business date show the newest insertion first", async
     await call("DELETE", `v1/transactions/${first.id}`);
     await call("DELETE", `v1/transactions/${second.id}`);
   }
+});
+
+test("receipt lines split into one transaction per category", async () => {
+  const { splitReceipt, guessReceiptCategory } = await import("../src/lib/receipt");
+  assert.equal(guessReceiptCategory("Sabun cuci piring"), "operasional");
+  assert.equal(guessReceiptCategory("Bawang merah"), "belanja_modal");
+  const groups = splitReceipt([
+    { name: "Beras", qty: 1, price: 10, category: "belanja_modal" },
+    { name: "Gas", qty: 1, price: 20, category: "operasional" },
+  ]);
+  assert.deepEqual(groups, [
+    { type: "belanja_modal", items: [{ name: "Beras", qty: 1, price: 10 }] },
+    { type: "operasional", items: [{ name: "Gas", qty: 1, price: 20 }] },
+  ]);
 });

@@ -1,8 +1,9 @@
 import { SEED_MENU } from "../menu";
 import { parseOrderText } from "../parse";
 import { sumItems } from "../format";
+import { guessReceiptCategory } from "../receipt";
 import type {
-  NewTransaction, PetungApi, ReceiptResult, Summary, SummaryBucket, SummaryRange, Transaction,
+  LineItem, NewTransaction, PetungApi, ReceiptResult, Summary, SummaryBucket, SummaryRange, Transaction,
 } from "./types";
 
 const KEY = "petung.mock.tx.v1";
@@ -101,7 +102,7 @@ const SAMPLE_SPEECH = [
 ];
 let speechIdx = 0;
 
-const RECEIPTS: ReceiptResult[] = [
+const RECEIPTS: (Omit<ReceiptResult, "items"> & { items: LineItem[] })[] = [
   {
     merchant: "Toko Sembako Rejeki, Pasar Beringharjo",
     date: "",
@@ -112,6 +113,9 @@ const RECEIPTS: ReceiptResult[] = [
       { name: "Teh tubruk", qty: 4, unit: "bungkus", price: 6500 },
       { name: "Bawang merah", qty: 2, unit: "kg", price: 38000 },
       { name: "Bawang putih", qty: 1, unit: "kg", price: 36000 },
+      { name: "Gas LPG 3 kg", qty: 2, unit: "tabung", price: 22000 },
+      { name: "Plastik kresek", qty: 1, unit: "pak", price: 12000 },
+      { name: "Sabun cuci piring", qty: 1, unit: "botol", price: 15000 },
     ],
     total: 0,
   },
@@ -179,7 +183,7 @@ export const mockApi: PetungApi = {
   async parseReceipt() {
     await wait(1400, 2200);
     const base = RECEIPTS[receiptIdx++ % RECEIPTS.length];
-    const items = base.items.map((x) => ({ ...x }));
+    const items = base.items.map((x) => ({ ...x, category: guessReceiptCategory(x.name) }));
     return { ...base, items, date: new Date().toISOString().slice(0, 10), total: sumItems(items) };
   },
   async listTransactions(p = {}) {
