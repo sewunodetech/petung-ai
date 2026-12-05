@@ -94,11 +94,14 @@ Response: `{ "batchId", "summary", "kind", "items", "unmatched" }`. Item IDs and
 {
   "merchant": "Kios Daging Pak Slamet",
   "date": "2026-12-06",
-  "items": [{ "name": "Daging sapi", "qty": 3, "unit": "kg", "price": 138000 }],
-  "total": 414000
+  "items": [
+    { "name": "Daging sapi", "qty": 3, "unit": "kg", "price": 138000, "category": "belanja_modal" },
+    { "name": "Gas LPG 3 kg", "qty": 1, "unit": "tabung", "price": 22000, "category": "operasional" }
+  ],
+  "total": 436000
 }
 ```
-The frontend lets the owner correct the items and receipt date (defaulting to today in WIB when unreadable), then saves them with `POST /v1/transactions` as `belanja_modal` or `operasional`. In Next.js, `at` is midnight WIB on the selected receipt date. Server-generated `createdAt` records insertion time independently.
+Every item carries `category` (`belanja_modal` | `operasional`). The LLM is asked for it; when missing or invalid the server falls back to a keyword heuristic (gas, listrik, plastik, sabun, … → `operasional`, otherwise `belanja_modal`). The frontend lets the owner correct the items, flip each line's category, and set the receipt date (defaulting to today in WIB when unreadable), then saves one `POST /v1/transactions` per non-empty category (`category` is stripped from the stored items). In Next.js, `at` is midnight WIB on the selected receipt date. Server-generated `createdAt` records insertion time independently.
 
 ### Transactions
 | Method | Path | Body | Response |

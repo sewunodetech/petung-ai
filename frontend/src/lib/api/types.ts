@@ -70,10 +70,17 @@ export interface TranscribeResult {
   language: string;
 }
 
+export type ReceiptCategory = "belanja_modal" | "operasional";
+
+export interface ReceiptItem extends LineItem {
+  /** Per-line expense category; the owner can flip it before saving. */
+  category: ReceiptCategory;
+}
+
 export interface ReceiptResult {
   merchant: string;
   date: string; // YYYY-MM-DD
-  items: LineItem[];
+  items: ReceiptItem[];
   total: number;
 }
 
