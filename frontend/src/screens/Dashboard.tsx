@@ -4,10 +4,15 @@ import { api, type Summary, type SummaryRange } from "@/lib/api";
 import { rupiah } from "@/lib/format";
 import { BarChart, SERIES } from "@/components/BarChart";
 import { LoadMore, usePaged } from "@/components/LoadMore";
+import Link from "next/link";
+import { ensureCloseDraft } from "@/lib/closing";
+import { getStoreProfile } from "@/lib/store";
 
 export default function Dashboard() {
   const [range, setRange] = useState<SummaryRange>("daily");
   const [data, setData] = useState<Summary | null>(null);
+  const [closeReady, setCloseReady] = useState(false);
+  const [demo, setDemo] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -15,12 +20,22 @@ export default function Dashboard() {
     api.getSummary(range).then((s) => live && setData(s));
     return () => { live = false; };
   }, [range]);
+  useEffect(() => {
+    setCloseReady(Boolean(ensureCloseDraft(new Date())?.ready));
+    setDemo(!getStoreProfile().onboardingComplete);
+  }, []);
 
   const today = data?.buckets[data.buckets.length - 1];
   const rows = usePaged(data ? [...data.buckets].reverse() : [], 8, 10);
 
   return (
     <div className="stack">
+      <Link href="/close" className={`report-action ${closeReady ? "is-ready" : ""}`}>
+        <span className="report-action-icon" aria-hidden>✓</span>
+        <span><strong>Tutup Hari / Cek stok</strong><small>{closeReady ? "Draf penutupan sudah siap direview" : "Buka kapan saja untuk review lebih awal"}</small></span>
+        <span aria-hidden>›</span>
+      </Link>
+      {demo && <div className="demo-note">Mode demo · angka laporan berasal dari data contoh, bukan penutupan toko asli.</div>}
       <div className="row between" style={{ flexWrap: "wrap" }}>
         <div className="seg" role="radiogroup" aria-label="Periode">
           <button type="button" role="radio" aria-checked={range === "daily"} className={range === "daily" ? "on" : ""} onClick={() => setRange("daily")}>Harian (7 hari)</button>
