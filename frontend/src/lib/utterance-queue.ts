@@ -19,6 +19,8 @@ interface QueueOptions {
   concurrency?: number;
   now?: () => number;
   retryDelayMs?: number;
+  /** A result identical to the previous one within this window is treated as a re-send. */
+  duplicateWindowMs?: number;
   wait?: (ms: number) => Promise<void>;
 }
 
@@ -34,6 +36,10 @@ export class UtteranceQueue {
   private waiting: Array<() => void> = [];
   /** Delivery chain: resolves each utterance's outcome in push order. */
   private delivered: Promise<void> = Promise.resolve();
+  /** Utterance ids already delivered: each recording reaches onText at most once. */
+  private deliveredIds = new Set<number>();
+  private lastText = "";
+  private lastTextAt = 0;
 
   constructor(private readonly o: QueueOptions) {}
 
@@ -49,7 +55,7 @@ export class UtteranceQueue {
     });
     this.delivered = this.delivered.then(async () => {
       const done = await outcome;
-      if (done && !this.closed) this.o.onText(done.text, done.result);
+      if (done && !this.closed) this.deliver(n, done);
       this.pending--;
       this.o.onPending?.(this.pending);
     });
@@ -60,6 +66,24 @@ export class UtteranceQueue {
   drain() { return this.delivered; }
 
   close() { this.closed = true; }
+
+  private deliver(n: number, done: NonNullable<Outcome>) {
+    const now = (this.o.now ?? Date.now)();
+    const key = done.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (this.deliveredIds.has(n)) {
+      this.o.onDebug?.(`utterance #${n} dropped: already delivered`);
+      return;
+    }
+    this.deliveredIds.add(n);
+    if (key && key === this.lastText && now - this.lastTextAt < (this.o.duplicateWindowMs ?? 5000)) {
+      this.o.onDebug?.(`utterance #${n} dropped: same text as previous "${done.text.slice(0, 40)}"`);
+      return;
+    }
+    this.lastText = key;
+    this.lastTextAt = now;
+    this.o.onDebug?.(`utterance #${n} delivered`);
+    this.o.onText(done.text, done.result);
+  }
 
   private slot() {
     if (this.active < (this.o.concurrency ?? 3)) {

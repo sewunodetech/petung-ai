@@ -227,3 +227,26 @@ test("429 shows a notice and retries once after Retry-After", async () => {
   assert.deepEqual(texts, ["nasi satu"]);
   fetchMock.restore();
 });
+
+test("queue delivers each utterance once and drops an identical re-sent result", async () => {
+  let clock = 0;
+  const texts: string[] = [];
+  const events: string[] = [];
+  const results = ["nasi dua", "nasi dua", "rendang satu", "nasi dua"];
+  const queue = new UtteranceQueue({
+    transcribe: async () => ({ text: results.shift()!, provider: "groq" }),
+    onText: (t) => texts.push(t),
+    onError: () => undefined,
+    onDebug: (e) => events.push(e),
+    now: () => clock,
+  });
+  const blob = () => new Blob([new Uint8Array(10)], { type: "audio/webm" });
+  void queue.push(blob());
+  void queue.push(blob());
+  void queue.push(blob());
+  await queue.drain();
+  clock = 10_000;
+  await queue.push(blob());
+  assert.deepEqual(texts, ["nasi dua", "rendang satu", "nasi dua"]);
+  assert.ok(events.some((e) => e.includes("#2 dropped: same text")));
+});
