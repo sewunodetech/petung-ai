@@ -6,7 +6,7 @@ import { SwRegister } from "@/components/SwRegister";
 
 const font = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["500", "700"],
+  weight: ["500", "700", "800"],
   display: "swap",
 });
 

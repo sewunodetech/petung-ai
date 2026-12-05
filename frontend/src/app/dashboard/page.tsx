@@ -6,7 +6,7 @@ export const metadata = { title: "Laporan · Petung AI" };
 export default function DashboardPage() {
   return (
     <>
-      <Header title="Laporan Warung" sub="Pendapatan, belanja modal, operasional, dan laba" />
+      <Header title="Laporan Warung" sub="Untung rugi warung, sekali lihat" />
       <DashboardLazy />
     </>
   );
