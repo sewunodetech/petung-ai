@@ -24,16 +24,19 @@ export default function Owner() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ items: LineItem[]; type: Transaction["type"] } | null>(null);
   const [pending, setPending] = useState(0);
+  const [heard, setHeard] = useState("");
   const toast = useToast();
 
   const refresh = useCallback(async () => {
-    const all = await api.listTransactions({ from: startOfToday() });
+    // Warm the menu cache while loading today's transactions.
+    const [all] = await Promise.all([api.listTransactions({ from: startOfToday() }), api.getMenu()]);
     setList(all.filter((t) => t.type === "sale" || t.type === "staff_meal"));
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
 
   const record = async (text: string) => {
     if (!text.trim()) return;
+    setHeard(text);
     setPending((p) => p + 1);
     try {
       const r = await api.parseOrder(text, "owner");
@@ -45,6 +48,8 @@ export default function Owner() {
       });
       setList((l) => [tx, ...l]);
       toast.show(`Tercatat. ${r.items.map((i) => `${i.name} ${i.qty}`).join(", ")}, ${rupiah(tx.total)}`);
+    } catch (e) {
+      toast.show((e as Error).message);
     } finally {
       setPending((p) => p - 1);
     }
@@ -93,7 +98,7 @@ export default function Owner() {
           </button>
           {(pending > 0 || voice.error) && (
             <div className="stack" style={{ gap: 4 }}>
-              {pending > 0 && <div className="row small muted"><span className="spinner" /> Mencatat…</div>}
+              {pending > 0 && <div role="status" className="stack" style={{ gap: 4 }}><span>“{heard}”</span><span className="row small muted"><span className="spinner" /> Mencocokkan menu dan mencatat…</span></div>}
               {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
             </div>
           )}

@@ -10,7 +10,7 @@ import (
 )
 
 func TestDocsRoutesAndSpecification(t *testing.T) {
-	s, err := New(testConfig(t))
+	s, err := newTestServer(t, testConfig(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestDocsRoutesAndSpecification(t *testing.T) {
 }
 
 func TestSwaggerSameOriginPOST(t *testing.T) {
-	s, _ := New(testConfig(t))
+	s, _ := newTestServer(t, testConfig(t))
 	h := s.Handler()
 	for _, tc := range []struct {
 		origin string

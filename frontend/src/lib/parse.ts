@@ -98,5 +98,5 @@ export function parseOrderText(text: string, menu: MenuItem[]): ParsedOrder {
     const m = menu.find((x) => x.id === id)!;
     return { menuId: m.id, name: m.name, qty: qty.get(id)!, price: m.price };
   });
-  return { kind, items, unmatched };
+  return { kind, items, unmatched, total: Math.round(items.reduce((sum, item) => sum + item.qty * item.price, 0)) };
 }

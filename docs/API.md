@@ -5,15 +5,17 @@ Two implementations exist:
 
 | `NEXT_PUBLIC_API_MODE` | Implementation | Notes |
 | --- | --- | --- |
-| `mock` (default) | `frontend/src/lib/api/mock.ts` | Runs in the browser, simulated latency, data in `localStorage`, seeded with 14 days of history |
-| `live` | `frontend/src/lib/api/live.ts` | `fetch` to `NEXT_PUBLIC_API_URL` using the endpoints below |
+| `mock` | `frontend/src/lib/api/mock.ts` | Runs in the browser, simulated latency, data in `localStorage`, seeded with 14 days of history |
+| `live` (default) | `frontend/src/lib/api/live.ts` | `fetch` to `NEXT_PUBLIC_API_URL` (default `/api`) using the endpoints below |
 
 All money values are integers in rupiah. Timestamps are ISO 8601. Base path: `/v1`.
-The backend must allow CORS from the frontend origin.
+Next.js serves these routes at `/api/v1/...` on the same origin. The dedicated transcription server must allow CORS from the frontend origin.
 
-The Go implementation lives in [`be/`](../be/README.md). It computes transaction totals from items (ignores client-supplied `total`) and canonicalizes names/prices for known `menuId` values. List responses exceeding 5,000 records or an estimated 2 MiB return HTTP 400; narrow `from`/`to` in that case.
+The active full-stack implementation lives in `frontend/src/app/api/[...path]/route.ts` and `frontend/src/lib/server/`. It uses remote Turso/libSQL in development and deployment, configured through server-only `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Tables and indexes are initialized automatically. Transaction totals, canonical menu prices, date filters, and WIB reports are validated on the server. Menu data comes from Turso table `menu_items`, initially seeded once from `frontend/src/lib/menu.ts`. Menu reads share a 30-second cache per instance. Transaction creation and item edits refresh prices from the database. Metadata-only edits preserve historical items. Server health is available at `GET /api/healthz`.
 
-Interactive Swagger UI: **`GET /docs`**. Importable OpenAPI 3.0.3 specification: **`GET /openapi.json`**. `GET /` redirects to `/docs`. Swagger assets are served locally from the Go binary; no CDN or additional service is needed. "Try it out" sends real requests, including writes/deletes on transaction endpoints.
+The separate Go implementation lives in [`be/`](../be/README.md). It computes transaction totals from items (ignores client-supplied `total`) and canonicalizes names/prices for known `menuId` values. List responses exceeding 5,000 records or an estimated 2 MiB return HTTP 400; narrow `from`/`to` in that case.
+
+The Go implementation also provides interactive Swagger UI: **`GET /docs`**. Importable OpenAPI 3.0.3 specification: **`GET /openapi.json`**. `GET /` redirects to `/docs`. Swagger assets are served locally from the Go binary; no CDN or additional service is needed. "Try it out" sends real requests, including writes/deletes on transaction endpoints.
 
 ## Types
 
@@ -30,22 +32,25 @@ MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" |
 
 ### `GET /v1/menu` → `MenuItem[]`
 
-### `POST /v1/transcribe`
+### Dedicated transcription endpoint
+
+In live mode the browser sends audio directly to the full URL in `NEXT_PUBLIC_TRANSCRIBE_URL`, for example `https://stt.example.com/v1/transcribe`. This endpoint runs on the dedicated transcription server. The Next.js deployment handles order parsing and persistence. A missing transcription URL produces a configuration error only when recorded-audio fallback is used.
+
 `multipart/form-data`, field `audio` (webm/ogg/wav, Indonesian speech).
 ```json
 { "text": "nasi 2 rendang 1 perkedel 2 kuah gulai 1", "language": "id-ID" }
 ```
-In the demo, browsers with the Web Speech API transcribe locally and skip this call.
+Browsers with the Web Speech API use the browser recognition service and skip this call. Browser support and network requirements depend on the browser. The recording fallback is selected when the API is unavailable or cannot start. Runtime recognition errors are displayed to the user. The live client accepts audio up to 8 MiB and waits up to 120 seconds.
 
 The Go backend accepts audio uploads up to 8 MiB and 60 seconds by default. It converts audio to 16 kHz mono PCM WAV and serializes conversion/inference. A full queue returns `503` with `Retry-After`.
 
 Recommended browser recording format: WebM/Opus, mono, around 24–32 kbps. Check `MediaRecorder.isTypeSupported()` and fall back to an available browser format. The backend decodes using ffmpeg, so browser-side 16 kHz resampling is unnecessary.
 
-### `POST /v1/voice/parse?context=kasir|owner` (Go backend extension)
+### `POST /v1/voice/parse?context=kasir|owner` (separate Go backend extension)
 
 Same multipart `audio` input as `/transcribe`; runs local STT, frees its slot and audio files, then parses via the configured LLM. Default context: `kasir`. Response: `{ "text": "transcript", "order": ParsedOrder }`. This does not save a transaction. The existing frontend may continue to call `/transcribe` and `/orders/parse` separately.
 
-### `GET /healthz` (Go backend extension)
+### `GET /healthz` (separate Go backend extension)
 
 Liveness only: `{ "status": "ok", "sttMode": "cli", "llmConfigured": false }`. Does not probe the Whisper model, binaries, or provider credentials.
 
@@ -66,7 +71,7 @@ Liveness only: `{ "status": "ok", "sttMode": "cli", "llmConfigured": false }`. D
   "unmatched": []
 }
 ```
-`kind` is `staff_meal` when the speaker says it is a staff meal ("makan karyawan ..."). Prices come from the stored menu.
+`kind` is `staff_meal` when the speaker says it is a staff meal ("makan karyawan ..."). Prices come from the stored menu. The Next.js implementation also returns `total`, computed by the server from canonical menu prices and quantities. The LLM receives menu IDs, names, prices, and aliases in the same parsing request.
 
 ### `POST /v1/receipts/parse`
 `multipart/form-data`, field `image` (JPEG/WebP, already downscaled to max 1600 px by the client).

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, API_MODE } from "./api";
 
 /* Minimal typings for the Web Speech API (not in lib.dom for all TS versions). */
 interface SRAlt { transcript: string }
@@ -82,12 +82,18 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
       stream = null;
     }
     if (!stream || typeof MediaRecorder === "undefined") {
-      // no mic available: in mock mode still produce a sample transcript for the demo
+      stream?.getTracks().forEach((track) => track.stop());
       recRef.current = null;
+      if (API_MODE === "live") {
+        wantRef.current = false;
+        setListening(false);
+        setError("Mikrofon tidak tersedia atau izinnya ditolak. Pakai ketik manual.");
+      }
       return;
     }
     const chunks: Blob[] = [];
-    const rec = new MediaRecorder(stream);
+    const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus"].find((type) => MediaRecorder.isTypeSupported(type));
+    const rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 });
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     rec.onstop = () => {
       stream!.getTracks().forEach((t) => t.stop());
@@ -116,7 +122,9 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
     setListening(true);
     const Ctor = getSR();
     if (Ctor) {
-      try { startBrowser(Ctor); return; } catch { /* fall through */ }
+      try { startBrowser(Ctor); return; } catch {
+        srRef.current = null;
+      }
     }
     await startRecorder();
   }, [startBrowser, startRecorder]);

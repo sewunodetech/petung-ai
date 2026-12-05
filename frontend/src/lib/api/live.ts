@@ -1,12 +1,17 @@
 import type { PetungApi } from "./types";
 
-const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+const BASE = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init);
-  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text().catch(() => res.statusText)}`);
+async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.error === "string" ? body.error : `API ${res.status}`);
+  }
   return res.status === 204 ? (undefined as T) : res.json();
 }
+
+const req = <T>(path: string, init?: RequestInit) => fetchJSON<T>(`${BASE}${path}`, init);
 
 const json = (body: unknown, method = "POST"): RequestInit => ({
   method,
@@ -27,7 +32,16 @@ const qs = (p: Record<string, string | undefined>) => {
 
 export const liveApi: PetungApi = {
   getMenu: () => req("/v1/menu"),
-  transcribe: (audio) => req("/v1/transcribe", upload("audio", audio, "audio.webm")),
+  transcribe: async (audio) => {
+    const url = process.env.NEXT_PUBLIC_TRANSCRIBE_URL;
+    if (!url) throw new Error("Server transkripsi belum dikonfigurasi. Pakai ketik manual.");
+    if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
+    const result = await fetchJSON<{ text: string; language?: string }>(url, {
+      ...upload("audio", audio, "audio.webm"), signal: AbortSignal.timeout(120000),
+    });
+    if (typeof result?.text !== "string" || !result.text.trim()) throw new Error("Suara tidak terdeteksi.");
+    return { text: result.text, language: result.language ?? "id-ID" };
+  },
   parseOrder: (text, context) => req("/v1/orders/parse", json({ text, context })),
   parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
   listTransactions: (p = {}) => req(`/v1/transactions${qs(p)}`),

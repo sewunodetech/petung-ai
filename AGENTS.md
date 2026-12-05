@@ -1,0 +1,86 @@
+# Panduan agen Petung AI
+
+## Aturan dokumentasi database
+
+- Wajib memperbarui `AGENTS.md` ini dalam perubahan yang sama setiap kali mengubah database, termasuk tabel, kolom, tipe data, constraint, indeks, relasi, struktur JSON, seed, migrasi, atau cara koneksi dan penyimpanan database.
+- Cocokkan dokumentasi dengan kode inisialisasi schema dan perilaku baca-tulis yang terbaru. Jelaskan dampak terhadap data lama dan perbedaan implementasi Next.js serta Go jika relevan.
+- Saat menambah atau menghapus tabel, perbarui daftar tabel dan penjelasan penggunaannya di bawah. Saat mengubah field, perbarui tipe, arti, serta aturan validasinya.
+- Dokumentasikan nama environment variable dan lokasi file konfigurasi. Simpan nilai token, private key, dan kredensial dalam file lokal yang diabaikan Git atau environment server.
+
+## Sumber schema dan akses data
+
+| Implementasi | Sumber |
+| --- | --- |
+| Inisialisasi database Next.js | [frontend/src/lib/server/db.ts](frontend/src/lib/server/db.ts) |
+| Transaksi dan ringkasan Next.js | [frontend/src/lib/server/store.ts](frontend/src/lib/server/store.ts) |
+| Menu dari database | [frontend/src/lib/server/menu.ts](frontend/src/lib/server/menu.ts) |
+| Validasi transaksi dan item | [frontend/src/lib/server/validation.ts](frontend/src/lib/server/validation.ts) |
+| Kontrak tipe API | [frontend/src/lib/api/types.ts](frontend/src/lib/api/types.ts) |
+| Database Go yang tersedia terpisah | [be/internal/app/store.go](be/internal/app/store.go) |
+| Pengelolaan server libSQL lokal | [infra/libsql/README.md](infra/libsql/README.md) |
+
+Next.js memakai `@libsql/client` dengan `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` pada server. Development dan deployment memakai database remote melalui `https://` atau `libsql://`. Tes dapat memakai URL `file:` ketika `NODE_ENV=test`.
+
+Server libSQL pada laptop mendengarkan di `127.0.0.1:8082`, menyimpan data persisten di `.local/libsql/data/`, dan memakai autentikasi JWT. Konfigurasi client lokal tersedia di `.local/libsql/client.env`. Direktori `.local/` diabaikan Git.
+
+## Tabel database Next.js
+
+### `transactions`
+
+Menyimpan satu baris per transaksi. Semua kolom selain primary key memiliki constraint SQL `NOT NULL`. Field teks opsional dari API disimpan sebagai string kosong.
+
+| Kolom | Tipe SQLite | Arti dan aturan |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | ID acak server, 32 karakter heksadesimal. |
+| `type` | `TEXT` | `sale`, `staff_meal`, `belanja_modal`, atau `operasional`, dibatasi oleh SQL CHECK. |
+| `at` | `TEXT` | Waktu transaksi ISO 8601 sesuai input yang divalidasi. |
+| `at_utc` | `TEXT` | Waktu UTC dengan sembilan digit pecahan detik untuk pengurutan dan filter. |
+| `items` | `TEXT` | Array JSON valid, dibatasi oleh SQL CHECK. Struktur item dijelaskan di bawah. |
+| `total` | `INTEGER` | Total rupiah yang dihitung server dari item. SQL CHECK membatasi nilai minimal nol. |
+| `source` | `TEXT` | `kasir`, `voice`, `receipt`, atau `manual`, dibatasi oleh SQL CHECK. |
+| `note` | `TEXT` | Catatan opsional. |
+| `transcript` | `TEXT` | Teks hasil transkripsi opsional. |
+| `payment_method` | `TEXT` | Metode pembayaran. API menerima string kosong, `tunai`, atau `qris`, dengan nama field `paymentMethod`. |
+
+Indeks transaksi yang tersedia adalah `transactions_at(at_utc)` dan `transactions_type_at(type, at_utc)`. Filter `from` inklusif dan `to` eksklusif. Daftar diurutkan berdasarkan waktu terbaru.
+
+Setiap objek dalam `items` memiliki struktur berikut. Validasi aplikasi membatasi satu transaksi menjadi 1–100 item.
+
+| Field JSON | Tipe | Arti |
+| --- | --- | --- |
+| `menuId` | `string`, opsional | Referensi logis ke `menu_items.id` untuk item menu. |
+| `name` | `string` | Nama item yang disimpan pada transaksi. |
+| `qty` | `number` | Jumlah positif, dapat berupa pecahan. |
+| `unit` | `string`, opsional | Satuan seperti `kg`, `ikat`, atau `porsi`. |
+| `price` | `integer` | Harga satuan dalam rupiah. |
+
+Saat transaksi dibuat atau item diganti, nama dan harga item ber-`menuId` diambil dari menu terbaru. Perubahan metadata transaksi mempertahankan item dan harga historis. Server menghitung ulang `total` dengan membulatkan jumlah `qty × price` ke rupiah integer. Ringkasan memakai WIB dan rumus `profit = revenue - belanjaModal - operasional`. `staff_meal` masuk biaya operasional.
+
+### `menu_items`
+
+Menyimpan menu yang dibaca API dan parser pesanan. Seluruh kolom selain primary key memiliki constraint SQL `NOT NULL`.
+
+| Kolom | Tipe SQLite | Arti dan aturan |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | ID menu yang digunakan sebagai `menuId` pada item transaksi. |
+| `name` | `TEXT` | Nama menu. |
+| `price` | `INTEGER` | Harga satuan rupiah, SQL CHECK membatasi 0–1.000.000.000. |
+| `category` | `TEXT` | `nasi`, `lauk`, `sayur`, `minuman`, atau `tambahan`, dibatasi oleh SQL CHECK. |
+| `aliases` | `TEXT` | Array JSON valid berisi alias nama untuk pencocokan ucapan. |
+| `position` | `INTEGER` | Urutan tampil. Pembacaan menu memakai `ORDER BY position,id`. |
+
+Seed awal berasal dari `SEED_MENU` di [frontend/src/lib/menu.ts](frontend/src/lib/menu.ts) dan dimasukkan sekali dengan penanda `menu_seed_v1`. Setelah penanda tersimpan, startup mempertahankan perubahan menu yang sudah dibuat di database. Pembacaan menu memiliki cache 30 detik per instance dan berbagi satu query untuk pemuatan bersamaan. Kasir dan Catat menghangatkan cache saat layar dibuka. Perubahan langsung di database terlihat pada parsing setelah cache diperbarui, sedangkan validasi checkout dan penggantian item meminta menu terbaru. Kegagalan pemuatan dapat dicoba kembali pada request berikutnya.
+
+### `migrations`
+
+| Kolom | Tipe SQLite | Arti |
+| --- | --- | --- |
+| `name` | `TEXT PRIMARY KEY` | Nama unik pekerjaan inisialisasi atau migrasi yang sudah selesai. |
+
+Penanda `menu_seed_v1` digunakan Next.js untuk seed menu. Implementasi Go memakai `legacy_json_v1` untuk impor file transaksi JSON lama sekali saja. Penanda impor tersebut mencegah transaksi yang sudah dihapus atau diedit muncul kembali dari file backup saat restart.
+
+## Relasi dan perbedaan implementasi Go
+
+Relasi `transactions.items[].menuId` ke `menu_items.id` diperiksa oleh aplikasi. Schema saat ini tidak mendefinisikan foreign key SQL. Item transaksi tersimpan di kolom JSON dan ringkasan dihitung dari transaksi saat diminta.
+
+Implementasi Go membuat tabel `transactions` serta `migrations` dalam `DATA_DIR/petung.db`. Menu Go masih berasal dari `be/internal/app/menu.json` yang ditanam ke binary. Tabel `menu_items` dibuat dan dipakai oleh implementasi Next.js.

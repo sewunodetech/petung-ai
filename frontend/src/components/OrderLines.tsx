@@ -54,7 +54,7 @@ export function mergeItems(base: LineItem[], add: LineItem[]): LineItem[] {
   const out = base.map((x) => ({ ...x }));
   for (const a of add) {
     const hit = out.find((x) => x.menuId && x.menuId === a.menuId);
-    if (hit) hit.qty += a.qty;
+    if (hit) Object.assign(hit, a, { qty: hit.qty + a.qty });
     else out.push({ ...a });
   }
   return out;

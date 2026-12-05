@@ -37,6 +37,8 @@ export interface Transaction {
 export type NewTransaction = Omit<Transaction, "id" | "total"> & { total?: number };
 
 export interface ParsedOrder {
+  /** Total computed by the server from canonical menu prices. */
+  total: number;
   /** "sale" by default; "staff_meal" when the speaker mentions karyawan/konsumsi */
   kind: "sale" | "staff_meal";
   items: LineItem[];

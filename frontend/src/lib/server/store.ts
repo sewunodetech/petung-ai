@@ -1,0 +1,160 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import type { InValue, Row } from "@libsql/client";
+import type { Summary, SummaryRange, Transaction } from "../api/types";
+import { getMenu } from "./menu";
+import { database } from "./db";
+import { ApiError, fields } from "./http";
+import { timeKey, txFields, txTypes, validateTransaction } from "./validation";
+
+const columns = "id, type, at, items, total, source, note, transcript, payment_method";
+const idPattern = /^[a-f0-9]{32}$/;
+
+// Local SQLite uses a synchronous driver. Serialize writes so a waiting lock
+// cannot block the event loop while another request is committing its transaction.
+let pendingWrites: Promise<unknown> = Promise.resolve();
+function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
+  const result = pendingWrites.then(work);
+  pendingWrites = result.catch(() => undefined);
+  return result;
+}
+
+function decode(row: Row): Transaction {
+  return {
+    id: String(row.id), type: row.type as Transaction["type"], at: String(row.at),
+    items: JSON.parse(String(row.items)), total: Number(row.total), source: row.source as Transaction["source"],
+    ...(row.note ? { note: String(row.note) } : {}),
+    ...(row.transcript ? { transcript: String(row.transcript) } : {}),
+    ...(row.payment_method ? { paymentMethod: row.payment_method as Transaction["paymentMethod"] } : {}),
+  };
+}
+
+function values(tx: Transaction): InValue[] {
+  return [tx.id, tx.type, tx.at, JSON.stringify(tx.items), tx.total, tx.source,
+    tx.note ?? "", tx.transcript ?? "", tx.paymentMethod ?? "", timeKey(tx.at)];
+}
+
+export async function createTransaction(body: Record<string, unknown>) {
+  return serializeWrite(async () => {
+    const tx: Transaction = { ...validateTransaction(body, await getMenu({ fresh: true })), id: randomBytes(16).toString("hex") };
+    const db = await database();
+    await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)`, args: values(tx) });
+    return tx;
+  });
+}
+
+export async function patchTransaction(id: string, patch: Record<string, unknown>) {
+  return serializeWrite(async () => {
+    if (!idPattern.test(id)) throw new ApiError(404, "transaksi tidak ditemukan");
+    fields(patch, txFields);
+    if (!Object.keys(patch).length || Object.values(patch).some((value) => value === null)) {
+      throw new ApiError(400, "patch wajib diisi dan field tidak boleh null");
+    }
+    const menu = patch.items === undefined ? [] : await getMenu({ fresh: true });
+    const db = await database();
+    const transaction = await db.transaction("write");
+    try {
+      const result = await transaction.execute({ sql: `SELECT ${columns} FROM transactions WHERE id = ?`, args: [id] });
+      if (!result.rows.length) throw new ApiError(404, "transaksi tidak ditemukan");
+      const { id: savedId, ...saved } = decode(result.rows[0]);
+      const tx: Transaction = { ...validateTransaction({ ...saved, ...patch }, menu, patch.items === undefined ? saved.items : undefined), id: savedId };
+      const args = values(tx);
+      await transaction.execute({
+        sql: "UPDATE transactions SET type=?, at=?, items=?, total=?, source=?, note=?, transcript=?, payment_method=?, at_utc=? WHERE id=?",
+        args: [...args.slice(1), id],
+      });
+      await transaction.commit();
+      return tx;
+    } finally {
+      transaction.close();
+    }
+  });
+}
+
+export async function deleteTransaction(id: string) {
+  return serializeWrite(async () => {
+    if (!idPattern.test(id)) throw new ApiError(404, "transaksi tidak ditemukan");
+    const db = await database();
+    const result = await db.execute({ sql: "DELETE FROM transactions WHERE id = ?", args: [id] });
+    if (!result.rowsAffected) throw new ApiError(404, "transaksi tidak ditemukan");
+  });
+}
+
+export async function listTransactions(params: URLSearchParams) {
+  const from = params.get("from");
+  const to = params.get("to");
+  const kind = params.get("type");
+  const clauses: string[] = [];
+  const args: InValue[] = [];
+  const fromKey = from ? timeKey(from) : "";
+  const toKey = to ? timeKey(to) : "";
+  if (fromKey && toKey && fromKey >= toKey) throw new ApiError(400, "from harus sebelum to");
+  if (fromKey) { clauses.push("at_utc >= ?"); args.push(fromKey); }
+  if (toKey) { clauses.push("at_utc < ?"); args.push(toKey); }
+  if (kind) {
+    if (!txTypes.includes(kind as Transaction["type"])) throw new ApiError(400, "type tidak valid");
+    clauses.push("type = ?"); args.push(kind);
+  }
+  const db = await database();
+  // Check size in SQL before materializing item arrays in server memory.
+  const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
+  const transaction = await db.transaction("read");
+  try {
+    const stats = await transaction.execute({
+      sql: `SELECT count(*) AS count, coalesce(sum(length(CAST(items AS BLOB)) + length(CAST(note AS BLOB)) + length(CAST(transcript AS BLOB)) + 256), 0) AS bytes FROM transactions${where}`, args,
+    });
+    if (Number(stats.rows[0].count) > 5000 || Number(stats.rows[0].bytes) > 2 * 1024 * 1024) {
+      throw new ApiError(400, "hasil terlalu banyak; gunakan filter from/to yang lebih sempit");
+    }
+    const result = await transaction.execute({ sql: `SELECT ${columns} FROM transactions${where} ORDER BY at_utc DESC, id LIMIT 5000`, args });
+    await transaction.commit();
+    return result.rows.map(decode);
+  } finally {
+    transaction.close();
+  }
+}
+
+export async function summarize(range: SummaryRange, now = new Date()): Promise<Summary> {
+  const day = 86400000;
+  const wibOffset = 7 * 3600000;
+  const today = Math.floor((now.getTime() + wibOffset) / day) * day - wibOffset;
+  const count = range === "weekly" ? 2 : 7;
+  const step = range === "weekly" ? 7 : 1;
+  const labels = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+  const buckets = Array.from({ length: count }, (_, i) => {
+    const start = new Date(today + (1 - (count - i) * step) * day);
+    return {
+      label: range === "weekly" ? (i === 0 ? "Minggu lalu" : "Minggu ini") : labels[new Date(start.getTime() + wibOffset).getUTCDay()],
+      start: start.toISOString(),
+      revenue: 0, belanjaModal: 0, operasional: 0, profit: 0,
+    };
+  });
+  const db = await database();
+  const results = await db.batch(buckets.map((bucket) => {
+    const start = new Date(bucket.start);
+    return { sql: `SELECT
+      coalesce(sum(CASE WHEN type='sale' THEN total ELSE 0 END),0) AS revenue,
+      coalesce(sum(CASE WHEN type='belanja_modal' THEN total ELSE 0 END),0) AS belanja,
+      coalesce(sum(CASE WHEN type IN ('operasional','staff_meal') THEN total ELSE 0 END),0) AS operational,
+      coalesce(sum(CASE WHEN type='staff_meal' THEN total ELSE 0 END),0) AS staff,
+      count(CASE WHEN type='sale' THEN 1 END) AS sales
+      FROM transactions WHERE at_utc >= ? AND at_utc < ?`,
+      args: [timeKey(start.toISOString()), timeKey(new Date(start.getTime() + step * day).toISOString())] };
+  }), "read");
+  const totals: Summary["totals"] = { revenue: 0, belanjaModal: 0, operasional: 0, profit: 0, saleCount: 0, staffMeals: 0 };
+  buckets.forEach((bucket, i) => {
+    const row = results[i].rows[0];
+    bucket.revenue = Number(row.revenue);
+    bucket.belanjaModal = Number(row.belanja);
+    bucket.operasional = Number(row.operational);
+    bucket.profit = bucket.revenue - bucket.belanjaModal - bucket.operasional;
+    totals.revenue += bucket.revenue;
+    totals.belanjaModal += bucket.belanjaModal;
+    totals.operasional += bucket.operasional;
+    totals.profit += bucket.profit;
+    totals.saleCount += Number(row.sales);
+    totals.staffMeals += Number(row.staff);
+    bucket.start = new Date(new Date(bucket.start).getTime() + wibOffset).toISOString().slice(0, 19) + "+07:00";
+  });
+  return { range, buckets, totals };
+}
