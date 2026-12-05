@@ -113,7 +113,7 @@ func TestBatchTransactionCreateIsIdempotent(t *testing.T) {
 	c := testConfig(t)
 	s, _ := New(c)
 	h := s.Handler()
-	body := `{"type":"sale","at":"2026-12-05T12:00:00+07:00","items":[{"menuId":"nasi","name":"Nasi","qty":1,"price":5000}],"source":"voice","batchId":"batch-stable-123","batchSummary":"Nasi terjual","reviewStatus":"pending"}`
+	body := `{"type":"sale","at":"` + time.Now().Format(time.RFC3339) + `","items":[{"menuId":"nasi","name":"Nasi","qty":1,"price":5000}],"source":"voice","batchId":"batch-stable-123","batchSummary":"Nasi terjual","reviewStatus":"pending"}`
 	first := request(t, h, "POST", "/v1/transactions", body)
 	second := request(t, h, "POST", "/v1/transactions", body)
 	if first.Code != 201 || second.Code != 201 {
@@ -124,6 +124,22 @@ func TestBatchTransactionCreateIsIdempotent(t *testing.T) {
 	json.Unmarshal(second.Body.Bytes(), &b)
 	if a.ID == "" || a.ID != b.ID {
 		t.Fatalf("duplicate batch created: %q/%q", a.ID, b.ID)
+	}
+	pendingSummary := request(t, h, "GET", "/v1/summary?range=daily", "")
+	var pendingReport summary
+	json.Unmarshal(pendingSummary.Body.Bytes(), &pendingReport)
+	if pendingReport.Totals.Revenue != 0 {
+		t.Fatalf("pending batch entered reconciliation: %+v", pendingReport.Totals)
+	}
+	confirmed := request(t, h, "PATCH", "/v1/transactions/"+a.ID, `{"reviewStatus":"confirmed"}`)
+	if confirmed.Code != http.StatusOK {
+		t.Fatalf("confirm batch: %d %s", confirmed.Code, confirmed.Body)
+	}
+	confirmedSummary := request(t, h, "GET", "/v1/summary?range=daily", "")
+	var confirmedReport summary
+	json.Unmarshal(confirmedSummary.Body.Bytes(), &confirmedReport)
+	if confirmedReport.Totals.Revenue != 5000 {
+		t.Fatalf("confirmed batch missing from reconciliation: %+v", confirmedReport.Totals)
 	}
 }
 func TestLLMDeadlineAndConcurrency(t *testing.T) {

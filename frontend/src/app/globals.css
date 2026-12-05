@@ -283,6 +283,15 @@ a.btn { text-decoration: none; }
 .review-line { display: grid; grid-template-columns: minmax(0, 1fr) 64px 44px; gap: 8px; }
 .qty-field { text-align: center; padding-inline: 6px; }
 .review-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.batch-list { display: grid; gap: 10px; }
+.batch-entry { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.batch-entry:first-child { border-top: 0; padding-top: 0; }
+.batch-summary { font-size: 15px; line-height: 1.4; }
+.batch-transcript { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.batch-status.is-queued, .batch-status.is-summarizing { background: var(--blue-soft); color: var(--blue); }
+.batch-status.is-ready { background: var(--green-soft); color: var(--green); }
+.batch-status.is-failed { background: var(--brand-soft); color: var(--red); }
+.batch-entry .compact-btn { justify-self: start; }
 
 /* Reports and close day */
 .report-action { grid-template-columns: 40px minmax(0, 1fr) auto; background: #29292d; }
