@@ -1,6 +1,6 @@
 /* Petung AI service worker: small app-shell cache, no heavy precache. */
-const VERSION = "petung-v1";
-const SHELL = ["/", "/owner", "/struk", "/dashboard", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
+const VERSION = "petung-v2";
+const SHELL = ["/", "/owner", "/struk", "/dashboard", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/logo.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

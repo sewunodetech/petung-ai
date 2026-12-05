@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   description: "Pembukuan suara untuk warung makan: kasir suara, catat penjualan, foto struk belanja.",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Petung AI", statusBarStyle: "default" },
-  icons: { icon: "/icon.svg", apple: "/icon-192.png" },
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {

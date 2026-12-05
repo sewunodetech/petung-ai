@@ -44,7 +44,9 @@ button { cursor: pointer; }
   .shell { box-shadow: 0 0 0 1px var(--line); }
 }
 
-.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.top { display: grid; gap: 10px; margin-bottom: 16px; }
+.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.top-bar .logo { height: 28px; width: auto; display: block; margin-left: -4px; }
 .top h1 { font-size: 22px; margin: 0; }
 .top p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .brand-chip { font-size: 12px; font-weight: 700; color: var(--brand-text); background: var(--brand-soft); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
