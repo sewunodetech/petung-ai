@@ -653,3 +653,87 @@ test("summarizeOwnerBatch extracts paymentMethod, splits multi-customer rush bat
   assert.deepEqual(ignoredReview.items, []);
   assert.deepEqual(ignoredReview.unmatched, []);
 });
+
+test("server redacts PII before LLM calls, in receipt text output, and in saved transcripts", async () => {
+  const seenPayloads: string[] = [];
+  process.env.LLM_MODEL = "demo";
+  process.env.LLM_VISION = "true";
+  process.env.LLM_URL = await provider((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c) => chunks.push(Buffer.from(c)));
+    req.on("end", () => {
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      seenPayloads.push(rawBody);
+      if (rawBody.includes("Baca struk belanja ini.")) {
+        return completion(res, {
+          merchant: "Toko Maju 0812-3456-7890 NPWP 01.336.238.9-054.000",
+          date: "2026-12-06",
+          items: [
+            { name: "Pulsa 081234567890", qty: 1, lineTotal: 52000, category: "operasional" },
+            { name: "Beras 5kg", qty: 1, lineTotal: 75000, category: "belanja_modal" },
+          ],
+          total: 127000,
+        });
+      }
+      return completion(res, {
+        summary: "Nasi Putih ×2",
+        kind: "sale",
+        paymentMethod: "qris",
+        duplicateOfId: "",
+        items: [{ menuId: "nasi", qty: 2 }],
+        unmatched: [],
+      });
+    });
+  });
+
+  // 1. parseOrder scrubs transcript before sending to LLM.
+  const orderRes = await call("POST", "v1/orders/parse", {
+    context: "kasir",
+    text: "nasi putih 2, kirim ke 081234567890 email tes@toko.id",
+  });
+  assert.equal(orderRes.status, 200);
+  assert.ok(!seenPayloads[0].includes("081234567890"));
+  assert.ok(!seenPayloads[0].includes("tes@toko.id"));
+  assert.ok(seenPayloads[0].includes("[TELEPON]"));
+  assert.ok(seenPayloads[0].includes("[EMAIL]"));
+
+  // 2. summarizeOwnerBatch scrubs batch text and recentTransactions summary before LLM.
+  const catalog = [{ id: "nasi", name: "Nasi Putih", price: 5000, category: "nasi", aliases: ["nasi"], active: true }];
+  const batchRes = await call("POST", "v1/owner/batches/summarize", {
+    batchId: "b-pii",
+    text: "nasi 2 transfer rekening BCA 1234 5678 90",
+    catalog,
+    recentTransactions: [{ id: "tx-1", secondsAgo: 10, summary: "WA 0813-9876-5432 nasi 2" }],
+  });
+  assert.equal(batchRes.status, 200);
+  assert.ok(!seenPayloads[1].includes("1234 5678 90"));
+  assert.ok(!seenPayloads[1].includes("0813-9876-5432"));
+  assert.ok(seenPayloads[1].includes("[NOMOR]"));
+  assert.ok(seenPayloads[1].includes("[TELEPON]"));
+
+  // 3. parseReceipt scrubs PII from extracted merchant and item names.
+  const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+  const form = new FormData();
+  form.append("image", new Blob([pngHeader], { type: "image/png" }), "nota.png");
+  const receiptRes = await POST(
+    new Request("http://localhost/api/v1/receipts/parse", { method: "POST", body: form }),
+    { params: Promise.resolve({ path: ["v1", "receipts", "parse"] }) },
+  );
+  assert.equal(receiptRes.status, 200);
+  const receipt = await receiptRes.json();
+  assert.equal(receipt.merchant, "Toko Maju [TELEPON] NPWP [NPWP]");
+  assert.equal(receipt.items[0].name, "Pulsa [TELEPON]");
+  assert.equal(receipt.items[1].name, "Beras 5kg");
+
+  // 4. Saving a transaction scrubs transcript but preserves intentional manual note.
+  const savedRes = await call("POST", "v1/transactions", {
+    ...sale,
+    transcript: "nasi 2 nomor hp 0812-3456-7890",
+    note: "bon Pak Budi 0812-3456-7890",
+  });
+  assert.equal(savedRes.status, 201);
+  const saved = await savedRes.json();
+  assert.equal(saved.transcript, "nasi 2 nomor hp [TELEPON]");
+  assert.equal(saved.note, "bon Pak Budi 0812-3456-7890");
+  await call("DELETE", `v1/transactions/${saved.id}`);
+});

@@ -1,4 +1,5 @@
 import "server-only";
+import { redactPii } from "../redact";
 
 type Env = Record<string, string | undefined>;
 export type TranscribeProvider = "groq" | "server";
@@ -223,10 +224,10 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
   const raw = typeof data?.text === "string" ? data.text.trim() : "";
   const segStats = Array.isArray(data?.segments) && data.segments.length ? filterVerboseSegments(data.segments) : null;
   const sourceText = segStats ? segStats.text : raw;
-  const text = cleanTranscript(sourceText);
+  const text = cleanTranscript(redactPii(sourceText));
   return json({
     text,
-    ...(raw && !text ? { dropped: raw.slice(0, 200) } : {}),
+    ...(raw && !text ? { dropped: redactPii(raw).slice(0, 200) } : {}),
     ...(segStats?.lowConfidence ? { lowConfidence: true } : {}),
     ...(segStats?.avgLogprob !== undefined ? { avgLogprob: segStats.avgLogprob } : {}),
     ...(segStats?.noSpeechProb !== undefined ? { noSpeechProb: segStats.noSpeechProb } : {}),

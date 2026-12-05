@@ -7,10 +7,11 @@ import { normalizeItems, text, validateCatalog } from "./validation";
 import { receiptCategory, reconcileReceipt, type ReceiptLine } from "../receipt";
 import { parseOrderText } from "../parse";
 import { filterUnmatchedFoodItems } from "../unmatched";
+import { redactPii } from "../redact";
 
 export async function parseOrder(body: Record<string, unknown>, signal: AbortSignal): Promise<ParsedOrder> {
   fields(body, ["text", "context"]);
-  const input = text(body.text, 16000);
+  const input = redactPii(text(body.text, 16000));
   if (!input.trim() || (body.context !== "kasir" && body.context !== "owner")) throw new ApiError(400, "text dan context kasir/owner wajib diisi");
   const menu = await getMenu();
   const context = menu.map(({ id, name, price, aliases }) => ({ id, name, price, aliases }));
@@ -67,7 +68,7 @@ function validateRecentTransactions(value: unknown): RecentContextTx[] {
     if (!entry || typeof entry !== "object") return [];
     const row = entry as Record<string, unknown>;
     const id = typeof row.id === "string" ? row.id.trim().slice(0, 64) : "";
-    const summary = typeof row.summary === "string" ? row.summary.trim().slice(0, 300) : "";
+    const summary = typeof row.summary === "string" ? redactPii(row.summary.trim()).slice(0, 300) : "";
     const secondsAgo = typeof row.secondsAgo === "number" && Number.isFinite(row.secondsAgo) && row.secondsAgo >= 0
       ? Math.round(row.secondsAgo) : 0;
     const paymentMethod = parsePaymentMethod(row.paymentMethod);
@@ -133,7 +134,7 @@ const ORDER_OR_QTY_CUE_RE = /\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|
 export async function summarizeOwnerBatch(body: Record<string, unknown>, signal: AbortSignal): Promise<OwnerBatchResult> {
   fields(body, ["batchId", "text", "catalog", "recentTransactions"]);
   const batchId = text(body.batchId, 100);
-  const input = text(body.text, 16000);
+  const input = redactPii(text(body.text, 16000));
   if (!batchId.trim() || !input.trim()) throw new ApiError(400, "batchId dan text wajib diisi");
   const catalog = validateCatalog(body.catalog);
   const recent = validateRecentTransactions(body.recentTransactions);
@@ -257,14 +258,14 @@ export async function parseReceipt(request: Request): Promise<ReceiptResult> {
     { role: "system", content: RECEIPT_PROMPT },
     { role: "user", content: [{ type: "text", text: "Baca struk belanja ini." }, { type: "image_url", image_url: { url: `data:${mime};base64,${image.toString("base64")}` } }] },
   ], true, request.signal, (raw) => {
-    const merchant = typeof raw.merchant === "string" ? raw.merchant.trim().slice(0, 300) : "";
+    const merchant = typeof raw.merchant === "string" ? redactPii(raw.merchant.trim()).slice(0, 300) : "";
     const rawDate = typeof raw.date === "string" ? raw.date.trim().slice(0, 10) : "";
     const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && Number.isFinite(Date.parse(rawDate)) && new Date(rawDate).toISOString().slice(0, 10) === rawDate ? rawDate : "";
     if (!Array.isArray(raw.items) || raw.items.length > 100) throw new Error("items wajib array");
     const lines: ReceiptLine[] = raw.items.flatMap((value: unknown) => {
       const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
       if (row.crossedOut === true) return [];
-      const name = typeof row.name === "string" ? row.name.trim().slice(0, 200) : "";
+      const name = typeof row.name === "string" ? redactPii(row.name.trim()).slice(0, 200) : "";
       const qty = typeof row.qty === "number" && Number.isFinite(row.qty) && row.qty > 0 && row.qty <= 100000 ? row.qty : 1;
       const price = typeof row.price === "number" && Number.isFinite(row.price) ? row.price : undefined;
       const lineTotal = typeof row.lineTotal === "number" && Number.isFinite(row.lineTotal) ? row.lineTotal : price !== undefined ? price * qty : NaN;
@@ -292,4 +293,5 @@ Aturan:
 - Baris yang dicoret: isi crossedOut true (akan diabaikan). Jangan pakai angka yang dicoret; pakai angka koreksinya bila ada.
 - Jika nama barang buram, terpotong, atau tulisan tangan tidak jelas: tebak sebaik mungkin dan isi uncertain true. Jangan mengarang barang yang tidak ada.
 - category: belanja_modal untuk bahan makanan/minuman yang diolah atau dijual; operasional untuk gas/LPG, listrik, air, plastik/kemasan, sabun, alat kebersihan, pajak, service, dan biaya lain non-bahan. Jika ragu pakai belanja_modal.
+- Jangan masukkan data pribadi (nomor HP, NPWP, nomor rekening/kartu, alamat, atau nama kasir/pelanggan) ke merchant atau nama item.
 - Angka Indonesia: titik/koma adalah pemisah ribuan ("45.455" = 45455). Jika struk tidak terbaca, items kosong dan total 0.`;

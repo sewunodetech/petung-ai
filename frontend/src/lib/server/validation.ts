@@ -1,4 +1,5 @@
 import type { LineItem, MenuItem, NewTransaction, Transaction, TxSource, TxType } from "../api/types";
+import { redactPii } from "../redact";
 import { ApiError, fields, object } from "./http";
 
 export const txTypes = ["sale", "staff_meal", "belanja_modal", "operasional"] as const;
@@ -124,7 +125,7 @@ export function validateTransaction(raw: Record<string, unknown>, menu: MenuItem
   const at = text(raw.at, 64);
   timeKey(at);
   const note = text(raw.note, 4000, "");
-  const transcript = text(raw.transcript, 16000, "");
+  const transcript = redactPii(text(raw.transcript, 16000, ""));
   const paymentMethod = text(raw.paymentMethod, 16, "");
   if (paymentMethod && paymentMethod !== "tunai" && paymentMethod !== "qris") throw new ApiError(400, "paymentMethod tidak valid");
   const reviewStatus = text(raw.reviewStatus, 16, "");
