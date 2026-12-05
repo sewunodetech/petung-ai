@@ -229,3 +229,5 @@ button { cursor: pointer; }
 .receipt::before { content: ""; position: absolute; left: -1.5px; right: -1.5px; top: -8px; height: 10px; background: radial-gradient(circle at 6px 0, transparent 6px, var(--card) 6.5px) 0 0 / 12px 10px repeat-x; }
 .receipt .line { border-bottom: 1.5px dashed var(--line); }
 .receipt-total { border-top: 2px dashed var(--ink); padding-top: 10px; }
+.chat-scroll { max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; }
+.hour-sep { text-align: center; margin: 4px 0; font-weight: 600; }

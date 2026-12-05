@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
 import { api, type LineItem, type Transaction } from "@/lib/api";
@@ -7,6 +7,7 @@ import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { OrderLines } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
+import { usePaged } from "@/components/LoadMore";
 
 const SAMPLES = [
   "nasi dua rendang satu ayam pop satu es teh dua",
@@ -52,6 +53,31 @@ export default function Owner() {
   const voice = useVoice({ continuous: true, onFinal: record });
   const toggle = () => { if (on) voice.stop(); else voice.start(); setOn(!on); };
 
+  const page = usePaged(list, 5, 10);
+  // chat order: oldest at top, newest at bottom
+  const shown = [...page.visible].reverse();
+  const scroller = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const prevH = useRef<number | null>(null);
+  const newest = list[0]?.id;
+  // stick to the newest bubble when one arrives
+  useLayoutEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [newest]);
+  // keep the viewport steady when older bubbles are prepended
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && prevH.current !== null) { el.scrollTop += el.scrollHeight - prevH.current; prevH.current = null; }
+  }, [page.visible.length]);
+  const loadOlder = useCallback(() => {
+    if (scroller.current) prevH.current = scroller.current.scrollHeight;
+    page.more();
+  }, [page]);
+  useEffect(() => {
+    const el = topRef.current, root = scroller.current;
+    if (!el || !root || !page.hasMore || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) loadOlder(); }, { root, rootMargin: "80px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [page.hasMore, loadOlder]);
   const sales = list.filter((t) => t.type === "sale");
   const staff = list.filter((t) => t.type === "staff_meal");
 
@@ -104,7 +130,7 @@ export default function Owner() {
           </div>
           <div className="row" style={{ flexWrap: "wrap" }}>
             <span className="small muted bold">Coba ketuk:</span>
-            {SAMPLES.map((s) => (
+            {SAMPLES.slice(0, 3).map((s) => (
               <button key={s} className="btn btn-ghost small" style={{ minHeight: 36, padding: "6px 10px" }} onClick={() => record(s)}>“{s}”</button>
             ))}
           </div>
@@ -113,9 +139,20 @@ export default function Owner() {
         <section className="card">
           <div className="section-title">Obrolan hari ini</div>
           {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}
+          <div className="chat-scroll" ref={scroller}>
+          {page.hasMore && (
+            <div ref={topRef} className="stack" style={{ gap: 8, marginBottom: 8 }}>
+              {page.loading ? <><div className="skeleton skel-row" aria-label="Memuat" /><div className="skeleton skel-row" /></>
+                : <button type="button" className="btn btn-ghost small" onClick={loadOlder}>Lihat {page.rest} obrolan sebelumnya</button>}
+            </div>
+          )}
           <div className="timeline">
-            {list.map((t) => (
-              <div key={t.id} className="chat">
+            {shown.map((t, i) => (
+              <Fragment key={t.id}>
+              {(i === 0 || new Date(shown[i - 1].at).getHours() !== new Date(t.at).getHours()) && (
+                <div className="hour-sep small muted">{String(new Date(t.at).getHours()).padStart(2, "0")}.00</div>
+              )}
+              <div className="chat">
                 <div style={{ minWidth: 0 }}>
                   {editing === t.id && draft ? (
                     <div className="stack">
@@ -149,7 +186,9 @@ export default function Owner() {
                   )}
                 </div>
               </div>
+              </Fragment>
             ))}
+          </div>
           </div>
         </section>
       </div>
