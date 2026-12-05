@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
 import { api, type LineItem, type Transaction } from "@/lib/api";
@@ -29,7 +29,6 @@ export default function Owner() {
   const [pending, setPending] = useState(0);
   const [typed, setTyped] = useState("");
   const [catalog, setCatalog] = useState(getActiveCatalog);
-  const lastCapture = useRef({ text: "", at: 0 });
   const toast = useToast();
 
   const refresh = useCallback(async () => {
@@ -44,9 +43,6 @@ export default function Owner() {
 
   const record = async (text: string) => {
     if (!text.trim()) return;
-    const now = Date.now();
-    if (lastCapture.current.text === text.trim().toLowerCase() && now - lastCapture.current.at < 5000) return;
-    lastCapture.current = { text: text.trim().toLowerCase(), at: now };
     setPending((p) => p + 1);
     try {
       const r = parseOrderText(text, getActiveCatalog());

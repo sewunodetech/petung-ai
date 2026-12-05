@@ -35,12 +35,14 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
   const recRef = useRef<MediaRecorder | null>(null);
   const wantRef = useRef(false);
   const cb = useRef(onFinal);
+  const emittedResults = useRef(new Set<string>());
   cb.current = onFinal;
 
   useEffect(() => setEngine(getSR() ? "browser" : "api"), []);
 
   const startBrowser = useCallback((Ctor: new () => SR) => {
     const sr = new Ctor();
+    emittedResults.current.clear();
     sr.lang = "id-ID";
     sr.continuous = continuous;
     sr.interimResults = true;
@@ -48,7 +50,14 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
       let tmp = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
-        if (r.isFinal) cb.current(r[0].transcript.trim());
+        if (r.isFinal) {
+          const transcript = r[0].transcript.trim();
+          const resultKey = `${i}:${transcript}`;
+          if (transcript && !emittedResults.current.has(resultKey)) {
+            emittedResults.current.add(resultKey);
+            cb.current(transcript);
+          }
+        }
         else tmp += r[0].transcript;
       }
       setInterim(tmp);
@@ -115,6 +124,7 @@ export function useVoice({ continuous = false, onFinal }: { continuous?: boolean
   const start = useCallback(async () => {
     setError(null);
     wantRef.current = true;
+    emittedResults.current.clear();
     setListening(true);
     const Ctor = getSR();
     if (Ctor) {
