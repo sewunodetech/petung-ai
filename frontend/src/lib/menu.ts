@@ -1,6 +1,6 @@
 import type { MenuItem } from "./api/types";
 
-/** Seed menu: Nasi Padang Pergaulan, Yogyakarta (harga per porsi, 2026). */
+/** Seed menu: contoh warung makan, Yogyakarta (harga per porsi, 2026). */
 export const SEED_MENU: MenuItem[] = [
   { id: "nasi", name: "Nasi Putih", price: 5000, category: "nasi", aliases: ["nasi putih", "nasi", "sego"] },
   { id: "rendang", name: "Rendang", price: 18000, category: "lauk", aliases: ["rendang", "randang", "rendang sapi"] },

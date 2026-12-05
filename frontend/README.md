@@ -1,6 +1,6 @@
 # Petung AI
 
-Pembukuan suara untuk warung makan. Demo: **Nasi Padang Pergaulan, Yogyakarta**.
+Pembukuan suara untuk warung makan. Demo: warung makan di Yogyakarta.
 
 | Layar | Fungsi |
 | --- | --- |
