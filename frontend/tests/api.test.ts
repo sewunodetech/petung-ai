@@ -151,12 +151,12 @@ test("LLM returns configuration errors and bounds network timeouts", async () =>
   assert(Date.now() - started < 1000);
 });
 
-test("receipt extraction uses vision provider and recomputes unit-price totals", async () => {
+test("receipt extraction uses vision provider and keeps the written total", async () => {
   let textCalls = 0;
   process.env.LLM_URL = await provider((_req, res) => { textCalls++; res.end(); });
   process.env.LLM_MODEL = "text";
   process.env.LLM_FALLBACK_URL = await provider((_req, res) => completion(res, {
-    merchant: "Toko", date: "2026-12-05", items: [{ name: "Beras", qty: 3, unit: "kg", price: 15000 }, { name: "Gas LPG 3 kg", qty: 1, price: 22000 }, { name: "Plastik", qty: 1, price: 5000, category: "belanja_modal" }], total: 1,
+    merchant: "Toko", date: "2026-12-05", items: [{ name: "Beras", qty: 3, unit: "kg", lineTotal: 45000 }, { name: "Gas LPG 3 kg", qty: 1, price: 22000 }, { name: "Plastik", qty: 1, lineTotal: 5000, category: "belanja_modal" }, { name: "Telur", qty: 1, lineTotal: 9000, crossedOut: true }, { name: "PB1 10%", qty: 1, lineTotal: 7200, category: "operasional" }], total: 79200,
   }));
   process.env.LLM_FALLBACK_MODEL = "vision";
   process.env.LLM_FALLBACK_VISION = "true";
@@ -166,8 +166,9 @@ test("receipt extraction uses vision provider and recomputes unit-price totals",
   const res = await POST(req, { params: Promise.resolve({ path: ["v1", "receipts", "parse"] }) });
   assert.equal(res.status, 200, await res.clone().text());
   const body = await res.json();
-  assert.equal(body.total, 72000);
-  assert.deepEqual(body.items.map((i: { category: string }) => i.category), ["belanja_modal", "operasional", "belanja_modal"]);
+  assert.equal(body.total, 79200);
+  assert.deepEqual(body.items.map((i: { name: string }) => i.name), ["Beras", "Gas LPG 3 kg", "Plastik", "PB1 10%"]);
+  assert.deepEqual(body.items.map((i: { category: string }) => i.category), ["belanja_modal", "operasional", "belanja_modal", "operasional"]);
   assert.equal(textCalls, 0);
 });
 
@@ -399,4 +400,28 @@ test("receipt lines split into one transaction per category", async () => {
     { type: "belanja_modal", items: [{ name: "Beras", qty: 1, price: 10 }] },
     { type: "operasional", items: [{ name: "Gas", qty: 1, price: 20 }] },
   ]);
+});
+
+test("receipt reconciliation keeps the written total, folds discounts and flags gaps", async () => {
+  const { reconcileReceipt, splitReceipt, ADJUSTMENT_NAME } = await import("../src/lib/receipt");
+  // Tax line present: items sum to the written total exactly.
+  const taxed = reconcileReceipt([
+    { name: "Black Sakura", qty: 1, lineTotal: 45455, category: "belanja_modal" },
+    { name: "PB1 (10%)", qty: 1, lineTotal: 4545, category: "operasional" },
+  ], 50000);
+  assert.equal(taxed.total, 50000);
+  assert.equal(taxed.items.reduce((t, i) => t + i.qty * i.price, 0), 50000);
+  // Discount folds into the line above; non-integer unit prices collapse to one line.
+  const disc = reconcileReceipt([
+    { name: "Hot Tuna", qty: 1, lineTotal: 67000, category: "belanja_modal" },
+    { name: "Disc", qty: 1, lineTotal: -67000, category: "belanja_modal" },
+    { name: "Tahu", qty: 3, unit: "pcs", lineTotal: 10000, category: "belanja_modal", uncertain: true },
+  ], 10000);
+  assert.deepEqual(disc.items.map((i) => [i.name, i.qty, i.price, i.uncertain ?? false]), [["Hot Tuna", 1, 0, false], ["Tahu (3 pcs)", 1, 10000, true]]);
+  // Missing amount becomes a flagged operasional adjustment so saved totals match the receipt.
+  const gap = reconcileReceipt([{ name: "Beras", qty: 1, lineTotal: 90000, category: "belanja_modal" }], 91000);
+  assert.deepEqual(gap.items[1], { name: ADJUSTMENT_NAME, qty: 1, price: 1000, category: "operasional", uncertain: true });
+  assert.deepEqual(splitReceipt(gap.items)[1].items, [{ name: ADJUSTMENT_NAME, qty: 1, price: 1000 }]);
+  // No written total: fall back to the item sum.
+  assert.equal(reconcileReceipt([{ name: "Gula", qty: 2, lineTotal: 30000, category: "belanja_modal" }], 0).total, 30000);
 });

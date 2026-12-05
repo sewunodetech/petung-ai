@@ -78,12 +78,15 @@ export type ReceiptCategory = "belanja_modal" | "operasional";
 export interface ReceiptItem extends LineItem {
   /** Per-line expense category; the owner can flip it before saving. */
   category: ReceiptCategory;
+  /** Name or amount was hard to read; the UI shows a "perlu dicek" marker. Not stored. */
+  uncertain?: boolean;
 }
 
 export interface ReceiptResult {
   merchant: string;
   date: string; // YYYY-MM-DD
   items: ReceiptItem[];
+  /** Total written on the receipt (falls back to the item sum when unreadable). */
   total: number;
 }
 
