@@ -2,12 +2,14 @@
 
 import type { MenuItem, Transaction } from "./api";
 import { getStoreProfile, type StoreProfile } from "./store";
+import { rupiah } from "./format";
 import { businessDateForInstant, businessInterval, latestClosedBusinessDate } from "./business-time";
 
 export { businessDateForInstant, businessInterval, latestClosedBusinessDate, localDateKey } from "./business-time";
 
 const DRAFTS_KEY = "petung.close.drafts.v1";
 const SNAPSHOTS_KEY = "petung.close.snapshots.v1";
+const OVERLAY_DISMISSED_KEY = "petung.close.overlay.dismissed.v1";
 const CHANGE_EVENT = "petung:close-change";
 
 export interface StockCount {
@@ -171,6 +173,123 @@ export function confirmClose(snapshot: CloseSnapshot, { overwrite = false } = {}
     snapshots.push(snapshot);
   }
   localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snapshots));
+  emit();
+}
+
+export interface ClosingTopItem {
+  name: string;
+  qty: number;
+  revenue: number;
+}
+
+export interface ClosingDaySummary {
+  businessDate: string;
+  storeName: string;
+  openingTime: string;
+  closingTime: string;
+  revenue: number;
+  saleCount: number;
+  belanjaModal: number;
+  operasional: number;
+  expenses: number;
+  profit: number;
+  tunai: number;
+  qris: number;
+  otherPayment: number;
+  pendingReviewCount: number;
+  topItems: ClosingTopItem[];
+}
+
+export function summarizeClosingDay(
+  all: Transaction[],
+  businessDate: string,
+  profile: StoreProfile,
+): ClosingDaySummary {
+  const dayTxs = transactionsForBusinessDate(all, businessDate, profile);
+  const included = dayTxs.filter(countsInSummary);
+  const sales = included.filter((tx) => tx.type === "sale");
+  const belanjaModal = included.filter((tx) => tx.type === "belanja_modal").reduce((sum, tx) => sum + tx.total, 0);
+  const operasional = included
+    .filter((tx) => tx.type === "operasional" || tx.type === "staff_meal")
+    .reduce((sum, tx) => sum + tx.total, 0);
+  const revenue = sales.reduce((sum, tx) => sum + tx.total, 0);
+  const expenses = belanjaModal + operasional;
+  const tunai = sales.filter((tx) => tx.paymentMethod === "tunai").reduce((sum, tx) => sum + tx.total, 0);
+  const qris = sales.filter((tx) => tx.paymentMethod === "qris").reduce((sum, tx) => sum + tx.total, 0);
+  const otherPayment = Math.max(0, revenue - tunai - qris);
+  const pendingReviewCount = dayTxs.filter(needsVoiceReview).length;
+
+  const byItem = new Map<string, ClosingTopItem>();
+  for (const tx of sales) {
+    for (const line of tx.items) {
+      const key = line.menuId || line.name.toLowerCase();
+      const prev = byItem.get(key) ?? { name: line.name, qty: 0, revenue: 0 };
+      prev.qty = Math.round((prev.qty + line.qty) * 100) / 100;
+      prev.revenue += Math.round(line.qty * line.price);
+      byItem.set(key, prev);
+    }
+  }
+  const topItems = [...byItem.values()]
+    .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue || a.name.localeCompare(b.name))
+    .slice(0, 3);
+
+  return {
+    businessDate,
+    storeName: profile.name || "Warung",
+    openingTime: profile.openingTime,
+    closingTime: profile.closingTime,
+    revenue,
+    saleCount: sales.length,
+    belanjaModal,
+    operasional,
+    expenses,
+    profit: revenue - expenses,
+    tunai,
+    qris,
+    otherPayment,
+    pendingReviewCount,
+    topItems,
+  };
+}
+
+export function buildClosingWhatsAppRecap(summary: ClosingDaySummary): string {
+  const lines = [
+    `*Rekap Tutup Hari · ${summary.storeName}*`,
+    `Tanggal usaha: ${summary.businessDate} (${summary.openingTime}–${summary.closingTime})`,
+    "",
+    `Omzet: ${rupiah(summary.revenue)} (${summary.saleCount} penjualan)`,
+    `Belanja modal: ${rupiah(summary.belanjaModal)}`,
+    `Operasional: ${rupiah(summary.operasional)}`,
+    `*Laba bersih: ${rupiah(summary.profit)}*`,
+  ];
+  if (summary.tunai > 0 || summary.qris > 0 || summary.otherPayment > 0) {
+    const parts = [
+      `Tunai: ${rupiah(summary.tunai)}`,
+      `QRIS: ${rupiah(summary.qris)}`,
+      ...(summary.otherPayment > 0 ? [`Belum disebut: ${rupiah(summary.otherPayment)}`] : []),
+    ];
+    lines.push("", parts.join(" · "));
+  }
+  if (summary.topItems.length > 0) {
+    lines.push("", "Menu terlaris:");
+    summary.topItems.forEach((item, idx) => {
+      lines.push(`${idx + 1}. ${item.name} ×${item.qty} (${rupiah(item.revenue)})`);
+    });
+  }
+  return lines.join("\n");
+}
+
+export function isCloseOverlayDismissed(businessDate: string, closingTime: string): boolean {
+  const map = read<Record<string, string>>(OVERLAY_DISMISSED_KEY, {});
+  return map[businessDate] === closingTime;
+}
+
+export function dismissCloseOverlay(businessDate: string, closingTime: string) {
+  if (typeof window === "undefined") return;
+  const map = read<Record<string, string>>(OVERLAY_DISMISSED_KEY, {});
+  // Keep only the latest 14 dismissed entries to avoid unbounded localStorage growth.
+  const entries = Object.entries({ ...map, [businessDate]: closingTime }).slice(-14);
+  localStorage.setItem(OVERLAY_DISMISSED_KEY, JSON.stringify(Object.fromEntries(entries)));
   emit();
 }
 

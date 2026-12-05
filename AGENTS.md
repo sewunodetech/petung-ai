@@ -95,7 +95,7 @@ Penanda `menu_seed_v1` digunakan Next.js untuk seed menu.
 
 `migrateVoiceMetadata` memeriksa kolom lewat `PRAGMA table_info` pada startup dan menambahkan enam kolom metadata (`review_status`, `unmatched`, `is_demo`, `batch_id`, `batch_summary`, `catalog`) yang belum ada, lalu membuat indeks unik batch. `migrateMenuStatus` memeriksa kolom `menu_items` lewat `PRAGMA table_info` dan menambahkan kolom `active` (`DEFAULT 1`) serta `archived_at` (`DEFAULT ''`) pada database lama tanpa mengubah data menu yang sudah ada. Kedua migrasi ini tidak memakai penanda di `migrations`. Data lama memperoleh default kosong/array kosong/0 (atau `active=1` untuk menu), tanpa mengubah nilai transaksi. Ringkasan mengecualikan transaksi berstatus `pending` atau `discarded`, serta transaksi demo (`is_demo=1`).
 
-Profil toko memakai key localStorage `petung.store.profile.v1`, sedangkan katalog perangkat disimpan di `petung.store.catalog.v1` sebagai cache lokal yang disinkronkan dengan `menu_items` di Turso melalui `GET/PUT /api/v1/menu`; draft dan snapshot Tutup Hari berada di localStorage dengan key `petung.close.drafts.v1` dan `petung.close.snapshots.v1` melalui `frontend/src/lib/closing.ts`. Go tetap tidak memakai database.
+Profil toko memakai key localStorage `petung.store.profile.v1`, sedangkan katalog perangkat disimpan di `petung.store.catalog.v1` sebagai cache lokal yang disinkronkan dengan `menu_items` di Turso melalui `GET/PUT /api/v1/menu`; draft, snapshot, dan status dismiss overlay Tutup Hari berada di localStorage dengan key `petung.close.drafts.v1`, `petung.close.snapshots.v1`, dan `petung.close.overlay.dismissed.v1` melalui `frontend/src/lib/closing.ts`. Go tetap tidak memakai database.
 
 
 ## Relasi dan perbedaan implementasi Go

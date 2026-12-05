@@ -364,6 +364,30 @@ a.btn { text-decoration: none; }
 .snapshot-row:first-of-type { border-top: 0; }
 .error-state { text-align: center; display: grid; justify-items: center; gap: 10px; }
 
+/* Closing summary overlay */
+.close-overlay-sheet { padding: 18px; gap: 14px; display: grid; }
+.close-overlay-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start;
+  padding: 18px; border-radius: 20px; background: #245f3d; color: #fff;
+}
+.close-overlay-hero .eyebrow { color: #b8efcb; }
+.close-overlay-hero h2 { margin: 4px 0 4px; color: #fff; font-size: 20px; }
+.close-overlay-hero p { color: rgba(255,255,255,.8); font-size: 13px; }
+.close-overlay-x {
+  width: 34px; height: 34px; border-radius: 999px; border: 0;
+  background: rgba(255,255,255,.16); color: #fff; font-size: 16px; font-weight: 800;
+  display: grid; place-items: center; cursor: pointer;
+}
+.close-overlay-profit {
+  background: #f5f5f7; border-radius: 18px; padding: 14px 16px;
+  display: grid; gap: 4px;
+}
+.close-overlay-profit strong { font-size: 26px; letter-spacing: -.03em; line-height: 1.1; }
+.close-overlay-top { display: grid; gap: 6px; padding: 12px 14px; border-radius: 16px; background: #f5f5f7; }
+.close-overlay-top-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.close-overlay-actions { display: grid; gap: 8px; }
+.close-overlay-subactions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
 @media (min-width: 600px) {
   .onboarding-layer, .sheet-layer { align-items: center; }
 }
