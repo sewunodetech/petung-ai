@@ -5,7 +5,7 @@ Pembukuan suara untuk warung makan. Demo: warung makan di Yogyakarta.
 | Layar | Fungsi |
 | --- | --- |
 | **Kasir Suara** (`/`) | Pelanggan menyebut pesanan ("Nasi 2, rendang 1, perkedel 2, kuah gulai 1"), menu dan jumlah terpilih otomatis. Kasir tinggal cek, ubah jumlah, lalu bayar (Tunai/QRIS). `/?demo` mengisi contoh pesanan. |
-| **Mode Owner Sibuk** (`/owner`) | Mic menyala seharian. Setiap kalimat penjualan jadi satu catatan dengan harga dari menu. Bisa diubah/dihapus. Konsumsi karyawan dicatat sebagai biaya, tidak ditagih. |
+| **Catat Seharian** (`/owner`, menu "Catat") | Mic menyala seharian. Setiap kalimat penjualan jadi satu catatan dengan harga dari menu. Bisa diubah/dihapus. Konsumsi karyawan dicatat sebagai biaya, tidak ditagih. |
 | **Foto Struk Belanja** (`/struk`) | Alur terpisah dari kasir. Foto nota belanja, AI membaca barang dan harga, disimpan sebagai belanja modal (bahan) atau operasional. |
 | **Laporan** (`/dashboard`) | Pendapatan vs belanja modal vs operasional vs laba, harian dan mingguan. |
 

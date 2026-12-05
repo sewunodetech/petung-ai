@@ -37,7 +37,7 @@ In the demo, browsers with the Web Speech API transcribe locally and skip this c
 ```json
 { "text": "nasi 2 rendang 1 perkedel 2 kuah gulai 1", "context": "kasir" }
 ```
-`context` is `kasir` (cashier screen) or `owner` (Mode Owner Sibuk). Response:
+`context` is `kasir` (cashier screen) or `owner` (Catat Seharian screen). Response:
 ```json
 {
   "kind": "sale",

@@ -23,7 +23,7 @@ export type VoiceEngine = "browser" | "api";
 /**
  * Voice capture. Uses the browser Web Speech API (id-ID) when available,
  * otherwise records audio and sends it to api.transcribe() (mock returns sample speech).
- * `continuous` keeps listening and emits each final phrase (Mode Owner Sibuk).
+ * `continuous` keeps listening and emits each final phrase (Catat Seharian screen).
  */
 export function useVoice({ continuous = false, onFinal }: { continuous?: boolean; onFinal: (text: string) => void }) {
   const [listening, setListening] = useState(false);

@@ -77,7 +77,7 @@ export default function Owner() {
     <div className="split">
       <div className="stack">
         <section className="card stack">
-          <button type="button" className={`listen-card ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label="Mode Owner Sibuk" onClick={toggle}>
+          <button type="button" className={`listen-card ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label="Catat Seharian" onClick={toggle}>
             <span className="listen-icon" aria-hidden>
               {on ? (
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>

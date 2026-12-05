@@ -1,6 +1,6 @@
 # Petung AI
 
-Pembukuan suara untuk warung makan (kasir suara, mode owner sibuk, foto struk belanja, laporan laba).
+Pembukuan suara untuk warung makan (kasir suara, catat seharian, foto struk belanja, laporan laba).
 
 ## Struktur repo
 

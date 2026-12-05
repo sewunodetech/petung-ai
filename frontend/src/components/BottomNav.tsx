@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 
 const items = [
   { href: "/", label: "Kasir", d: "M4 6h16v12H4zM8 10h8M8 14h5" },
-  { href: "/owner", label: "Owner", d: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4" },
+  { href: "/owner", label: "Catat", d: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4" },
   { href: "/struk", label: "Struk", d: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" },
   { href: "/dashboard", label: "Laporan", d: "M5 20V10M12 20V4M19 20v-7" },
 ];
