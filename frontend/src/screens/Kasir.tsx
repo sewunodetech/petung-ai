@@ -132,7 +132,7 @@ export default function Kasir() {
               {cart.length > 0 && <button className="btn btn-ghost" style={{ minHeight: 40, padding: "6px 12px" }} onClick={() => { setCart([]); setHeard(""); setUnmatched([]); setSheet(false); }}>Kosongkan</button>}
             </div>
             <OrderLines items={cart} onChange={setCart} />
-            <div className="seg" role="radiogroup" aria-label="Metode bayar" style={{ display: "flex" }}>
+            <div className="seg" role="radiogroup" aria-label="Metode bayar">
               {(["tunai", "qris"] as const).map((p) => (
                 <button key={p} type="button" role="radio" aria-checked={pay === p} className={pay === p ? "on" : ""} style={{ flex: 1 }} onClick={() => setPay(p)}>
                   {p === "tunai" ? "Tunai" : "QRIS"}

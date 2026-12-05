@@ -97,11 +97,9 @@ export default function Owner() {
               {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
             </div>
           )}
-          <div className="row between">
-            <div className="seg" role="radiogroup" aria-label="Jenis catatan">
+          <div className="seg" role="radiogroup" aria-label="Jenis catatan">
               <button type="button" role="radio" aria-checked={!forceStaff} className={!forceStaff ? "on" : ""} onClick={() => setForceStaff(false)}>Penjualan</button>
               <button type="button" role="radio" aria-checked={forceStaff} className={forceStaff ? "on" : ""} onClick={() => setForceStaff(true)}>Konsumsi karyawan</button>
-            </div>
           </div>
           <div className="row" style={{ flexWrap: "nowrap", overflowX: "auto", gap: 6, scrollbarWidth: "none" }}>
             <span className="small muted bold" style={{ flex: "none" }}>Coba:</span>
