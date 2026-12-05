@@ -41,20 +41,29 @@ export function VoiceDebugOverlay() {
   };
 
   return (
-    <div className="stack" style={{ gap: 8 }}>
-      <div className="row" style={{ gap: 6 }}>
-        <button type="button" className="btn btn-ghost small" style={{ flex: 1 }} aria-expanded={open} aria-controls="voice-diagnostics" onClick={() => setOpen((value) => !value)}>
-          {open ? "Tutup diagnostik" : "Diagnostik live (Dev)"}
+    <div className="dev-bar-wrap">
+      <div className="dev-bar">
+        <button
+          type="button"
+          className={`dev-chip ${open ? "on" : ""}`}
+          aria-expanded={open}
+          aria-controls="voice-diagnostics"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="dev-chip-dot" aria-hidden />
+          {open ? "Tutup diagnostik" : "Diagnostik"}
         </button>
-        <Link className="btn btn-soft small compact-btn" href="/settings#dev-logs">Log AI</Link>
+        <Link className="dev-chip dev-chip-accent" href="/settings#dev-logs">Log AI</Link>
       </div>
       {open && (
-        <section id="voice-diagnostics" className="stack" aria-label="Diagnostik suara" style={{ gap: 8 }}>
+        <section id="voice-diagnostics" className="card stack dev-panel" aria-label="Diagnostik suara">
           <div className="small muted">Mulai mic dan bicara, lalu salin log atau lihat detail Transcribe & AI di Pengaturan.</div>
           <textarea className="field" aria-label="Log diagnostik suara" readOnly value={report} rows={8}
             style={{ width: "100%", fontFamily: "monospace", fontSize: 12, resize: "vertical" }} />
-          <button type="button" className="btn btn-soft" onClick={copy}>Salin log</button>
-          {copyStatus && <div className="small" role="status">{copyStatus}</div>}
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-soft compact-btn" onClick={copy}>Salin log</button>
+            {copyStatus && <div className="small muted" role="status">{copyStatus}</div>}
+          </div>
         </section>
       )}
     </div>

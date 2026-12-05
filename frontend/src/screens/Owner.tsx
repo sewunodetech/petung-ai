@@ -482,30 +482,57 @@ export default function Owner() {
   return (
     <div className="split">
       <div className="stack">
-        <section className="card stack">
-          <button type="button" className={`listen-card ${voice.status === "listening" ? "on" : ""}`} role="switch" aria-checked={voice.listening} aria-label="Catat Seharian" onClick={toggle}>
-            <span className="listen-icon" aria-hidden>
-              {voice.listening ? (
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
-              ) : (
-                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-              )}
+        <VoiceDebugOverlay />
+
+        <div className="seg" role="radiogroup" aria-label="Jenis catatan">
+          <button type="button" role="radio" aria-checked={!forceStaff} className={!forceStaff ? "on" : ""} onClick={() => setForceStaff(false)}>Penjualan</button>
+          <button type="button" role="radio" aria-checked={forceStaff} className={forceStaff ? "on" : ""} onClick={() => setForceStaff(true)}>Konsumsi karyawan</button>
+        </div>
+
+        <section className="card stack owner-voice-card">
+          <button type="button" className={`listen-card ${voice.listening ? "on" : ""}`} role="switch" aria-checked={voice.listening} aria-label="Catat Seharian" onClick={toggle}>
+            <span className="listen-main">
+              <span className="listen-icon" aria-hidden>
+                {voice.listening ? (
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>
+                ) : (
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+                )}
+              </span>
+              <span className="listen-text">
+                <span className="listen-title">{voice.listening ? listeningLabel : "Mulai catat otomatis"}</span>
+                <span className="listen-sub">
+                  {recovering
+                    ? "Menyambungkan ulang mikrofon…"
+                    : waiting
+                      ? "Taruh HP di meja kasir. Otomatis menyimak…"
+                      : processingSpeech
+                        ? "Menyimak & merangkum transaksi…"
+                        : voice.listening
+                          ? `Taruh HP di meja · otomatis simpan saat hening ${QUIET_SECONDS}d.`
+                          : "Taruh HP di meja kasir. Petung dengar obrolan & catat pesanan."}
+                </span>
+              </span>
+              {voice.status === "listening" && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}
             </span>
-            <span className="listen-text">
-              <span className="listen-title">{voice.listening ? listeningLabel : "Aktifkan pengamat kasir"}</span>
-              <span className="listen-sub">{recovering ? "Menyambungkan ulang mikrofon…" : waiting ? "Taruh HP di meja kasir. Otomatis menyimak…" : processingSpeech ? "Menyimak & merangkum transaksi…" : voice.listening ? `Taruh HP di meja. Otomatis tercatat setelah ${QUIET_SECONDS}d hening atau maks 45d.` : "Taruh HP di meja kasir. Petung menyimak obrolan jual-beli & membuat laporan otomatis."}</span>
-            </span>
-            {voice.status === "listening" && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}
+            {voice.listening && (
+              <span className="listen-status-bar">
+                <span className="listen-live-dot" aria-hidden />
+                <span>Hands-free</span>
+                {voice.wakeLocked && (
+                  <>
+                    <span className="listen-sep" aria-hidden>·</span>
+                    <span>Layar aktif</span>
+                  </>
+                )}
+                <span className="listen-sep" aria-hidden>·</span>
+                <span>{noisyMode ? "Filter musik ketat" : "Filter bising"}</span>
+              </span>
+            )}
           </button>
-          {voice.listening && (
-            <div className="chip-row small">
-              <span className="tag tag-sale">Mode hands-free aktif</span>
-              <span className="tag tag-modal">{noisyMode ? "Filter musik & bising ketat" : "Filter bising warung"}</span>
-              {voice.wakeLocked && <span className="tag tag-sale">Layar tetap menyala</span>}
-            </div>
-          )}
+
           {voice.listening && (voice.transcript.trim() || flushDeadline !== null) && (
-            <div className="row between" style={{ gap: 8, padding: "8px 10px", borderRadius: 10, background: "var(--surface-2, rgba(0,0,0,0.04))" }}>
+            <div className="row between owner-live-bar">
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="small muted">
                   {flushDeadline !== null
@@ -523,10 +550,22 @@ export default function Owner() {
               </button>
             </div>
           )}
-          <div className="row between" style={{ padding: "2px 2px" }}>
-            <div>
-              <div className="small bold">Lingkungan berisik / ada musik</div>
-              <div className="small muted">Matikan penguat suara jauh agar musik tidak ikut terhitung.</div>
+
+          <div className="noise-row">
+            <div className="noise-meta">
+              <span className="noise-icon" aria-hidden>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                  <path d="M19 5a9 9 0 0 1 0 14" />
+                </svg>
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <div className="small bold">Mode bising / musik</div>
+                <div className="small muted">
+                  {noisyMode ? "Aktif — suara jauh & musik diredam" : "Matikan penguat suara jauh"}
+                </div>
+              </div>
             </div>
             <button
               type="button"
@@ -537,26 +576,24 @@ export default function Owner() {
               onClick={toggleNoisyMode}
             />
           </div>
+
           {(pending > 0 || voice.error) && (
             <div className="stack" style={{ gap: 4 }}>
               {pending > 0 && <div className="row small muted"><span className="spinner" /> Mencatat…</div>}
               {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
             </div>
           )}
-          <VoiceDebugOverlay />
-          <div className="seg" role="radiogroup" aria-label="Jenis catatan">
-            <button type="button" role="radio" aria-checked={!forceStaff} className={!forceStaff ? "on" : ""} onClick={() => setForceStaff(false)}>Penjualan</button>
-            <button type="button" role="radio" aria-checked={forceStaff} className={forceStaff ? "on" : ""} onClick={() => setForceStaff(true)}>Konsumsi karyawan</button>
-          </div>
+        </section>
+
+        <section className="card stack owner-type-card">
           <form className="type-row owner-type-row" onSubmit={(event) => { event.preventDefault(); submitTyped(); }}>
             <label className="sr-only" htmlFor="owner-transcript">Ketik ucapan penjualan</label>
             <input id="owner-transcript" className="field" type="text" autoComplete="off" placeholder="Atau ketik cepat: nasi 2, rendang 1…" value={typed} onChange={(event) => setTyped(event.target.value)} />
             <button className="btn btn-soft" type="submit" disabled={!typed.trim()}>Catat</button>
           </form>
-          <div className="row" style={{ flexWrap: "nowrap", overflowX: "auto", gap: 6, scrollbarWidth: "none" }}>
-            <span className="small muted bold" style={{ flex: "none" }}>Coba:</span>
+          <div className="owner-sample-row">
             {SAMPLES.slice(0, 3).map((s) => (
-              <button key={s} type="button" className="btn btn-ghost small" style={{ minHeight: 40, padding: "4px 10px", flex: "none", maxWidth: 220, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} onClick={() => setTyped(s)}>“{s}”</button>
+              <button key={s} type="button" className="owner-sample-chip" onClick={() => setTyped(s)}>“{s}”</button>
             ))}
           </div>
         </section>
