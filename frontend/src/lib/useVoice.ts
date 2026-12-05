@@ -2,27 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { RecognitionResultDeduper } from "./transcript-batcher";
+import { LiveTranscript } from "./transcript-batcher";
+import { ContinuousRecognizer, type SRCtor } from "./continuous-recognition";
 
-interface SRAlt { transcript: string }
-interface SRResult { isFinal: boolean; 0: SRAlt }
-interface SREvent { resultIndex: number; results: ArrayLike<SRResult> }
-interface SR {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: SREvent) => void) | null;
-  onend: (() => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onspeechstart: (() => void) | null;
-  onsoundstart: (() => void) | null;
-  start(): void;
-  stop(): void;
-}
-
-function getSR(): (new () => SR) | null {
+function getSR(): SRCtor | null {
   if (typeof window === "undefined") return null;
-  const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+  const w = window as unknown as { SpeechRecognition?: SRCtor; webkitSpeechRecognition?: SRCtor };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
@@ -36,22 +21,20 @@ interface VoiceOptions {
   onStopped?: () => void;
 }
 
-/** Foreground, user-started capture. No audio is retained when Web Speech is available. */
+/** Foreground, user-started capture. Web Speech text is kept in memory; audio is not retained. */
 export function useVoice({ continuous = false, browserOnly = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [interim, setInterim] = useState("");
+  const [transcript, setTranscript] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [engine, setEngine] = useState<VoiceEngine>("api");
-  const srRef = useRef<SR | null>(null);
+  const recognizerRef = useRef<ContinuousRecognizer | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const wantRef = useRef(false);
   const sessionRef = useRef(0);
-  const recognitionRef = useRef(0);
   const stoppedSessionRef = useRef(0);
-  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastInterimRef = useRef("");
-  const deduperRef = useRef(new RecognitionResultDeduper());
+  const liveRef = useRef(new LiveTranscript());
   const finalCb = useRef(onFinal);
   const activityCb = useRef(onSpeechActivity);
   const stoppedCb = useRef(onStopped);
@@ -61,93 +44,56 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
 
   useEffect(() => setEngine(getSR() ? "browser" : "api"), []);
 
+  const clearTranscript = useCallback(() => {
+    liveRef.current.clear();
+    recognizerRef.current?.clear();
+    setInterim("");
+    setTranscript("");
+  }, []);
+
   const notifyStopped = useCallback((session: number) => {
     if (session !== sessionRef.current || stoppedSessionRef.current === session) return;
     stoppedSessionRef.current = session;
-    if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
-    stopTimerRef.current = null;
-    setListening(false);
     setInterim("");
-    lastInterimRef.current = "";
+    setListening(false);
     stoppedCb.current?.();
   }, []);
 
-  const startBrowser = useCallback((Ctor: new () => SR, session: number) => {
-    const openCycle = () => {
-      if (!wantRef.current || session !== sessionRef.current) return;
-      const recognition = ++recognitionRef.current;
-      const sr = new Ctor();
-      deduperRef.current.restart();
-      sr.lang = "id-ID";
-      sr.continuous = continuous;
-      sr.interimResults = true;
-      const isCurrent = () => session === sessionRef.current && recognition === recognitionRef.current && srRef.current === sr;
-      const activity = () => {
-        if (isCurrent()) activityCb.current?.();
-      };
-      sr.onspeechstart = activity;
-      sr.onsoundstart = activity;
-      sr.onresult = (event) => {
-        if (!isCurrent()) return;
-        let nextInterim = "";
-        for (let index = event.resultIndex; index < event.results.length; index++) {
-          const result = event.results[index];
-          const transcript = result[0].transcript.trim();
-          if (result.isFinal) {
-            if (transcript && deduperRef.current.accept(index, transcript)) {
-              activityCb.current?.();
-              finalCb.current(transcript);
-            }
-          } else {
-            nextInterim += result[0].transcript;
-          }
-        }
-        const cleanInterim = nextInterim.trim();
-        if (cleanInterim !== lastInterimRef.current) {
-          lastInterimRef.current = cleanInterim;
-          if (cleanInterim) activityCb.current?.();
-        }
-        setInterim(cleanInterim);
-      };
-      sr.onerror = (event) => {
-        if (!isCurrent()) return;
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          wantRef.current = false;
-          setError("Izin mikrofon ditolak. Pakai ketik manual.");
-        } else if (event.error !== "no-speech" && event.error !== "aborted") {
-          setError("Suara tidak tertangkap, coba lagi.");
-        }
-      };
-      sr.onend = () => {
-        if (!isCurrent()) return;
-        srRef.current = null;
-        setInterim("");
-        lastInterimRef.current = "";
-        if (continuous && wantRef.current) {
-          window.setTimeout(openCycle, 100);
-          return;
-        }
+  const startBrowser = useCallback((Ctor: SRCtor, session: number) => {
+    const recognizer = new ContinuousRecognizer({
+      Ctor,
+      continuous,
+      onText: (live, nextInterim) => {
+        if (session !== sessionRef.current) return;
+        setInterim(nextInterim);
+        setTranscript(live);
+      },
+      onFinal: (text) => {
+        if (session !== sessionRef.current) return;
+        activityCb.current?.();
+        finalCb.current(text);
+      },
+      onActivity: () => { if (session === sessionRef.current) activityCb.current?.(); },
+      onError: (message) => { if (session === sessionRef.current) setError(message); },
+      onEnd: () => {
+        if (recognizerRef.current === recognizer) recognizerRef.current = null;
         wantRef.current = false;
         notifyStopped(session);
-      };
-      srRef.current = sr;
-      try {
-        sr.start();
-      } catch {
-        srRef.current = null;
-        wantRef.current = false;
-        setError("Mikrofon tidak bisa dimulai. Coba lagi.");
-        notifyStopped(session);
-      }
-    };
-    openCycle();
+      },
+    });
+    recognizerRef.current = recognizer;
+    recognizer.start();
   }, [continuous, notifyStopped]);
 
   const finishRecording = useCallback(async (blob: Blob, session: number) => {
     setBusy(true);
     try {
       const { text } = await api.transcribe(blob);
-      if (session === sessionRef.current && text.trim()) finalCb.current(text.trim());
+      if (session === sessionRef.current && text.trim()) {
+        liveRef.current.appendFinal(text);
+        setTranscript(liveRef.current.value);
+        finalCb.current(text.trim());
+      }
     } catch (cause) {
       if (session === sessionRef.current) setError((cause as Error).message);
     } finally {
@@ -167,13 +113,14 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     }
     if (!stream || typeof MediaRecorder === "undefined" || session !== sessionRef.current) {
       stream?.getTracks().forEach((track) => track.stop());
-      setError("Mikrofon tidak tersedia. Pakai input ketik untuk mencoba.");
+      setError("Mikrofon tidak tersedia atau izinnya ditolak. Pakai ketik manual.");
       wantRef.current = false;
       notifyStopped(session);
       return;
     }
     const chunks: Blob[] = [];
-    const recorder = new MediaRecorder(stream);
+    const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus"].find((type) => MediaRecorder.isTypeSupported(type));
+    const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 });
     recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
     recorder.onstop = () => {
       stream?.getTracks().forEach((track) => track.stop());
@@ -188,8 +135,8 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     if (wantRef.current) return;
     const session = ++sessionRef.current;
     stoppedSessionRef.current = 0;
+    clearTranscript();
     setError(null);
-    setInterim("");
     wantRef.current = true;
     setListening(true);
     const Ctor = getSR();
@@ -204,14 +151,13 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
       return;
     }
     await startRecorder(session);
-  }, [browserOnly, notifyStopped, startBrowser, startRecorder]);
+  }, [browserOnly, clearTranscript, notifyStopped, startBrowser, startRecorder]);
 
   const stop = useCallback(() => {
     const session = sessionRef.current;
     wantRef.current = false;
-    if (srRef.current) {
-      try { srRef.current.stop(); } catch { notifyStopped(session); }
-      stopTimerRef.current = setTimeout(() => notifyStopped(session), 750);
+    if (recognizerRef.current) {
+      recognizerRef.current.stop();
       return;
     }
     if (recRef.current && recRef.current.state !== "inactive") {
@@ -224,11 +170,13 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   useEffect(() => () => {
     wantRef.current = false;
     sessionRef.current++;
-    recognitionRef.current++;
-    if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
-    try { srRef.current?.stop(); } catch {}
+    recognizerRef.current?.dispose();
+    recognizerRef.current = null;
     if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
   }, []);
 
-  return { listening, busy, interim, error, engine, start, stop, toggle: () => (listening ? stop() : start()) };
+  return {
+    listening, busy, interim, transcript, error, engine, start, stop, clearTranscript,
+    toggle: () => (listening ? stop() : start()),
+  };
 }

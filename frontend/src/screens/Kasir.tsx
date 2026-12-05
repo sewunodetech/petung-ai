@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { api, type LineItem, type MenuItem } from "@/lib/api";
-import { CATEGORY_ICON, CATEGORY_LABEL, SEED_MENU } from "@/lib/menu";
+import { CATEGORY_ICON, CATEGORY_LABEL } from "@/lib/menu";
 import { rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { MicButton } from "@/components/MicButton";
@@ -14,11 +14,12 @@ import { parseOrderText } from "@/lib/parse";
 const EXAMPLE = "Nasi 2, rendang 1, perkedel 2, kuah gulai 1";
 
 export default function Kasir() {
-  const [menu, setMenu] = useState<MenuItem[]>(SEED_MENU); // render instantly, refresh from API
+  const [menu, setMenu] = useState<MenuItem[]>([]);
   const [cart, setCart] = useState<LineItem[]>([]);
   const [heard, setHeard] = useState("");
   const [unmatched, setUnmatched] = useState<string[]>([]);
-  const [parsing, setParsing] = useState(false);
+  const [pending, setPending] = useState(0);
+  const parsing = pending > 0;
   const [pay, setPay] = useState<"tunai" | "qris">("tunai");
   const [saving, setSaving] = useState(false);
   const [typed, setTyped] = useState("");
@@ -37,15 +38,17 @@ export default function Kasir() {
   const handleText = async (text: string) => {
     if (!text.trim()) return;
     setHeard(text);
-    setParsing(true);
+    setPending((count) => count + 1);
     try {
       const r = parseOrderText(text, getActiveCatalog());
       setCart((c) => mergeItems(c, r.items));
       setUnmatched(r.unmatched);
       if (!r.items.length) toast.show("Hmm, menunya belum ketemu. Pilih manual ya");
       else toast.show(`Siap, ${r.items.length} menu masuk!`);
+    } catch (e) {
+      toast.show((e as Error).message);
     } finally {
-      setParsing(false);
+      setPending((count) => count - 1);
     }
   };
 
@@ -62,11 +65,11 @@ export default function Kasir() {
   const checkout = async () => {
     setSaving(true);
     try {
-      await api.createTransaction({
+      const saved = await api.createTransaction({
         type: "sale", at: new Date().toISOString(), items: cart, source: heard ? "voice" : "kasir",
         paymentMethod: pay, transcript: heard || undefined, reviewStatus: "confirmed",
       });
-      toast.show(`Lunas ${rupiah(total)}. Mantap, tercatat!`);
+      toast.show(`Lunas ${rupiah(saved.total)}. Mantap, tercatat!`);
       setCart([]); setHeard(""); setUnmatched([]); setSheet(false);
     } catch (e) {
       toast.show((e as Error).message);
@@ -147,7 +150,7 @@ export default function Kasir() {
             </div>
           </div>
         )}
-        <button className="btn btn-primary btn-block" disabled={!cart.length || saving} onClick={() => (sheet ? checkout() : setSheet(true))}>
+        <button className="btn btn-primary btn-block" disabled={!cart.length || saving || parsing} onClick={() => (sheet ? checkout() : setSheet(true))}>
           {saving ? "Menyimpan…" : sheet ? `Bayar ${rupiah(total)} · ${pay === "tunai" ? "Tunai" : "QRIS"}` : "Review & Bayar"}
         </button>
       </aside>

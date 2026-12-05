@@ -55,5 +55,6 @@ export function validateOwnerBatchResult(raw: unknown, batchId: string, catalog:
     return { menuId: menu.id, name: menu.name, price: menu.price, qty: line.qty };
   });
   const unmatched = value.unmatched.filter((item): item is string => typeof item === "string" && Boolean(item.trim())).map((item) => item.trim()).slice(0, 100);
-  return { batchId, summary, kind: value.kind, items, unmatched };
+  const total = Math.round(items.reduce((sum, line) => sum + line.qty * line.price, 0));
+  return { batchId, summary, kind: value.kind, items, total, unmatched };
 }

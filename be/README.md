@@ -1,6 +1,6 @@
 # Petung AI — backend Go
 
-Backend tanpa Python, SDK provider, framework HTTP, atau dependency Go eksternal. Mengikuti [kontrak frontend](../docs/API.md).
+Backend Go dengan SQLite melalui driver pure Go `modernc.org/sqlite`. Mengikuti [kontrak frontend](../docs/API.md).
 
 Alur suara: audio → antrean tunggal (ffmpeg → whisper.cpp) → lepas slot STT dan hapus audio → cloud LLM lewat REST → validasi JSON dan harga menu. Cloud LLM maksimal 4 request bersamaan secara default; tidak menahan slot Whisper.
 
@@ -56,7 +56,7 @@ Nilai berikut adalah nilai awal dari `.env.example`; variabel `GOMEMLIMIT`, `GOG
 | --- | --- | --- |
 | `ADDR` | `127.0.0.1:8000` | Alamat dan port API. |
 | `CORS_ORIGIN` | `http://localhost:3000` | Satu origin frontend yang diizinkan; wildcard `*` ditolak. |
-| `DATA_DIR` | `./data` | Direktori penyimpanan transaksi. |
+| `DATA_DIR` | `./data` | Direktori database SQLite `petung.db`. |
 | `TEMP_DIR` | `./tmp` | Direktori disk untuk upload dan WAV sementara. |
 | `MAX_REQUESTS` | `12` | Maksimal request aktif, termasuk yang menunggu STT/LLM. Rentang 1–64. |
 | `GOMEMLIMIT` | `64MiB` | Soft limit memori runtime Go; tidak membatasi proses Whisper/ffmpeg. |
@@ -218,9 +218,11 @@ Frontend saat ini mendahulukan Web Speech API jika browser mendukungnya; pada br
 
 Semua endpoint [kontrak API](../docs/API.md) diimplementasikan: menu, transkripsi, parse pesanan/struk, CRUD transaksi, dan ringkasan harian/mingguan (WIB). Data baru kosong, tanpa seed transaksi palsu. Total uang integer rupiah, qty dapat pecahan. Total selalu dihitung dari item, nilai `total` kiriman klien diabaikan. `staff_meal` masuk biaya operasional.
 
-Transaksi berupa file JSON privat di `DATA_DIR`, ditulis dengan temp file + fsync + atomic rename. Ringkasan membaca record bertahap, tanpa cache riwayat di RAM. List diurutkan terbaru dan dibatasi 5.000 record atau estimasi 2 MiB data; jika melewati batas gunakan filter `from`/`to` yang lebih sempit (HTTP 400). Batas `from` inklusif dan `to` eksklusif.
+Transaksi disimpan di SQLite `DATA_DIR/petung.db`. Tabel `transactions` menyimpan kolom transaksi dan array `items` sebagai JSON. Tabel `migrations` mencatat migrasi yang sudah selesai. Indeks waktu UTC dan tipe transaksi dipakai untuk filter. Ringkasan membaca record bertahap dalam rentang waktu laporan. Penulisan memakai transaksi SQL, WAL, `synchronous=FULL`, dan busy timeout 5 detik. PATCH memakai transaksi immediate untuk menjaga pembaruan bersamaan tetap konsisten. List diurutkan terbaru dan dibatasi 5.000 record atau estimasi 2 MiB data; jika melewati batas gunakan filter `from`/`to` yang lebih sempit (HTTP 400). Batas `from` inklusif dan `to` eksklusif.
 
-Jalankan **satu instance** per direktori data; mutex tidak mengunci proses lain. Cocok untuk setup awal/warung kecil; jika perlu multi-instance atau volume besar, ganti store dengan SQLite/PostgreSQL dan tambahkan pagination. Backup direktori `data/` ketika proses berhenti. API belum mempunyai autentikasi dan default hanya bind loopback; deployment publik memerlukan proteksi akses di depan API. CORS bukan autentikasi.
+Saat startup pertama, file transaksi `<id>.json` di `DATA_DIR` diimpor otomatis dalam satu transaksi SQL. ID, harga historis, dan total dipertahankan. File JSON tetap tersedia sebagai backup. Penanda migrasi mencegah impor ulang setelah transaksi diedit atau dihapus. File rusak menggagalkan startup dan membatalkan seluruh impor sehingga dapat diperbaiki lalu dicoba kembali.
+
+Menu tetap berasal dari `menu.json` yang ditanam dalam binary. Driver SQLite mendukung build `CGO_ENABLED=0`. Makefile memakai `-mod=readonly` karena folder `vendor/` lokal digunakan untuk Whisper. Backup direktori `data/` ketika seluruh proses backend sudah berhenti, termasuk file WAL jika masih ada. API belum mempunyai autentikasi dan default hanya bind loopback; deployment publik memerlukan proteksi akses di depan API. CORS bukan autentikasi.
 
 ## Validasi
 

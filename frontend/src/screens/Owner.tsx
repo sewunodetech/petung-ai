@@ -32,6 +32,7 @@ export default function Owner() {
   const batchesRef = useRef<VoiceBatchRecord[]>([]);
   const forceStaffRef = useRef(forceStaff);
   const batcherRef = useRef<TranscriptBatcher | null>(null);
+  const clearVoiceRef = useRef<() => void>(() => undefined);
   const processingRef = useRef(new Set<string>());
   const { show: showToast, node: toastNode } = useToast();
   forceStaffRef.current = forceStaff;
@@ -96,6 +97,7 @@ export default function Owner() {
   }, [commitBatches, showToast]);
 
   const enqueueBatch = useCallback((batch: TranscriptBatch) => {
+    clearVoiceRef.current();
     const record: VoiceBatchRecord = {
       ...batch, status: "queued", forcedType: forceStaffRef.current ? "staff_meal" : undefined,
     };
@@ -119,6 +121,7 @@ export default function Owner() {
     onSpeechActivity: () => batcherRef.current?.activity(),
     onStopped: () => batcherRef.current?.stop(),
   });
+  clearVoiceRef.current = voice.clearTranscript;
   const toggle = () => { if (voice.listening) voice.stop(); else void voice.start(); };
   const submitTyped = () => {
     const transcript = typed.trim();
@@ -254,7 +257,7 @@ export default function Owner() {
           {voice.listening && (
             <div className="tx-live" aria-live="polite">
               <span className="tx-dot" aria-hidden />
-              <span>{voice.interim || "Mendengarkan…"}</span>
+              <span>{voice.transcript || "Mendengarkan…"}</span>
             </div>
           )}
           {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}

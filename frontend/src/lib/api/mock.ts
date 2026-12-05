@@ -28,7 +28,7 @@ const li = (id: string, qty: number) => ({ menuId: id, name: m(id).name, qty, pr
 
 function seedHistory(): Transaction[] {
   const r = rng(20261206);
-  const out: Transaction[] = [];
+  const out: Omit<Transaction, "createdAt">[] = [];
   const lauk = ["rendang", "ayam-pop", "ayam-gulai", "ayam-bakar", "dendeng", "tunjang", "gulai-ikan", "telur-balado"];
   const sides = ["perkedel", "daun-singkong", "gulai-nangka", "kuah-gulai", "kerupuk"];
   const drinks = ["es-teh", "teh-hangat", "es-jeruk", "air-mineral"];
@@ -80,14 +80,14 @@ function seedHistory(): Transaction[] {
       out.push({ id: uid(), type: "operasional", at: pg.toISOString(), items: ops, total: 210000, source: "manual", isDemo: true });
     }
   }
-  return out;
+  return out.map((tx) => ({ ...tx, createdAt: tx.at }));
 }
 
 function load(): Transaction[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) return JSON.parse(raw).map((tx: Transaction) => ({ ...tx, createdAt: tx.createdAt ?? tx.at }));
   } catch {}
   const seeded = seedHistory();
   save(seeded);
@@ -204,8 +204,9 @@ export const mockApi: PetungApi = {
   async listTransactions(p = {}) {
     await wait(100, 250);
     return load()
-      .filter((t) => (!p.type || t.type === p.type) && (!p.from || t.at >= p.from) && (!p.to || t.at < p.to))
-      .sort((a, b) => b.at.localeCompare(a.at));
+      .filter((t) => (!p.type || t.type === p.type) && (!p.types || p.types.includes(t.type)) && (!p.from || Date.parse(t.at) >= Date.parse(p.from)) && (!p.to || Date.parse(t.at) < Date.parse(p.to)))
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+      .slice(0, p.limit);
   },
   async createTransaction(tx: NewTransaction) {
     await wait(150, 300);
@@ -214,7 +215,7 @@ export const mockApi: PetungApi = {
       const existing = all.find((item) => item.batchId === tx.batchId);
       if (existing) return existing;
     }
-    const t: Transaction = { ...tx, id: uid(), total: tx.total ?? sumItems(tx.items) };
+    const t: Transaction = { ...tx, id: uid(), createdAt: new Date().toISOString(), total: tx.total ?? sumItems(tx.items) };
     all.push(t);
     save(all);
     return t;

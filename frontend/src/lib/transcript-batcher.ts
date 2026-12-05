@@ -22,6 +22,37 @@ function browserId() {
   return `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function cleanSpeech(text: string) {
+  return text.trim().replace(/\s+/g, " ");
+}
+
+/** Final phrases accumulate while the browser's current hypothesis is replaceable. */
+export class LiveTranscript {
+  private finals: string[] = [];
+  private interim = "";
+
+  appendFinal(text: string) {
+    const clean = cleanSpeech(text);
+    if (clean) this.finals.push(clean);
+    this.interim = "";
+    return this.value;
+  }
+
+  replaceInterim(text: string) {
+    this.interim = cleanSpeech(text);
+    return this.value;
+  }
+
+  clear() {
+    this.finals = [];
+    this.interim = "";
+  }
+
+  get value() {
+    return [...this.finals, this.interim].filter(Boolean).join(" ");
+  }
+}
+
 /**
  * Collects final Web Speech fragments, while any detected speech activity moves
  * the single quiet deadline forward. It never emits interim text.
@@ -49,14 +80,15 @@ export class TranscriptBatcher {
 
   addFinal(text: string) {
     if (this.disposed) return;
-    const clean = text.trim().replace(/\s+/g, " ");
+    const clean = cleanSpeech(text);
     if (!clean) return;
     this.fragments.push(clean);
     this.activity();
   }
 
+  /** Any speech (interim or final) restarts the quiet window. */
   activity() {
-    if (this.disposed || this.fragments.length === 0) return;
+    if (this.disposed) return;
     this.schedule();
   }
 

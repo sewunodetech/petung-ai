@@ -29,6 +29,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	defer backend.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	server := &http.Server{

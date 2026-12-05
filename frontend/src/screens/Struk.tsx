@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
 import { api, type ReceiptResult, type Transaction } from "@/lib/api";
+import { receiptTimestamp, todayWIB } from "@/lib/date";
 import { compressImage } from "@/lib/image";
-import { rupiah, sumItems, tanggal } from "@/lib/format";
+import { rupiah, sumItems } from "@/lib/format";
 import { OrderLines } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 
@@ -21,8 +22,11 @@ export default function Struk() {
   const toast = useToast();
 
   const loadRecent = async () => {
-    const all = await api.listTransactions();
-    setRecent(all.filter((t) => t.type === "belanja_modal" || t.type === "operasional").slice(0, 6));
+    try {
+      setRecent(await api.listTransactions({ types: ["belanja_modal", "operasional"], limit: 6 }));
+    } catch (e) {
+      toast.show((e as Error).message);
+    }
   };
   useEffect(() => { loadRecent(); }, []);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
@@ -34,7 +38,8 @@ export default function Struk() {
     try {
       const small = await compressImage(f);
       setPreview(URL.createObjectURL(small));
-      setRes(await api.parseReceipt(small));
+      const result = await api.parseReceipt(small);
+      setRes({ ...result, date: result.date || todayWIB() });
     } catch (e) {
       toast.show((e as Error).message);
     } finally {
@@ -47,12 +52,14 @@ export default function Struk() {
     setSaving(true);
     try {
       await api.createTransaction({
-        type: kind, at: new Date().toISOString(), items: res.items, source: "receipt", note: res.merchant,
+        type: kind, at: receiptTimestamp(res.date), items: res.items, source: "receipt", note: res.merchant,
       });
       toast.show(`Struk kebaca, ${res.items.length} bahan masuk ${kind === "belanja_modal" ? "belanja modal" : "operasional"}`);
       setRes(null); setPreview(null);
       if (fileRef.current) fileRef.current.value = "";
       loadRecent();
+    } catch (e) {
+      toast.show((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -61,7 +68,7 @@ export default function Struk() {
   return (
     <div className="split">
       <div className="stack">
-        <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" disabled={reading || saving} hidden onChange={(e) => onFile(e.target.files?.[0])} />
         {!preview ? (
           <div className="dropzone">
             <svg width="120" height="96" viewBox="0 0 120 96" fill="none" aria-hidden>
@@ -74,25 +81,29 @@ export default function Struk() {
             <div className="drop-title">Foto struk belanjanya</div>
             <div className="small muted">Nota pasar, toko sembako, atau tulisan tangan. Petung yang baca barang dan harganya.</div>
             <div className="row" style={{ width: "100%" }}>
-              <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => fileRef.current?.click()}><Icon name="camera" /> Ambil foto</button>
-              <button className="btn btn-ghost" style={{ flex: 1, background: "#fff" }} onClick={() => onFile(new Blob(["demo"], { type: "image/png" }))}>Contoh</button>
+              <button className="btn btn-primary" style={{ flex: 2 }} disabled={reading || saving} onClick={() => fileRef.current?.click()}><Icon name="camera" /> Ambil foto</button>
+              <button className="btn btn-ghost" style={{ flex: 1, background: "#fff" }} disabled={reading || saving} onClick={() => onFile(new Blob(["demo"], { type: "image/png" }))}>Contoh</button>
             </div>
           </div>
         ) : (
           <div className="card stack">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={preview} alt="Foto struk" className="preview" />
-            <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>Foto ulang</button>
+            <button className="btn btn-ghost" disabled={reading || saving} onClick={() => fileRef.current?.click()}>Foto ulang</button>
           </div>
         )}
         {reading && <div className="card row"><span className="spinner" /> Membaca struk…</div>}
 
         {res && (
-          <section className="receipt stack" aria-label="Hasil baca struk">
+          <fieldset className="receipt stack" aria-label="Hasil baca struk" disabled={saving} style={{ margin: 0, minWidth: 0 }}>
             <div>
               <div className="small muted bold"><Icon name="receipt" size={14} /> STRUK KEBACA</div>
               <div className="bold" style={{ fontSize: 18 }}>{res.merchant}</div>
-              <div className="small muted">{tanggal(res.date)}</div>
+              <label className="stack small" style={{ marginTop: 8, gap: 4 }}>
+                Tanggal struk
+                <input className="field" type="date" required value={res.date} disabled={saving}
+                  onChange={(e) => setRes({ ...res, date: e.target.value })} />
+              </label>
             </div>
             <div className="seg" role="radiogroup" aria-label="Jenis pengeluaran">
               <button type="button" role="radio" aria-checked={kind === "belanja_modal"} className={kind === "belanja_modal" ? "on" : ""} onClick={() => setKind("belanja_modal")}>Belanja modal (bahan)</button>
@@ -101,8 +112,8 @@ export default function Struk() {
             <div className="small muted">Periksa dulu, nama dan harga bisa diubah.</div>
             <OrderLines items={res.items} editName editPrice onChange={(items) => setRes({ ...res, items, total: sumItems(items) })} />
             <div className="row between receipt-total"><span className="bold">Total</span><span className="total">{rupiah(sumItems(res.items))}</span></div>
-            <button className="btn btn-primary btn-block" disabled={saving || !res.items.length} onClick={save}>{saving ? "Menyimpan…" : "Simpan pengeluaran"}</button>
-          </section>
+            <button className="btn btn-primary btn-block" disabled={saving || !res.items.length || !res.date} onClick={save}>{saving ? "Menyimpan…" : "Simpan pengeluaran"}</button>
+          </fieldset>
         )}
       </div>
 
@@ -114,7 +125,7 @@ export default function Struk() {
             <div>
               <div className="row" style={{ gap: 6 }}>
                 <span className={`tag ${t.type === "belanja_modal" ? "tag-modal" : "tag-ops"}`}>{t.type === "belanja_modal" ? "Bahan" : "Operasional"}</span>
-                <span className="small muted">{new Date(t.at).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}</span>
+                <span className="small muted">{new Date(t.at).toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" })}</span>
               </div>
               <div className="small" style={{ marginTop: 4 }}>{t.note ?? t.items.map((i) => i.name).join(", ")}</div>
             </div>

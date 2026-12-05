@@ -1,13 +1,18 @@
 import { validateOwnerBatchResult } from "../voice-batches";
 import type { PetungApi } from "./types";
 
-const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+const BASE = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init);
-  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text().catch(() => res.statusText)}`);
+async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.error === "string" ? body.error : `API ${res.status}`);
+  }
   return res.status === 204 ? (undefined as T) : res.json();
 }
+
+const req = <T>(path: string, init?: RequestInit) => fetchJSON<T>(`${BASE}${path}`, init);
 
 const json = (body: unknown, method = "POST"): RequestInit => ({
   method,
@@ -28,13 +33,22 @@ const qs = (p: Record<string, string | undefined>) => {
 
 export const liveApi: PetungApi = {
   getMenu: () => req("/v1/menu"),
-  transcribe: (audio) => req("/v1/transcribe", upload("audio", audio, "audio.webm")),
+  transcribe: async (audio) => {
+    const url = process.env.NEXT_PUBLIC_TRANSCRIBE_URL;
+    if (!url) throw new Error("Server transkripsi belum dikonfigurasi. Pakai ketik manual.");
+    if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
+    const result = await fetchJSON<{ text: string; language?: string }>(url, {
+      ...upload("audio", audio, "audio.webm"), signal: AbortSignal.timeout(120000),
+    });
+    if (typeof result?.text !== "string" || !result.text.trim()) throw new Error("Suara tidak terdeteksi.");
+    return { text: result.text, language: result.language ?? "id-ID" };
+  },
   parseOrder: (text, context) => req("/v1/orders/parse", json({ text, context })),
   summarizeOwnerBatch: async (input) => validateOwnerBatchResult(
     await req("/v1/owner/batches/summarize", json(input)), input.batchId, input.catalog,
   ),
   parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
-  listTransactions: (p = {}) => req(`/v1/transactions${qs(p)}`),
+  listTransactions: (p = {}) => req(`/v1/transactions${qs({ from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`),
   createTransaction: (tx) => req("/v1/transactions", json(tx)),
   updateTransaction: (id, patch) => req(`/v1/transactions/${id}`, json(patch, "PATCH")),
   deleteTransaction: (id) => req(`/v1/transactions/${id}`, { method: "DELETE" }),

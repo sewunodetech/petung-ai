@@ -17,6 +17,20 @@ import (
 	"time"
 )
 
+func newTestServer(t *testing.T, c Config) (*Server, error) {
+	t.Helper()
+	s, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return s, nil
+}
+
 func testConfig(t *testing.T) Config {
 	t.Helper()
 	root := t.TempDir()
@@ -52,7 +66,7 @@ func TestLLMRetryFallbackAndCanonicalPrices(t *testing.T) {
 	defer fallback.Close()
 	c := testConfig(t)
 	c.Providers = []Provider{{Name: "primary", URL: primary.URL, Model: "test"}, {Name: "fallback", URL: fallback.URL, Key: "fallback-secret", Model: "test"}}
-	s, err := New(c)
+	s, err := newTestServer(t, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +94,7 @@ func TestLLMInvalidSchemaFallback(t *testing.T) {
 			defer f.Close()
 			c := testConfig(t)
 			c.Providers = []Provider{{Name: "bad", URL: p.URL, Model: "test"}, {Name: "good", URL: f.URL, Model: "test"}}
-			s, _ := New(c)
+			s, _ := newTestServer(t, c)
 			out, err := s.order(context.Background(), "foo", "kasir")
 			if err != nil || len(out.Unmatched) != 1 {
 				t.Fatalf("fallback failed: %+v %v", out, err)
@@ -227,7 +241,7 @@ head -c 640 /dev/zero > "$out"
 	}))
 	defer cloud.Close()
 	c.Providers = []Provider{{Name: "test", URL: cloud.URL, Model: "test"}}
-	s, _ := New(c)
+	s, _ := newTestServer(t, c)
 	h := s.Handler()
 	done := make(chan *httptest.ResponseRecorder, 1)
 	firstRequest := audioRequest(t, "/v1/voice/parse")
@@ -256,7 +270,7 @@ head -c 640 /dev/zero > "$out"
 		t.Fatal("temporary upload leaked")
 	}
 	c.WhisperBin = "/missing/whisper-cli"
-	s2, _ := New(c)
+	s2, _ := newTestServer(t, c)
 	w = httptest.NewRecorder()
 	s2.Handler().ServeHTTP(w, audioRequest(t, "/v1/transcribe"))
 	if w.Code != 502 {
@@ -298,7 +312,7 @@ func TestSidecarMultipart(t *testing.T) {
 }
 func TestTransactionsPersistenceSummaryPatch(t *testing.T) {
 	c := testConfig(t)
-	s, _ := New(c)
+	s, _ := newTestServer(t, c)
 	h := s.Handler()
 	date := time.Now().Format(time.RFC3339)
 	body := `{"type":"staff_meal","at":"` + date + `","items":[{"menuId":"nasi","name":"bad","qty":2,"price":1}],"total":1,"source":"voice"}`
@@ -311,7 +325,7 @@ func TestTransactionsPersistenceSummaryPatch(t *testing.T) {
 	if tx.Total != 10000 {
 		t.Fatal("total not server computed")
 	}
-	second, err := New(c)
+	second, err := newTestServer(t, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +357,7 @@ func TestTransactionsPersistenceSummaryPatch(t *testing.T) {
 }
 func TestValidationAndCORS(t *testing.T) {
 	c := testConfig(t)
-	s, _ := New(c)
+	s, _ := newTestServer(t, c)
 	h := s.Handler()
 	for _, tc := range []struct {
 		path, body string

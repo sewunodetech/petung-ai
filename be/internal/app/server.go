@@ -34,8 +34,14 @@ func New(c Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{c: c, menu: menu, stt: newSTT(c), llm: newLLM(c), store: &store{dir: c.DataDir}, requests: make(chan struct{}, c.MaxRequests)}, nil
+	data, err := openStore(c.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{c: c, menu: menu, stt: newSTT(c), llm: newLLM(c), store: data, requests: make(chan struct{}, c.MaxRequests)}, nil
 }
+func (s *Server) Close() error { return s.store.db.Close() }
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	registerDocs(mux)

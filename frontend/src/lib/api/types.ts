@@ -27,6 +27,7 @@ export type TxSource = "kasir" | "voice" | "receipt" | "manual";
 
 export interface Transaction {
   id: string;
+  createdAt: string; // server insertion time, independent of business date
   type: TxType;
   at: string; // ISO timestamp
   items: LineItem[];
@@ -47,9 +48,11 @@ export interface Transaction {
   catalog?: MenuItem[];
 }
 
-export type NewTransaction = Omit<Transaction, "id" | "total"> & { total?: number };
+export type NewTransaction = Omit<Transaction, "id" | "total" | "createdAt"> & { total?: number };
 
 export interface ParsedOrder {
+  /** Total computed by the server from canonical menu prices. */
+  total: number;
   /** "sale" by default; "staff_meal" when the speaker mentions karyawan/konsumsi */
   kind: "sale" | "staff_meal";
   items: LineItem[];
@@ -91,13 +94,21 @@ export interface Summary {
   totals: Omit<SummaryBucket, "label" | "start"> & { saleCount: number; staffMeals: number };
 }
 
+export interface TransactionFilters {
+  from?: string;
+  to?: string;
+  type?: TxType;
+  types?: TxType[];
+  limit?: number;
+}
+
 export interface PetungApi {
   getMenu(): Promise<MenuItem[]>;
   transcribe(audio: Blob): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
   summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[] }): Promise<OwnerBatchResult>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;
-  listTransactions(params?: { from?: string; to?: string; type?: TxType }): Promise<Transaction[]>;
+  listTransactions(params?: TransactionFilters): Promise<Transaction[]>;
   createTransaction(tx: NewTransaction): Promise<Transaction>;
   updateTransaction(id: string, patch: Partial<NewTransaction>): Promise<Transaction>;
   deleteTransaction(id: string): Promise<void>;

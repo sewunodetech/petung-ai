@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RecognitionResultDeduper, TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
+import { LiveTranscript, RecognitionResultDeduper, TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
 
 class Clock {
   now = 0;
@@ -60,6 +60,24 @@ test("speech activity resets the quiet deadline", () => {
   assert.equal(batches.length, 1);
 });
 
+test("long multi-sentence speech survives sub-60-second pauses and emits once", () => {
+  const { clock, batches, batcher } = setup();
+  batcher.addFinal("pagi tadi nasi dua");
+  clock.advance(45_000);
+  batcher.activity(); // a new interim hypothesis
+  clock.advance(14_999);
+  assert.equal(batches.length, 0);
+  batcher.addFinal("lalu rendang satu");
+  clock.advance(30_000);
+  batcher.activity(); // speaker continues after another short pause
+  clock.advance(59_999);
+  assert.equal(batches.length, 0);
+  clock.advance(1);
+  assert.deepEqual(batches.map(({ transcript }) => transcript), ["pagi tadi nasi dua lalu rendang satu"]);
+  clock.advance(120_000);
+  assert.equal(batches.length, 1);
+});
+
 test("stop flushes a nonempty batch exactly once", () => {
   const { clock, batches, batcher } = setup();
   batcher.addFinal("rendang satu");
@@ -100,6 +118,22 @@ test("dedupes repeated callbacks but permits the same phrase after recognition r
   assert.equal(dedupe.accept(0, "nasi dua"), false);
   dedupe.restart();
   assert.equal(dedupe.accept(0, "nasi dua"), true);
+});
+
+test("interim replaces interim while finals append across recognition restarts", () => {
+  const live = new LiveTranscript();
+  const dedupe = new RecognitionResultDeduper();
+  dedupe.restart();
+  assert.equal(live.replaceInterim("nasi du"), "nasi du");
+  assert.equal(live.replaceInterim("nasi dua"), "nasi dua");
+  assert.equal(dedupe.accept(0, "nasi dua"), true);
+  assert.equal(live.appendFinal("nasi dua"), "nasi dua");
+  assert.equal(live.replaceInterim("rendang sa"), "nasi dua rendang sa");
+  dedupe.restart();
+  assert.equal(dedupe.accept(0, "rendang satu"), true);
+  assert.equal(live.appendFinal("rendang satu"), "nasi dua rendang satu");
+  live.clear();
+  assert.equal(live.value, "");
 });
 
 test("a new batch can emit while an earlier batch is still summarizing", () => {
