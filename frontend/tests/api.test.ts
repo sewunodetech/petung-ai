@@ -172,7 +172,7 @@ test("receipt extraction uses vision provider and keeps the written total", asyn
   assert.equal(textCalls, 0);
 });
 
-test("transcribe route: server by default, groq fallback when server missing/failing, 429 passthrough", async () => {
+test("transcribe route: groq by default, server fallback without key, 429 passthrough", async () => {
   const { handleTranscribe, resolveProvider, GROQ_URL, GROQ_PROMPT, cleanTranscript } = await import("../src/lib/server/transcribe");
   const form = () => { const f = new FormData(); f.append("audio", new Blob(["recorded audio"], { type: "audio/webm" }), "audio.webm"); return new Request("http://x/api/v1/transcribe", { method: "POST", body: f }); };
   const calls: Array<{ url: string; auth: string | null; fields: Record<string, string> }> = [];
@@ -184,56 +184,36 @@ test("transcribe route: server by default, groq fallback when server missing/fai
   }) as typeof fetch;
   const okJson = (text: string) => () => Response.json({ text });
 
-  // Default priority is server (Whisper Go); falls back to groq when no server URL is configured.
-  assert.deepEqual(resolveProvider({ GROQ_API_KEY: "k", NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>),
+  assert.deepEqual(resolveProvider({ GROQ_API_KEY: "k" } as Record<string, string>).provider, "groq");
+  assert.deepEqual(resolveProvider({ TRANSCRIBE_PROVIDER: "server", GROQ_API_KEY: "k", NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>),
     { provider: "server", fallback: false, serverUrl: "https://trs.example/v1/transcribe" });
-  assert.deepEqual(resolveProvider({ GROQ_API_KEY: "k" } as Record<string, string>),
-    { provider: "groq", fallback: true, serverUrl: "" });
-  assert.deepEqual(resolveProvider({ TRANSCRIBE_PROVIDER: "groq", GROQ_API_KEY: "k", NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>),
-    { provider: "groq", fallback: false, serverUrl: "https://trs.example/v1/transcribe" });
 
-  // Server is used first when both server URL and GROQ_API_KEY exist.
-  let res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test", NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>, fetcher(okJson("es teh")));
+  let res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>, fetcher(okJson(" Nasi 2, rendang 1. ")));
   assert.equal(res.status, 200);
-  const serverBody = await res.json();
-  assert.equal(serverBody.provider, "server");
-  assert.equal(serverBody.fallback, false);
-  assert.equal(calls[0].url, "https://trs.example/v1/transcribe");
-  assert.equal(calls[0].auth, null);
-  assert.deepEqual(calls[0].fields, { audio: "blob:audio.webm" });
+  assert.deepEqual({ ...(await res.json()), upstreamMs: 0 }, { text: "Nasi 2, rendang 1.", language: "id-ID", provider: "groq", fallback: false, upstreamMs: 0 });
+  assert.equal(calls[0].url, GROQ_URL);
+  assert.equal(calls[0].auth, "Bearer gsk_test");
+  assert.deepEqual(calls[0].fields, { file: "blob:audio.webm", model: "whisper-large-v3-turbo", language: "id", response_format: "verbose_json", temperature: "0", prompt: GROQ_PROMPT });
 
-  // When server fails (503/5xx) and GROQ_API_KEY is set, fall back automatically to Groq.
-  let serverAttempt = 0;
-  res = await handleTranscribe(
-    form(),
-    { GROQ_API_KEY: "gsk_test", TRANSCRIBE_SERVER_URL: "http://127.0.0.1:8000" } as Record<string, string>,
-    fetcher(() => (++serverAttempt === 1 ? new Response("{}", { status: 503 }) : Response.json({ text: "Nasi 2, rendang 1." }))),
-  );
-  assert.equal(res.status, 200);
-  const groqFallbackBody = await res.json();
-  assert.equal(groqFallbackBody.text, "Nasi 2, rendang 1.");
-  assert.equal(groqFallbackBody.provider, "groq");
-  assert.equal(groqFallbackBody.fallback, true);
-  assert.equal(calls[calls.length - 1].url, GROQ_URL);
-  assert.equal(calls[calls.length - 1].auth, "Bearer gsk_test");
-  assert.deepEqual(calls[calls.length - 1].fields, { file: "blob:audio.webm", model: "whisper-large-v3-turbo", language: "id", response_format: "verbose_json", temperature: "0", prompt: GROQ_PROMPT });
-
-  // Without server URL, default falls back to Groq when GROQ_API_KEY is present.
-  res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>, fetcher(okJson(" Nasi 2, rendang 1. ")));
-  assert.equal(res.status, 200);
-  assert.deepEqual({ ...(await res.json()), upstreamMs: 0 }, { text: "Nasi 2, rendang 1.", language: "id-ID", provider: "groq", fallback: true, upstreamMs: 0 });
+  res = await handleTranscribe(form(), { NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>, fetcher(okJson("es teh")));
+  const body = await res.json();
+  assert.equal(body.provider, "server");
+  assert.equal(body.fallback, true);
+  assert.equal(calls[1].url, "https://trs.example/v1/transcribe");
+  assert.equal(calls[1].auth, null);
+  assert.deepEqual(calls[1].fields, { audio: "blob:audio.webm" });
 
   res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>,
     fetcher(() => new Response("{}", { status: 429, headers: { "retry-after": "7" } })));
   assert.equal(res.status, 429);
   assert.equal(res.headers.get("retry-after"), "7");
 
-  // Explicit TRANSCRIBE_PROVIDER=groq tries Groq first and falls back to server on 429/5xx.
-  let groqAttempt = 0;
+  // When Groq fails (429/5xx) and a local/backup server URL is set, fall back automatically.
+  let attempt = 0;
   res = await handleTranscribe(
     form(),
-    { TRANSCRIBE_PROVIDER: "groq", GROQ_API_KEY: "gsk_test", TRANSCRIBE_SERVER_URL: "http://127.0.0.1:8000" } as Record<string, string>,
-    fetcher(() => (++groqAttempt === 1 ? new Response("{}", { status: 429 }) : Response.json({ text: "bakso urat 2" }))),
+    { GROQ_API_KEY: "gsk_test", TRANSCRIBE_SERVER_URL: "http://127.0.0.1:8000" } as Record<string, string>,
+    fetcher(() => (++attempt === 1 ? new Response("{}", { status: 429 }) : Response.json({ text: "bakso urat 2" }))),
   );
   assert.equal(res.status, 200);
   const fallbackBody = await res.json();
