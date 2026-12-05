@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { api, type LineItem, type MenuItem } from "@/lib/api";
-import { CATEGORY_LABEL } from "@/lib/menu";
+import { CATEGORY_LABEL, SEED_MENU } from "@/lib/menu";
 import { rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { MicButton } from "@/components/MicButton";
@@ -11,7 +11,7 @@ import { useToast } from "@/components/Toast";
 const EXAMPLE = "Nasi 2, rendang 1, perkedel 2, kuah gulai 1";
 
 export default function Kasir() {
-  const [menu, setMenu] = useState<MenuItem[]>([]);
+  const [menu, setMenu] = useState<MenuItem[]>(SEED_MENU); // render instantly, refresh from API
   const [cart, setCart] = useState<LineItem[]>([]);
   const [heard, setHeard] = useState("");
   const [unmatched, setUnmatched] = useState<string[]>([]);
