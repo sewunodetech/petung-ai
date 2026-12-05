@@ -41,7 +41,10 @@ async function openDatabase() {
         total INTEGER NOT NULL CHECK(total >= 0),
         source TEXT NOT NULL CHECK(source IN ('kasir','voice','receipt','manual')),
         note TEXT NOT NULL, transcript TEXT NOT NULL, payment_method TEXT NOT NULL,
-        created_at TEXT NOT NULL DEFAULT ''
+        created_at TEXT NOT NULL DEFAULT '', review_status TEXT NOT NULL DEFAULT '',
+        unmatched TEXT NOT NULL DEFAULT '[]', is_demo INTEGER NOT NULL DEFAULT 0,
+        batch_id TEXT NOT NULL DEFAULT '', batch_summary TEXT NOT NULL DEFAULT '',
+        catalog TEXT NOT NULL DEFAULT '[]'
       )`,
       "CREATE INDEX IF NOT EXISTS transactions_at ON transactions(at_utc)",
       "CREATE INDEX IF NOT EXISTS transactions_type_at ON transactions(type, at_utc)",
@@ -62,11 +65,29 @@ async function openDatabase() {
       "INSERT INTO migrations(name) VALUES ('menu_seed_v1') ON CONFLICT(name) DO NOTHING",
     ], "write");
     await migrateCreatedAt(db);
+    await migrateVoiceMetadata(db);
     return db;
   } catch (error) {
     db.close();
     throw error;
   }
+}
+
+async function migrateVoiceMetadata(db: Client) {
+  const columns = await db.execute("PRAGMA table_info(transactions)");
+  const known = new Set(columns.rows.map((column) => String(column.name)));
+  const additions = [
+    ["review_status", "review_status TEXT NOT NULL DEFAULT ''"],
+    ["unmatched", "unmatched TEXT NOT NULL DEFAULT '[]'"],
+    ["is_demo", "is_demo INTEGER NOT NULL DEFAULT 0"],
+    ["batch_id", "batch_id TEXT NOT NULL DEFAULT ''"],
+    ["batch_summary", "batch_summary TEXT NOT NULL DEFAULT ''"],
+    ["catalog", "catalog TEXT NOT NULL DEFAULT '[]'"],
+  ] as const;
+  for (const [name, definition] of additions) {
+    if (!known.has(name)) await db.execute(`ALTER TABLE transactions ADD COLUMN ${definition}`);
+  }
+  await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS transactions_batch_id ON transactions(batch_id) WHERE batch_id <> ''");
 }
 
 export async function migrateCreatedAt(db: Client) {

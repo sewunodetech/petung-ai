@@ -22,7 +22,8 @@ Go also serves `GET /healthz`, interactive Swagger UI at `GET /docs`, and the Op
 ```ts
 LineItem    { menuId?: string; name: string; qty: number; unit?: string; price: number }   // price = unit price
 Transaction { id; type: "sale" | "staff_meal" | "belanja_modal" | "operasional"; at; items: LineItem[];
-              total; createdAt; source: "kasir" | "voice" | "receipt" | "manual"; note?; transcript?; paymentMethod?: "tunai" | "qris" }
+              total; createdAt; source: "kasir" | "voice" | "receipt" | "manual"; note?; transcript?; paymentMethod?: "tunai" | "qris";
+              reviewStatus?: "pending" | "confirmed" | "discarded"; batchId?; batchSummary?; catalog?: MenuItem[] }
 MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" | "tambahan"; aliases: string[] }
 ```
 
@@ -69,17 +70,34 @@ Liveness only: `{ "status": "ok", "sttMode": "cli" }`. Does not probe the Whispe
 ```
 `kind` is `staff_meal` when the speaker says it is a staff meal ("makan karyawan ..."). Prices come from the stored menu. The Next.js implementation also returns `total`, computed by the server from canonical menu prices and quantities. The LLM receives menu IDs, names, prices, and aliases in the same parsing request.
 
+### `POST /v1/owner/batches/summarize`
+
+Summarizes one finalized Catat Seharian text batch with the configured server-side model. The browser sends finalized text only; it does not upload or retain audio for this flow.
+
+```json
+{
+  "batchId": "95a12f2d-1807-42ad-a995-58e3059c5792",
+  "text": "tadi nasi dua rendang satu lalu es teh dua",
+  "catalog": [{ "id": "nasi", "name": "Nasi Putih", "price": 5000, "category": "nasi", "aliases": ["nasi"], "active": true }]
+}
+```
+
+Response: `{ "batchId", "summary", "kind", "items", "unmatched" }`. Item IDs and positive integer quantities are validated against the supplied active catalog; names and prices are replaced with catalog values. The endpoint never creates a transaction. The frontend creates one provisional `reviewStatus: "pending"` record with the same `batchId`; repeated creates are idempotent.
+
 ### `POST /v1/receipts/parse`
 `multipart/form-data`, field `image` (JPEG/WebP, already downscaled to max 1600 px by the client).
 ```json
 {
   "merchant": "Kios Daging Pak Slamet",
   "date": "2026-12-06",
-  "items": [{ "name": "Daging sapi", "qty": 3, "unit": "kg", "price": 138000 }],
-  "total": 414000
+  "items": [
+    { "name": "Daging sapi", "qty": 3, "unit": "kg", "price": 138000, "category": "belanja_modal" },
+    { "name": "Gas LPG 3 kg", "qty": 1, "unit": "tabung", "price": 22000, "category": "operasional" }
+  ],
+  "total": 436000
 }
 ```
-The frontend lets the owner correct the items and receipt date (defaulting to today in WIB when unreadable), then saves them with `POST /v1/transactions` as `belanja_modal` or `operasional`. In Next.js, `at` is midnight WIB on the selected receipt date. Server-generated `createdAt` records insertion time independently.
+Every item carries `category` (`belanja_modal` | `operasional`). The LLM is asked for it; when missing or invalid the server falls back to a keyword heuristic (gas, listrik, plastik, sabun, … → `operasional`, otherwise `belanja_modal`). The frontend lets the owner correct the items, flip each line's category, and set the receipt date (defaulting to today in WIB when unreadable), then saves one `POST /v1/transactions` per non-empty category (`category` is stripped from the stored items). In Next.js, `at` is midnight WIB on the selected receipt date. Server-generated `createdAt` records insertion time independently.
 
 ### Transactions
 | Method | Path | Body | Response |
@@ -88,6 +106,8 @@ The frontend lets the owner correct the items and receipt date (defaulting to to
 | POST | `/v1/transactions` | `Transaction` without `id` (`total` optional, server computes) | `Transaction` |
 | PATCH | `/v1/transactions/:id` | partial `Transaction` | `Transaction` |
 | DELETE | `/v1/transactions/:id` | — | `204` |
+
+Owner batch transactions carry an active catalog snapshot so the backend can canonicalize configured menu prices during review. Pending and discarded voice records do not count in summaries.
 
 Next.js also supports `GET /v1/transactions?types=belanja_modal,operasional&limit=6`. `types` is a comma-separated list of supported transaction types, used in place of `type`. `limit` is an integer from 1 to 5000. SQL filtering, newest-first ordering, and limiting happen before the response size check. Existing requests without `limit` retain the 5000-record guard.
 

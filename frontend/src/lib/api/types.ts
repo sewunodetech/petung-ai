@@ -9,6 +9,9 @@ export interface MenuItem {
   category: MenuCategory;
   /** spoken variants used for matching, lowercase */
   aliases: string[];
+  /** archived items stay addressable by historical transaction lines */
+  active?: boolean;
+  archivedAt?: string;
 }
 
 export interface LineItem {
@@ -33,6 +36,16 @@ export interface Transaction {
   note?: string;
   transcript?: string;
   paymentMethod?: "tunai" | "qris";
+  /** auto-captured owner speech must be reviewed before it counts */
+  reviewStatus?: "pending" | "confirmed" | "discarded";
+  unmatched?: string[];
+  /** generated sample history, never mixed into a configured real store close */
+  isDemo?: boolean;
+  /** stable key used to make owner batch retries idempotent */
+  batchId?: string;
+  batchSummary?: string;
+  /** active catalog snapshot used to canonicalize review prices */
+  catalog?: MenuItem[];
 }
 
 export type NewTransaction = Omit<Transaction, "id" | "total" | "createdAt"> & { total?: number };
@@ -47,15 +60,27 @@ export interface ParsedOrder {
   unmatched: string[];
 }
 
+export interface OwnerBatchResult extends ParsedOrder {
+  batchId: string;
+  summary: string;
+}
+
 export interface TranscribeResult {
   text: string;
   language: string;
 }
 
+export type ReceiptCategory = "belanja_modal" | "operasional";
+
+export interface ReceiptItem extends LineItem {
+  /** Per-line expense category; the owner can flip it before saving. */
+  category: ReceiptCategory;
+}
+
 export interface ReceiptResult {
   merchant: string;
   date: string; // YYYY-MM-DD
-  items: LineItem[];
+  items: ReceiptItem[];
   total: number;
 }
 
@@ -88,6 +113,7 @@ export interface PetungApi {
   getMenu(): Promise<MenuItem[]>;
   transcribe(audio: Blob): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
+  summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[] }): Promise<OwnerBatchResult>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;
   listTransactions(params?: TransactionFilters): Promise<Transaction[]>;
   createTransaction(tx: NewTransaction): Promise<Transaction>;

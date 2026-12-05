@@ -1,3 +1,4 @@
+import { validateOwnerBatchResult } from "../voice-batches";
 import type { PetungApi } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
@@ -43,6 +44,9 @@ export const liveApi: PetungApi = {
     return { text: result.text, language: result.language ?? "id-ID" };
   },
   parseOrder: (text, context) => req("/v1/orders/parse", json({ text, context })),
+  summarizeOwnerBatch: async (input) => validateOwnerBatchResult(
+    await req("/v1/owner/batches/summarize", json(input)), input.batchId, input.catalog,
+  ),
   parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
   listTransactions: (p = {}) => req(`/v1/transactions${qs({ from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`),
   createTransaction: (tx) => req("/v1/transactions", json(tx)),

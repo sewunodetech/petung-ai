@@ -8,6 +8,8 @@ import { useVoice } from "@/lib/useVoice";
 import { MicButton } from "@/components/MicButton";
 import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
+import { getActiveCatalog, subscribeStore } from "@/lib/store";
+import { parseOrderText } from "@/lib/parse";
 
 const EXAMPLE = "Nasi 2, rendang 1, perkedel 2, kuah gulai 1";
 
@@ -24,7 +26,11 @@ export default function Kasir() {
   const [sheet, setSheet] = useState(false);
   const toast = useToast();
 
-  useEffect(() => { api.getMenu().then(setMenu).catch((e) => toast.show((e as Error).message)); }, []);
+  useEffect(() => {
+    const refresh = () => setMenu(getActiveCatalog());
+    refresh();
+    return subscribeStore(refresh);
+  }, []);
   // ?demo preloads the example order (for presentations / screenshots)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (new URLSearchParams(location.search).has("demo")) handleText(EXAMPLE); }, []);
@@ -34,7 +40,7 @@ export default function Kasir() {
     setHeard(text);
     setPending((count) => count + 1);
     try {
-      const r = await api.parseOrder(text, "kasir");
+      const r = parseOrderText(text, getActiveCatalog());
       setCart((c) => mergeItems(c, r.items));
       setUnmatched(r.unmatched);
       if (!r.items.length) toast.show("Hmm, menunya belum ketemu. Pilih manual ya");
@@ -61,7 +67,7 @@ export default function Kasir() {
     try {
       const saved = await api.createTransaction({
         type: "sale", at: new Date().toISOString(), items: cart, source: heard ? "voice" : "kasir",
-        paymentMethod: pay, transcript: heard || undefined,
+        paymentMethod: pay, transcript: heard || undefined, reviewStatus: "confirmed",
       });
       toast.show(`Lunas ${rupiah(saved.total)}. Mantap, tercatat!`);
       setCart([]); setHeard(""); setUnmatched([]); setSheet(false);
@@ -116,7 +122,7 @@ export default function Kasir() {
         </section>
       </div>
 
-      {sheet && <div className="scrim" onClick={() => setSheet(false)} aria-hidden />}
+      {sheet && <button className="scrim" type="button" onClick={() => setSheet(false)} aria-label="Tutup detail pesanan" />}
       <aside className={`paybar ${sheet ? "open" : ""}`} aria-label="Pesanan">
         <button type="button" className="paybar-head" onClick={() => setSheet((v) => !v)} aria-expanded={sheet}>
           <span className="grip" aria-hidden />

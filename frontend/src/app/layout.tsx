@@ -3,6 +3,8 @@ import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { BottomNav } from "@/components/BottomNav";
 import { SwRegister } from "@/components/SwRegister";
+import { OnboardingGate } from "@/components/OnboardingGate";
+import { CloseScheduler } from "@/components/CloseScheduler";
 
 const font = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -24,13 +26,20 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+const launchStateScript = `(()=>{let state="first";try{const raw=localStorage.getItem("petung.store.profile.v1");if(raw&&JSON.parse(raw).onboardingComplete===true)state="configured"}catch{}document.documentElement.dataset.petungState=state})()`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id">
+    <html lang="id" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: launchStateScript }} /></head>
       <body className={font.className}>
-        <main className="shell">{children}</main>
-        <BottomNav />
+        <div className="app-frame">
+          <main className="shell">{children}</main>
+          <BottomNav />
+        </div>
         <SwRegister />
+        <CloseScheduler />
+        <OnboardingGate />
       </body>
     </html>
   );

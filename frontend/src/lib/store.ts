@@ -1,0 +1,86 @@
+"use client";
+
+import { SEED_MENU } from "./menu";
+import type { MenuItem } from "./api/types";
+
+const PROFILE_KEY = "petung.store.profile.v1";
+const CATALOG_KEY = "petung.store.catalog.v1";
+const CHANGE_EVENT = "petung:store-change";
+
+export interface StoreProfile {
+  name: string;
+  openingTime: string;
+  closingTime: string;
+  onboardingComplete: boolean;
+  completedAt?: string;
+}
+
+export const DEFAULT_PROFILE: StoreProfile = {
+  name: "",
+  openingTime: "07:00",
+  closingTime: "21:00",
+  onboardingComplete: false,
+};
+
+function read<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const value = localStorage.getItem(key);
+    return value ? { ...fallback, ...JSON.parse(value) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function emit() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+export function getStoreProfile(): StoreProfile {
+  return read(PROFILE_KEY, DEFAULT_PROFILE);
+}
+
+export function saveStoreProfile(profile: StoreProfile) {
+  localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  emit();
+}
+
+export function getCatalog(): MenuItem[] {
+  if (typeof window === "undefined") return SEED_MENU.map((item) => ({ ...item, aliases: [...item.aliases], active: true }));
+  try {
+    const value = localStorage.getItem(CATALOG_KEY);
+    if (!value) return SEED_MENU.map((item) => ({ ...item, aliases: [...item.aliases], active: true }));
+    const parsed = JSON.parse(value) as MenuItem[];
+    return parsed.map((item) => ({ ...item, aliases: item.aliases ?? [], active: item.active !== false }));
+  } catch {
+    return SEED_MENU.map((item) => ({ ...item, aliases: [...item.aliases], active: true }));
+  }
+}
+
+export function getActiveCatalog() {
+  return getCatalog().filter((item) => item.active !== false);
+}
+
+export function saveCatalog(catalog: MenuItem[]) {
+  localStorage.setItem(CATALOG_KEY, JSON.stringify(catalog));
+  emit();
+}
+
+export function newCatalogId(name: string) {
+  const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "menu";
+  const existing = new Set(getCatalog().map((item) => item.id));
+  let id = base;
+  let suffix = 2;
+  while (existing.has(id)) id = `${base}-${suffix++}`;
+  return id;
+}
+
+export function subscribeStore(listener: () => void) {
+  if (typeof window === "undefined") return () => undefined;
+  window.addEventListener(CHANGE_EVENT, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, listener);
+    window.removeEventListener("storage", listener);
+  };
+}

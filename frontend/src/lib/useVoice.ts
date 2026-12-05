@@ -1,150 +1,182 @@
 "use client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, API_MODE } from "./api";
+import { api } from "./api";
+import { LiveTranscript } from "./transcript-batcher";
+import { ContinuousRecognizer, type SRCtor } from "./continuous-recognition";
 
-/* Minimal typings for the Web Speech API (not in lib.dom for all TS versions). */
-interface SRAlt { transcript: string }
-interface SRResult { isFinal: boolean; 0: SRAlt }
-interface SREvent { resultIndex: number; results: ArrayLike<SRResult> }
-interface SR {
-  lang: string; continuous: boolean; interimResults: boolean;
-  onresult: ((e: SREvent) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null;
-  start(): void; stop(): void;
-}
-
-function getSR(): (new () => SR) | null {
+function getSR(): SRCtor | null {
   if (typeof window === "undefined") return null;
-  const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+  const w = window as unknown as { SpeechRecognition?: SRCtor; webkitSpeechRecognition?: SRCtor };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
 export type VoiceEngine = "browser" | "api";
 
-/**
- * Voice capture. Uses the browser Web Speech API (id-ID) when available,
- * otherwise records audio and sends it to api.transcribe() (mock returns sample speech).
- * `continuous` keeps listening and emits each final phrase (Catat Seharian screen).
- */
-export function useVoice({ continuous = false, onFinal }: { continuous?: boolean; onFinal: (text: string) => void }) {
+interface VoiceOptions {
+  continuous?: boolean;
+  browserOnly?: boolean;
+  onFinal: (text: string) => void;
+  onSpeechActivity?: () => void;
+  onStopped?: () => void;
+}
+
+/** Foreground, user-started capture. Web Speech text is kept in memory; audio is not retained. */
+export function useVoice({ continuous = false, browserOnly = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [interim, setInterim] = useState("");
+  const [transcript, setTranscript] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [engine, setEngine] = useState<VoiceEngine>("api");
-  const srRef = useRef<SR | null>(null);
+  const recognizerRef = useRef<ContinuousRecognizer | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const wantRef = useRef(false);
-  const cb = useRef(onFinal);
-  cb.current = onFinal;
+  const sessionRef = useRef(0);
+  const stoppedSessionRef = useRef(0);
+  const liveRef = useRef(new LiveTranscript());
+  const finalCb = useRef(onFinal);
+  const activityCb = useRef(onSpeechActivity);
+  const stoppedCb = useRef(onStopped);
+  finalCb.current = onFinal;
+  activityCb.current = onSpeechActivity;
+  stoppedCb.current = onStopped;
 
   useEffect(() => setEngine(getSR() ? "browser" : "api"), []);
 
-  const startBrowser = useCallback((Ctor: new () => SR) => {
-    const sr = new Ctor();
-    sr.lang = "id-ID";
-    sr.continuous = continuous;
-    sr.interimResults = true;
-    sr.onresult = (e) => {
-      let tmp = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) cb.current(r[0].transcript.trim());
-        else tmp += r[0].transcript;
-      }
-      setInterim(tmp);
-    };
-    sr.onerror = (e) => {
-      if (e.error === "not-allowed") {
-        wantRef.current = false;
-        setError("Izin mikrofon ditolak. Pakai ketik manual.");
-      } else if (e.error !== "no-speech" && e.error !== "aborted") {
-        setError("Suara tidak tertangkap, coba lagi.");
-      }
-    };
-    sr.onend = () => {
-      setInterim("");
-      // Chrome stops after silence; restart while the owner keeps the mic on
-      if (continuous && wantRef.current) {
-        try { sr.start(); return; } catch {}
-      }
-      wantRef.current = false;
-      setListening(false);
-    };
-    srRef.current = sr;
-    sr.start();
-  }, [continuous]);
+  const clearTranscript = useCallback(() => {
+    liveRef.current.clear();
+    recognizerRef.current?.clear();
+    setInterim("");
+    setTranscript("");
+  }, []);
 
-  const startRecorder = useCallback(async () => {
+  const notifyStopped = useCallback((session: number) => {
+    if (session !== sessionRef.current || stoppedSessionRef.current === session) return;
+    stoppedSessionRef.current = session;
+    setInterim("");
+    setListening(false);
+    stoppedCb.current?.();
+  }, []);
+
+  const startBrowser = useCallback((Ctor: SRCtor, session: number) => {
+    const recognizer = new ContinuousRecognizer({
+      Ctor,
+      continuous,
+      onText: (live, nextInterim) => {
+        if (session !== sessionRef.current) return;
+        setInterim(nextInterim);
+        setTranscript(live);
+      },
+      onFinal: (text) => {
+        if (session !== sessionRef.current) return;
+        activityCb.current?.();
+        finalCb.current(text);
+      },
+      onActivity: () => { if (session === sessionRef.current) activityCb.current?.(); },
+      onError: (message) => { if (session === sessionRef.current) setError(message); },
+      onEnd: () => {
+        if (recognizerRef.current === recognizer) recognizerRef.current = null;
+        wantRef.current = false;
+        notifyStopped(session);
+      },
+    });
+    recognizerRef.current = recognizer;
+    recognizer.start();
+  }, [continuous, notifyStopped]);
+
+  const finishRecording = useCallback(async (blob: Blob, session: number) => {
+    setBusy(true);
+    try {
+      const { text } = await api.transcribe(blob);
+      if (session === sessionRef.current && text.trim()) {
+        liveRef.current.appendFinal(text);
+        setTranscript(liveRef.current.value);
+        finalCb.current(text.trim());
+      }
+    } catch (cause) {
+      if (session === sessionRef.current) setError((cause as Error).message);
+    } finally {
+      if (session === sessionRef.current) {
+        setBusy(false);
+        notifyStopped(session);
+      }
+    }
+  }, [notifyStopped]);
+
+  const startRecorder = useCallback(async (session: number) => {
     let stream: MediaStream | null = null;
     try {
       stream = await navigator.mediaDevices?.getUserMedia({ audio: true });
     } catch {
       stream = null;
     }
-    if (!stream || typeof MediaRecorder === "undefined") {
+    if (!stream || typeof MediaRecorder === "undefined" || session !== sessionRef.current) {
       stream?.getTracks().forEach((track) => track.stop());
-      recRef.current = null;
-      if (API_MODE === "live") {
-        wantRef.current = false;
-        setListening(false);
-        setError("Mikrofon tidak tersedia atau izinnya ditolak. Pakai ketik manual.");
-      }
+      setError("Mikrofon tidak tersedia atau izinnya ditolak. Pakai ketik manual.");
+      wantRef.current = false;
+      notifyStopped(session);
       return;
     }
     const chunks: Blob[] = [];
     const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus"].find((type) => MediaRecorder.isTypeSupported(type));
-    const rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 });
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = () => {
-      stream!.getTracks().forEach((t) => t.stop());
-      void finish(new Blob(chunks, { type: rec.mimeType }));
+    const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 });
+    recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+    recorder.onstop = () => {
+      stream?.getTracks().forEach((track) => track.stop());
+      recRef.current = null;
+      void finishRecording(new Blob(chunks, { type: recorder.mimeType }), session);
     };
-    recRef.current = rec;
-    rec.start();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const finish = async (blob: Blob) => {
-    setBusy(true);
-    try {
-      const { text } = await api.transcribe(blob);
-      if (text) cb.current(text);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+    recRef.current = recorder;
+    recorder.start();
+  }, [finishRecording, notifyStopped]);
 
   const start = useCallback(async () => {
+    if (wantRef.current) return;
+    const session = ++sessionRef.current;
+    stoppedSessionRef.current = 0;
+    clearTranscript();
     setError(null);
     wantRef.current = true;
     setListening(true);
     const Ctor = getSR();
     if (Ctor) {
-      try { startBrowser(Ctor); return; } catch {
-        srRef.current = null;
-      }
-    }
-    await startRecorder();
-  }, [startBrowser, startRecorder]);
-
-  const stop = useCallback(() => {
-    wantRef.current = false;
-    setListening(false);
-    setInterim("");
-    if (srRef.current) {
-      srRef.current.stop();
-      srRef.current = null;
+      startBrowser(Ctor, session);
       return;
     }
+    if (browserOnly) {
+      setError("Web Speech tidak tersedia di browser ini. Pakai input ketik; audio tidak akan diunggah.");
+      wantRef.current = false;
+      notifyStopped(session);
+      return;
+    }
+    await startRecorder(session);
+  }, [browserOnly, clearTranscript, notifyStopped, startBrowser, startRecorder]);
+
+  const stop = useCallback(() => {
+    const session = sessionRef.current;
+    wantRef.current = false;
+    if (recognizerRef.current) {
+      recognizerRef.current.stop();
+      return;
+    }
+    if (recRef.current && recRef.current.state !== "inactive") {
+      recRef.current.stop();
+      return;
+    }
+    notifyStopped(session);
+  }, [notifyStopped]);
+
+  useEffect(() => () => {
+    wantRef.current = false;
+    sessionRef.current++;
+    recognizerRef.current?.dispose();
+    recognizerRef.current = null;
     if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
-    else void finish(new Blob());
-    recRef.current = null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => () => { wantRef.current = false; srRef.current?.stop(); }, []);
-
-  return { listening, busy, interim, error, engine, start, stop, toggle: () => (listening ? stop() : start()) };
+  return {
+    listening, busy, interim, transcript, error, engine, start, stop, clearTranscript,
+    toggle: () => (listening ? stop() : start()),
+  };
 }

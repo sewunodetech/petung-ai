@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { InValue, Row } from "@libsql/client";
 import type { Summary, SummaryRange, Transaction } from "../api/types";
 import { getMenu } from "./menu";
@@ -7,7 +7,7 @@ import { database } from "./db";
 import { ApiError, fields } from "./http";
 import { timeKey, txFields, txTypes, validateTransaction } from "./validation";
 
-const columns = "id, type, at, items, total, source, note, transcript, payment_method, created_at";
+const columns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary, catalog";
 const idPattern = /^[a-f0-9]{32}$/;
 
 // Local SQLite uses a synchronous driver. Serialize writes so a waiting lock
@@ -26,23 +26,38 @@ function decode(row: Row): Transaction {
     ...(row.note ? { note: String(row.note) } : {}),
     ...(row.transcript ? { transcript: String(row.transcript) } : {}),
     ...(row.payment_method ? { paymentMethod: row.payment_method as Transaction["paymentMethod"] } : {}),
+    ...(row.review_status ? { reviewStatus: row.review_status as Transaction["reviewStatus"] } : {}),
+    ...(String(row.unmatched || "[]") !== "[]" ? { unmatched: JSON.parse(String(row.unmatched)) } : {}),
+    ...(Number(row.is_demo) ? { isDemo: true } : {}),
+    ...(row.batch_id ? { batchId: String(row.batch_id) } : {}),
+    ...(row.batch_summary ? { batchSummary: String(row.batch_summary) } : {}),
+    ...(String(row.catalog || "[]") !== "[]" ? { catalog: JSON.parse(String(row.catalog)) } : {}),
   };
 }
 
 function values(tx: Transaction): InValue[] {
   return [tx.id, tx.type, tx.at, JSON.stringify(tx.items), tx.total, tx.source,
-    tx.note ?? "", tx.transcript ?? "", tx.paymentMethod ?? "", tx.createdAt, timeKey(tx.at)];
+    tx.note ?? "", tx.transcript ?? "", tx.paymentMethod ?? "", tx.createdAt,
+    tx.reviewStatus ?? "", JSON.stringify(tx.unmatched ?? []), tx.isDemo ? 1 : 0,
+    tx.batchId ?? "", tx.batchSummary ?? "", JSON.stringify(tx.catalog ?? []), timeKey(tx.at)];
 }
 
 export async function createTransaction(body: Record<string, unknown>) {
   return serializeWrite(async () => {
     const menu = await getMenu({ fresh: true });
+    const validated = validateTransaction(body, menu);
     const tx: Transaction = {
-      ...validateTransaction(body, menu),
-      id: randomBytes(16).toString("hex"), createdAt: new Date().toISOString(),
+      ...validated,
+      id: validated.batchId ? createHash("sha256").update(validated.batchId).digest("hex").slice(0, 32) : randomBytes(16).toString("hex"),
+      createdAt: new Date().toISOString(),
     };
     const db = await database();
-    await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, args: values(tx) });
+    if (tx.batchId) {
+      await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${values(tx).map(() => "?").join(",")}) ON CONFLICT(id) DO NOTHING`, args: values(tx) });
+      const existing = await db.execute({ sql: `SELECT ${columns} FROM transactions WHERE id = ?`, args: [tx.id] });
+      return decode(existing.rows[0]);
+    }
+    await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${values(tx).map(() => "?").join(",")})`, args: values(tx) });
     return tx;
   });
 }
@@ -64,7 +79,7 @@ export async function patchTransaction(id: string, patch: Record<string, unknown
       const tx: Transaction = { ...validateTransaction({ ...saved, ...patch }, menu, patch.items === undefined ? saved.items : undefined), id: savedId, createdAt };
       const args = values(tx);
       await transaction.execute({
-        sql: "UPDATE transactions SET type=?, at=?, items=?, total=?, source=?, note=?, transcript=?, payment_method=?, created_at=?, at_utc=? WHERE id=?",
+        sql: "UPDATE transactions SET type=?, at=?, items=?, total=?, source=?, note=?, transcript=?, payment_method=?, created_at=?, review_status=?, unmatched=?, is_demo=?, batch_id=?, batch_summary=?, catalog=?, at_utc=? WHERE id=?",
         args: [...args.slice(1), id],
       });
       await transaction.commit();
@@ -157,7 +172,8 @@ export async function summarize(range: SummaryRange, now = new Date()): Promise<
       coalesce(sum(CASE WHEN type IN ('operasional','staff_meal') THEN total ELSE 0 END),0) AS operational,
       coalesce(sum(CASE WHEN type='staff_meal' THEN total ELSE 0 END),0) AS staff,
       count(CASE WHEN type='sale' THEN 1 END) AS sales
-      FROM transactions WHERE at_utc >= ? AND at_utc < ?`,
+      FROM transactions WHERE at_utc >= ? AND at_utc < ?
+      AND review_status NOT IN ('pending','discarded') AND is_demo=0`,
       args: [timeKey(start.toISOString()), timeKey(new Date(start.getTime() + step * day).toISOString())] };
   }), "read");
   const totals: Summary["totals"] = { revenue: 0, belanjaModal: 0, operasional: 0, profit: 0, saleCount: 0, staffMeals: 0 };

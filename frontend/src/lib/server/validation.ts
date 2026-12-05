@@ -3,7 +3,10 @@ import { ApiError, fields, object } from "./http";
 
 export const txTypes = ["sale", "staff_meal", "belanja_modal", "operasional"] as const;
 const sources = ["kasir", "voice", "receipt", "manual"];
-export const txFields = ["type", "at", "items", "total", "source", "note", "transcript", "paymentMethod"];
+export const txFields = [
+  "type", "at", "items", "total", "source", "note", "transcript", "paymentMethod",
+  "reviewStatus", "unmatched", "isDemo", "batchId", "batchSummary", "catalog",
+];
 
 export function text(value: unknown, max: number, fallback?: string): string {
   if (value === undefined && fallback !== undefined) return fallback;
@@ -52,6 +55,34 @@ export function normalizeItems(value: unknown, menuItems: MenuItem[], canonical 
   return { items, total: Math.round(total) };
 }
 
+export function validateCatalog(value: unknown): MenuItem[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 200) throw new ApiError(400, "catalog harus berisi 1..200 menu aktif");
+  const seen = new Set<string>();
+  return value.map((raw) => {
+    const row = object(raw);
+    fields(row, ["id", "name", "price", "category", "aliases", "active", "archivedAt"]);
+    const id = text(row.id, 100);
+    const name = text(row.name, 200);
+    if (!id.trim() || !name.trim() || seen.has(id) || row.active === false || row.archivedAt !== undefined) {
+      throw new ApiError(400, "catalog aktif tidak valid");
+    }
+    seen.add(id);
+    if (typeof row.price !== "number" || !Number.isInteger(row.price) || row.price < 0 || row.price > 1e9) {
+      throw new ApiError(400, "harga catalog tidak valid");
+    }
+    if (!['nasi', 'lauk', 'sayur', 'minuman', 'tambahan'].includes(String(row.category))) {
+      throw new ApiError(400, "kategori catalog tidak valid");
+    }
+    if (!Array.isArray(row.aliases) || row.aliases.length > 50 || row.aliases.some((alias) => !text(alias, 100).trim())) {
+      throw new ApiError(400, "alias catalog tidak valid");
+    }
+    return {
+      id, name, price: row.price, category: row.category as MenuItem["category"],
+      aliases: row.aliases.map((alias) => text(alias, 100)), active: true,
+    };
+  });
+}
+
 export function validateTransaction(raw: Record<string, unknown>, menu: MenuItem[], savedItems?: LineItem[]): NewTransaction & { total: number } {
   fields(raw, txFields);
   if (!txTypes.includes(raw.type as TxType)) throw new ApiError(400, "type tidak valid");
@@ -62,13 +93,28 @@ export function validateTransaction(raw: Record<string, unknown>, menu: MenuItem
   const transcript = text(raw.transcript, 16000, "");
   const paymentMethod = text(raw.paymentMethod, 16, "");
   if (paymentMethod && paymentMethod !== "tunai" && paymentMethod !== "qris") throw new ApiError(400, "paymentMethod tidak valid");
+  const reviewStatus = text(raw.reviewStatus, 16, "");
+  if (reviewStatus && !["pending", "confirmed", "discarded"].includes(reviewStatus)) throw new ApiError(400, "reviewStatus tidak valid");
+  const batchId = text(raw.batchId, 100, "");
+  const batchSummary = text(raw.batchSummary, 1000, "");
+  const unmatched = raw.unmatched === undefined ? [] : raw.unmatched;
+  if (!Array.isArray(unmatched) || unmatched.length > 100) throw new ApiError(400, "unmatched tidak valid");
+  const unmatchedText = unmatched.map((entry) => text(entry, 1000));
+  if (raw.isDemo !== undefined && typeof raw.isDemo !== "boolean") throw new ApiError(400, "isDemo tidak valid");
+  const catalog = raw.catalog === undefined ? [] : validateCatalog(raw.catalog);
+  if (catalog.length && (raw.source !== "voice" || !batchId)) throw new ApiError(400, "catalog snapshot hanya untuk batch suara");
+  const canonicalMenu = catalog.length ? catalog : menu;
   // Metadata edits preserve the original transaction's historical line items.
   const { items, total } = savedItems
     ? { items: savedItems, total: Math.round(savedItems.reduce((sum, item) => sum + item.qty * item.price, 0)) }
-    : normalizeItems(raw.items, menu);
+    : normalizeItems(raw.items, canonicalMenu);
   return {
     type: raw.type as TxType, at, items, total, source: raw.source as TxSource,
     ...(note ? { note } : {}), ...(transcript ? { transcript } : {}),
     ...(paymentMethod ? { paymentMethod: paymentMethod as Transaction["paymentMethod"] } : {}),
+    ...(reviewStatus ? { reviewStatus: reviewStatus as Transaction["reviewStatus"] } : {}),
+    ...(unmatchedText.length ? { unmatched: unmatchedText } : {}),
+    ...(raw.isDemo ? { isDemo: true } : {}), ...(batchId ? { batchId } : {}),
+    ...(batchSummary ? { batchSummary } : {}), ...(catalog.length ? { catalog } : {}),
   };
 }
