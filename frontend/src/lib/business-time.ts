@@ -14,6 +14,12 @@ function localDate(key: string) {
   return new Date(year, month - 1, day, 0, 0, 0, 0);
 }
 
+export function shiftLocalDateKey(key: string, days: number) {
+  const date = localDate(key);
+  date.setDate(date.getDate() + days);
+  return localDateKey(date);
+}
+
 function minutes(value: string) {
   const [hour, minute] = value.split(":").map(Number);
   return hour * 60 + minute;
@@ -36,4 +42,14 @@ export function businessDateForInstant(now: Date, profile: BusinessHours) {
   const previous = localDate(today);
   previous.setDate(previous.getDate() - 1);
   return localDateKey(previous);
+}
+
+/** Most recent business date whose configured close has already passed. */
+export function latestClosedBusinessDate(now: Date, profile: BusinessHours, notBefore?: Date) {
+  const current = businessDateForInstant(now, profile);
+  const candidates = [current, shiftLocalDateKey(current, -1)];
+  return candidates.find((date) => {
+    const { end } = businessInterval(date, profile);
+    return end <= now && (!notBefore || end >= notBefore);
+  }) ?? null;
 }

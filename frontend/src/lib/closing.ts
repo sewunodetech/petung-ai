@@ -2,9 +2,9 @@
 
 import type { MenuItem, Transaction } from "./api";
 import { getStoreProfile, type StoreProfile } from "./store";
-import { businessDateForInstant, businessInterval } from "./business-time";
+import { businessDateForInstant, businessInterval, latestClosedBusinessDate } from "./business-time";
 
-export { businessDateForInstant, businessInterval, localDateKey } from "./business-time";
+export { businessDateForInstant, businessInterval, latestClosedBusinessDate, localDateKey } from "./business-time";
 
 const DRAFTS_KEY = "petung.close.drafts.v1";
 const SNAPSHOTS_KEY = "petung.close.snapshots.v1";
@@ -69,7 +69,11 @@ export function getCloseSnapshots(): CloseSnapshot[] {
 
 export function ensureCloseDraft(now = new Date(), forceEarly = false) {
   const profile = getStoreProfile();
-  const businessDate = businessDateForInstant(now, profile);
+  const completedAt = profile.completedAt ? new Date(profile.completedAt) : undefined;
+  const businessDate = forceEarly
+    ? businessDateForInstant(now, profile)
+    : latestClosedBusinessDate(now, profile, completedAt);
+  if (!businessDate) return null;
   if (getCloseSnapshots().some((snapshot) => snapshot.businessDate === businessDate)) return null;
   const { end } = businessInterval(businessDate, profile);
   const ready = now >= end;
