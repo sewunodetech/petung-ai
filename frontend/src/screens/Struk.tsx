@@ -63,14 +63,18 @@ export default function Struk() {
         <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFile(e.target.files?.[0])} />
         {!preview ? (
           <div className="dropzone">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />
+            <svg width="120" height="96" viewBox="0 0 120 96" fill="none" aria-hidden>
+              <path d="M30 10h44v70l-5.5-4-5.5 4-5.5-4-5.5 4-5.5-4-5.5 4-5.5-4-5.5 4z" fill="#fff" stroke="var(--ink)" strokeWidth="2.5" strokeLinejoin="round" />
+              <path d="M38 24h28M38 34h20M38 44h24M38 56h28" stroke="var(--muted)" strokeWidth="2.5" strokeLinecap="round" />
+              <rect x="62" y="40" width="48" height="36" rx="10" fill="var(--brand)" />
+              <path d="M76 40l4-6h12l4 6" fill="var(--brand)" />
+              <circle cx="86" cy="58" r="10" fill="#fff" /><circle cx="86" cy="58" r="5" fill="var(--brand)" />
             </svg>
-            <div className="bold">Foto struk belanja</div>
-            <div className="small muted">Nota pasar, toko sembako, atau tulisan tangan. Petung membaca barang dan harganya.</div>
-            <div className="row">
-              <button className="btn btn-primary" onClick={() => fileRef.current?.click()}>Ambil foto</button>
-              <button className="btn btn-ghost" onClick={() => onFile(new Blob(["demo"], { type: "image/png" }))}>Pakai contoh</button>
+            <div className="drop-title">Foto struk belanjanya</div>
+            <div className="small muted">Nota pasar, toko sembako, atau tulisan tangan. Petung yang baca barang dan harganya.</div>
+            <div className="row" style={{ width: "100%" }}>
+              <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => fileRef.current?.click()}>📷 Ambil foto</button>
+              <button className="btn btn-ghost" style={{ flex: 1, background: "#fff" }} onClick={() => onFile(new Blob(["demo"], { type: "image/png" }))}>Contoh</button>
             </div>
           </div>
         ) : (
@@ -83,9 +87,10 @@ export default function Struk() {
         {reading && <div className="card row"><span className="spinner" /> Membaca struk…</div>}
 
         {res && (
-          <section className="card stack" aria-label="Hasil baca struk">
+          <section className="receipt stack" aria-label="Hasil baca struk">
             <div>
-              <div className="bold">{res.merchant}</div>
+              <div className="small muted bold">🧾 STRUK KEBACA</div>
+              <div className="bold" style={{ fontSize: 18 }}>{res.merchant}</div>
               <div className="small muted">{tanggal(res.date)}</div>
             </div>
             <div className="seg" role="radiogroup" aria-label="Jenis pengeluaran">
@@ -94,7 +99,7 @@ export default function Struk() {
             </div>
             <div className="small muted">Periksa dulu, nama dan harga bisa diubah.</div>
             <OrderLines items={res.items} editName editPrice onChange={(items) => setRes({ ...res, items, total: sumItems(items) })} />
-            <div className="row between"><span className="muted">Total</span><span className="total">{rupiah(sumItems(res.items))}</span></div>
+            <div className="row between receipt-total"><span className="bold">Total</span><span className="total">{rupiah(sumItems(res.items))}</span></div>
             <button className="btn btn-primary btn-block" disabled={saving || !res.items.length} onClick={save}>{saving ? "Menyimpan…" : "Simpan pengeluaran"}</button>
           </section>
         )}

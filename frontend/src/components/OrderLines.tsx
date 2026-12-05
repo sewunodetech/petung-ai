@@ -12,24 +12,31 @@ export function OrderLines({
   if (!items.length) return <Empty>Keranjang masih kosong. Sebut pesanan atau ketuk menu</Empty>;
   return (
     <div>
-      {items.map((it, i) => (
+      {items.map((it, i) => editName || editPrice ? (
+        <div className="line line-edit" key={(it.menuId ?? it.name) + i}>
+          {editName ? (
+            <input className="field" value={it.name} aria-label="Nama barang" onChange={(e) => set(i, { name: e.target.value })} />
+          ) : (
+            <div className="bold">{it.name}</div>
+          )}
+          <div className="bold sub">{rupiah(it.qty * it.price)}</div>
+          <div className="row small muted" style={{ minWidth: 0 }}>
+            @ Rp
+            <input className="field num" inputMode="numeric" value={it.price} aria-label="Harga satuan" disabled={!editPrice}
+              onChange={(e) => set(i, { price: Number(e.target.value.replace(/\D/g, "")) || 0 })} />
+            {it.unit && <span>/ {it.unit}</span>}
+          </div>
+          <div className="qty-ctl">
+            <button type="button" className="icon-btn" aria-label={`Kurangi ${it.name}`} onClick={() => set(i, { qty: it.qty - 1 })}>−</button>
+            <span>{it.qty}</span>
+            <button type="button" className="icon-btn" aria-label={`Tambah ${it.name}`} onClick={() => set(i, { qty: it.qty + 1 })}>+</button>
+          </div>
+        </div>
+      ) : (
         <div className="line" key={(it.menuId ?? it.name) + i}>
           <div>
-            {editName ? (
-              <input className="field" value={it.name} aria-label="Nama barang" onChange={(e) => set(i, { name: e.target.value })} />
-            ) : (
-              <div className="bold">{it.name}</div>
-            )}
-            {editPrice ? (
-              <div className="row small muted" style={{ marginTop: 6 }}>
-                @ Rp
-                <input className="field num" inputMode="numeric" value={it.price} aria-label="Harga satuan"
-                  onChange={(e) => set(i, { price: Number(e.target.value.replace(/\D/g, "")) || 0 })} />
-                {it.unit && <span>/ {it.unit}</span>}
-              </div>
-            ) : (
-              <div className="small muted">@ {rupiah(it.price)}</div>
-            )}
+            <div className="bold">{it.name}</div>
+            <div className="small muted">@ {rupiah(it.price)}</div>
           </div>
           <div className="qty-ctl">
             <button type="button" className="icon-btn" aria-label={`Kurangi ${it.name}`} onClick={() => set(i, { qty: it.qty - 1 })}>−</button>
