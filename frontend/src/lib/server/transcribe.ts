@@ -141,11 +141,13 @@ function normalizeUrl(raw?: string) {
   }
 }
 
-/** TRANSCRIBE_PROVIDER=groq|server (default groq); groq without GROQ_API_KEY falls back to server. */
+/** TRANSCRIBE_PROVIDER=server|groq (default server); falls back to the other provider when config is missing. */
 export function resolveProvider(env: Env = process.env): { provider: TranscribeProvider; fallback: boolean; serverUrl: string } {
   const serverUrl = normalizeUrl(env.TRANSCRIBE_SERVER_URL || env.NEXT_PUBLIC_TRANSCRIBE_URL);
-  const wanted = env.TRANSCRIBE_PROVIDER?.trim().toLowerCase() === "server" ? "server" : "groq";
-  if (wanted === "groq" && !env.GROQ_API_KEY?.trim()) return { provider: "server", fallback: true, serverUrl };
+  const hasGroqKey = Boolean(env.GROQ_API_KEY?.trim());
+  const wanted: TranscribeProvider = env.TRANSCRIBE_PROVIDER?.trim().toLowerCase() === "groq" ? "groq" : "server";
+  if (wanted === "server" && !serverUrl && hasGroqKey) return { provider: "groq", fallback: true, serverUrl };
+  if (wanted === "groq" && !hasGroqKey) return { provider: "server", fallback: true, serverUrl };
   return { provider: wanted, fallback: false, serverUrl };
 }
 
@@ -192,11 +194,28 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
     return fetcher(serverUrl, { method: "POST", body, signal: AbortSignal.timeout(120_000) });
   };
 
+  const hasGroqKey = Boolean(env.GROQ_API_KEY?.trim());
   let usedProvider: TranscribeProvider = provider;
   let usedFallback = fallback;
   let res: Response;
   try {
-    if (provider === "groq") {
+    if (provider === "server") {
+      if (!serverUrl) return json({ error: "Server transkripsi belum dikonfigurasi. Pakai ketik manual.", provider }, 503);
+      try {
+        res = await callServer();
+        if (!res.ok && hasGroqKey && (res.status === 429 || res.status >= 500)) {
+          await res.body?.cancel().catch(() => undefined);
+          usedProvider = "groq";
+          usedFallback = true;
+          res = await callGroq();
+        }
+      } catch (serverError) {
+        if (!hasGroqKey) throw serverError;
+        usedProvider = "groq";
+        usedFallback = true;
+        res = await callGroq();
+      }
+    } else {
       try {
         res = await callGroq();
         if (!res.ok && serverUrl && (res.status === 429 || res.status >= 500)) {
@@ -211,9 +230,6 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
         usedFallback = true;
         res = await callServer();
       }
-    } else {
-      if (!serverUrl) return json({ error: "Server transkripsi belum dikonfigurasi. Pakai ketik manual.", provider }, 503);
-      res = await callServer();
     }
   } catch (cause) {
     return json({ error: `Transkripsi tidak terhubung (${usedProvider}): ${(cause as Error).message}`, provider: usedProvider }, 502, { "X-Transcribe-Provider": usedProvider });
