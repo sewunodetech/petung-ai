@@ -103,10 +103,10 @@ export default function Owner() {
               <button type="button" role="radio" aria-checked={forceStaff} className={forceStaff ? "on" : ""} onClick={() => setForceStaff(true)}>Konsumsi karyawan</button>
             </div>
           </div>
-          <div className="row" style={{ flexWrap: "wrap" }}>
-            <span className="small muted bold">Coba ketuk:</span>
+          <div className="row" style={{ flexWrap: "nowrap", overflowX: "auto", gap: 6, scrollbarWidth: "none" }}>
+            <span className="small muted bold" style={{ flex: "none" }}>Coba:</span>
             {SAMPLES.slice(0, 3).map((s) => (
-              <button key={s} className="btn btn-ghost small" style={{ minHeight: 36, padding: "6px 10px" }} onClick={() => record(s)}>“{s}”</button>
+              <button key={s} className="btn btn-ghost small" style={{ minHeight: 32, padding: "4px 10px", flex: "none", maxWidth: 220, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} onClick={() => record(s)}>“{s}”</button>
             ))}
           </div>
         </section>
