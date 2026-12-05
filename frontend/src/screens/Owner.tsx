@@ -7,6 +7,7 @@ import { api, type LineItem, type OwnerBatchResult, type OwnerBatchTransaction, 
 import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { VoiceDebugOverlay } from "@/components/VoiceDebugOverlay";
+import { appendDevLog } from "@/lib/dev-log";
 import { logVoiceDebug } from "@/lib/voice-debug";
 import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
@@ -99,6 +100,15 @@ export default function Owner() {
     // 0ms pre-filter: skip pure ambient chatter ("permisi", "makasih", "hahaha") without calling LLM.
     if (isPureChatter(batch.transcript)) {
       logVoiceDebug(`skip pure chatter (${batch.transcript.length} chars)`);
+      appendDevLog({
+        stage: "ai",
+        screen: "catat",
+        status: "ignored",
+        engine: "chatter-skip",
+        latencyMs: 0,
+        transcript: batch.transcript,
+        outcome: "Dilewati 0ms (obrolan/sapaan murni)",
+      });
       commitBatches((current) => current.map((item) => item.id === batchId ? {
         ...item, status: "ignored", summary: "Bukan transaksi", error: undefined,
       } : item));
@@ -126,6 +136,7 @@ export default function Owner() {
       const started = Date.now();
       let result: OwnerBatchResult;
       let usedLocalFallback = false;
+      let aiErrorMsg = "";
       try {
         result = await api.summarizeOwnerBatch({
           batchId,
@@ -135,10 +146,22 @@ export default function Owner() {
         });
         logVoiceDebug(`summarize ok ${Date.now() - started}ms, ${result.items.length} items, ${result.unmatched.length} unmatched${result.duplicateOfId ? `, dup=${result.duplicateOfId}` : ""}`);
       } catch (aiError) {
-        logVoiceDebug(`AI unavailable (${(aiError as Error).message}), using local parser fallback`);
+        aiErrorMsg = (aiError as Error).message || "AI gagal";
+        logVoiceDebug(`AI unavailable (${aiErrorMsg}), using local parser fallback`);
         result = summarizeLocally(batchId, batch.transcript, activeCatalog);
         usedLocalFallback = true;
       }
+      const latencyMs = Date.now() - started;
+      const aiSnapshot = {
+        summary: result.summary,
+        kind: result.kind,
+        paymentMethod: result.paymentMethod,
+        duplicateOfId: result.duplicateOfId,
+        items: result.items,
+        unmatched: result.unmatched,
+        total: result.total,
+        transactionCount: result.transactions?.length,
+      };
       commitBatches((current) => current.map((item) => item.id === batchId ? {
         ...item, summary: result.summary, items: result.items, unmatched: result.unmatched,
       } : item));
@@ -151,6 +174,16 @@ export default function Owner() {
           setList((current) => current.map((item) => item.id === updated.id ? updated : item));
           showToast(`Pembayaran dicatat: ${result.paymentMethod === "qris" ? "QRIS" : "Tunai"}`);
         }
+        appendDevLog({
+          stage: "ai",
+          screen: "catat",
+          status: "ignored",
+          engine: "llm",
+          latencyMs,
+          transcript: batch.transcript,
+          aiResult: aiSnapshot,
+          outcome: `Konfirmasi ulang transaksi ${result.duplicateOfId}${result.paymentMethod ? ` (update ${result.paymentMethod})` : ""}`,
+        });
         commitBatches((current) => current.map((item) => item.id === batchId ? {
           ...item, status: "ignored", transactionId: result.duplicateOfId, error: undefined,
         } : item));
@@ -171,12 +204,34 @@ export default function Owner() {
       const savable = drafts.filter((draft) => draft.items.length > 0);
       if (!savable.length) {
         if (!result.unmatched.length) {
+          appendDevLog({
+            stage: "ai",
+            screen: "catat",
+            status: usedLocalFallback ? "fallback" : "ignored",
+            engine: usedLocalFallback ? "local-fallback" : "llm",
+            latencyMs,
+            transcript: batch.transcript,
+            aiResult: aiSnapshot,
+            error: aiErrorMsg || undefined,
+            outcome: "Diabaikan (AI menilai bukan transaksi / tidak ada menu cocok)",
+          });
           // Ambient non-transaction chatter (greetings, small talk) — ignore quietly without error noise.
           commitBatches((current) => current.map((item) => item.id === batchId ? {
             ...item, status: "ignored", summary: result.summary || "Bukan transaksi", error: undefined,
           } : item));
           return;
         }
+        appendDevLog({
+          stage: "ai",
+          screen: "catat",
+          status: "error",
+          engine: usedLocalFallback ? "local-fallback" : "llm",
+          latencyMs,
+          transcript: batch.transcript,
+          aiResult: aiSnapshot,
+          error: aiErrorMsg || `Tidak ada menu cocok (unmatched: ${result.unmatched.join(", ")})`,
+          outcome: "Masuk Antrean ucapan (Perlu dipilih manual)",
+        });
         throw new Error(usedLocalFallback
           ? `Belum ada di menu: ${result.unmatched.join(", ")}. Pilih manual atau tambahkan.`
           : `Belum ada di menu: ${result.unmatched.join(", ")}. Pilih menu manual atau coba lagi.`);
@@ -211,6 +266,19 @@ export default function Owner() {
 
       const pendingCount = created.filter((tx) => tx.reviewStatus === "pending").length;
       const totalSaved = created.reduce((sum, tx) => sum + tx.total, 0);
+      appendDevLog({
+        stage: "ai",
+        screen: "catat",
+        status: usedLocalFallback ? "fallback" : "ok",
+        engine: usedLocalFallback ? "local-fallback" : "llm",
+        latencyMs,
+        transcript: batch.transcript,
+        aiResult: aiSnapshot,
+        error: aiErrorMsg || undefined,
+        outcome: pendingCount > 0
+          ? `Tersimpan ${created.length} transaksi (${pendingCount} perlu dicek)`
+          : `Otomatis tercatat (${created.length} transaksi, ${rupiah(totalSaved)})`,
+      });
       if (pendingCount === 0) {
         showToast(created.length > 1
           ? `${created.length} transaksi tercatat (${rupiah(totalSaved)})`

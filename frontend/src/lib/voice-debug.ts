@@ -1,4 +1,5 @@
 import type { RecognizerStats } from "./continuous-recognition";
+import { isDevMode } from "./dev-log";
 
 export interface VadDebugStats { engine: string; provider: string; level: number; utterances: number; pending: number; lastUpload: string; lastLatencyMs: number | null }
 export interface VoiceDebugState { lines: string[]; stats: RecognizerStats | null; vad: VadDebugStats | null }
@@ -8,8 +9,7 @@ let state: VoiceDebugState = { lines: [], stats: null, vad: null };
 const listeners = new Set<() => void>();
 
 export function voiceDebugEnabled() {
-  if (typeof window === "undefined") return false;
-  try { return new URLSearchParams(window.location.search).get("debug") === "1"; } catch { return false; }
+  return isDevMode();
 }
 
 export function recordVoiceDebug(event: string, stats?: RecognizerStats) {

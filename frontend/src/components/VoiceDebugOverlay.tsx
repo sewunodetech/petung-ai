@@ -1,16 +1,27 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { getVoiceDebug, subscribeVoiceDebug, voiceDebugEnabled } from "@/lib/voice-debug";
+import { isDevMode, subscribeDevLog } from "@/lib/dev-log";
+import { getVoiceDebug, subscribeVoiceDebug } from "@/lib/voice-debug";
 
 const EMPTY = { lines: [], stats: null, vad: null };
 
-/** Inline diagnostics are accessible on phones without a console or URL edits. */
+/** Shown only when Dev Mode is enabled in Settings (or ?debug=1), keeping cashier UI clean. */
 export function VoiceDebugOverlay() {
-  const [enabled, setEnabled] = useState(false);
+  const [devMode, setDevMode] = useState(false);
+  const [open, setOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
-  useEffect(() => setEnabled(voiceDebugEnabled()), []);
+
+  useEffect(() => {
+    const sync = () => setDevMode(isDevMode());
+    sync();
+    return subscribeDevLog(sync);
+  }, []);
+
   const state = useSyncExternalStore(subscribeVoiceDebug, getVoiceDebug, () => EMPTY);
+  if (!devMode) return null;
+
   const stats = state.stats;
   const report = [
     typeof navigator === "undefined" ? "" : navigator.userAgent,
@@ -19,6 +30,7 @@ export function VoiceDebugOverlay() {
     `sessions ${stats?.sessions ?? 0} · restarts ${stats?.restarts ?? 0} · results ${stats?.results ?? 0} · errors ${stats?.errors ?? 0} · watchdog ${stats?.watchdogs ?? 0}`,
     ...state.lines,
   ].join("\n");
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(report);
@@ -27,14 +39,18 @@ export function VoiceDebugOverlay() {
       setCopyStatus("Tekan lama teks log di bawah untuk menyalinnya.");
     }
   };
+
   return (
     <div className="stack" style={{ gap: 8 }}>
-      <button type="button" className="btn btn-ghost small" aria-expanded={enabled} aria-controls="voice-diagnostics" onClick={() => setEnabled((value) => !value)}>
-        {enabled ? "Tutup diagnostik suara" : "Diagnostik suara"}
-      </button>
-      {enabled && (
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="btn btn-ghost small" style={{ flex: 1 }} aria-expanded={open} aria-controls="voice-diagnostics" onClick={() => setOpen((value) => !value)}>
+          {open ? "Tutup diagnostik" : "Diagnostik live (Dev)"}
+        </button>
+        <Link className="btn btn-soft small compact-btn" href="/settings#dev-logs">Log AI</Link>
+      </div>
+      {open && (
         <section id="voice-diagnostics" className="stack" aria-label="Diagnostik suara" style={{ gap: 8 }}>
-          <div className="small muted">Mulai mic dan bicara, lalu salin log untuk memeriksa pengenalan suara.</div>
+          <div className="small muted">Mulai mic dan bicara, lalu salin log atau lihat detail Transcribe & AI di Pengaturan.</div>
           <textarea className="field" aria-label="Log diagnostik suara" readOnly value={report} rows={8}
             style={{ width: "100%", fontFamily: "monospace", fontSize: 12, resize: "vertical" }} />
           <button type="button" className="btn btn-soft" onClick={copy}>Salin log</button>

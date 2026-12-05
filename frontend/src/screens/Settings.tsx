@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { api, type MenuCategory, type MenuItem } from "@/lib/api";
-import { rupiah } from "@/lib/format";
+import { clearDevLogs, getDevLogs, isDevMode, setDevMode, subscribeDevLog, type DevLogEntry } from "@/lib/dev-log";
+import { jam, rupiah } from "@/lib/format";
 import { CATEGORY_LABEL, MENU_PRESETS, type MenuPreset } from "@/lib/menu";
 import { getCatalog, getStoreProfile, hydrateCatalogFromServer, newCatalogId, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
 
@@ -19,13 +20,22 @@ export default function Settings() {
   const [aliasesText, setAliasesText] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  const [devMode, setDevModeState] = useState(false);
+  const [devLogs, setDevLogs] = useState<DevLogEntry[]>([]);
+  const [logFilter, setLogFilter] = useState<"all" | "issues" | "transcribe" | "ai">("all");
   const toast = useToast();
 
   useEffect(() => {
     setProfile(getStoreProfile());
     setCatalog(getCatalog());
+    setDevModeState(isDevMode());
+    setDevLogs(getDevLogs());
     void hydrateCatalogFromServer(() => api.getMenu({ includeArchived: true })).then(() => {
       setCatalog(getCatalog());
+    });
+    return subscribeDevLog(() => {
+      setDevModeState(isDevMode());
+      setDevLogs(getDevLogs());
     });
   }, []);
 
@@ -106,6 +116,29 @@ export default function Settings() {
     return catalog.filter((item) => item.name.toLowerCase().includes(q) || item.aliases.some((a) => a.toLowerCase().includes(q)));
   }, [catalog, search]);
 
+  const filteredLogs = useMemo(() => devLogs.filter((entry) => {
+    if (logFilter === "issues") return entry.status === "error" || entry.status === "ignored" || entry.status === "dropped" || entry.status === "fallback";
+    if (logFilter === "transcribe") return entry.stage === "transcribe";
+    if (logFilter === "ai") return entry.stage === "ai";
+    return true;
+  }), [devLogs, logFilter]);
+
+  const toggleDevMode = () => {
+    const next = !devMode;
+    setDevMode(next);
+    setDevModeState(next);
+    toast.show(next ? "Mode Pengembang aktif · log Transcribe & AI mulai direkam" : "Mode Pengembang dimatikan");
+  };
+
+  const copyDevLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(filteredLogs, null, 2));
+      toast.show(`${filteredLogs.length} entri log disalin (JSON)`);
+    } catch {
+      toast.show("Gagal menyalin log");
+    }
+  };
+
   if (!profile) return <div className="skeleton" aria-label="Memuat pengaturan" />;
 
   return (
@@ -173,6 +206,83 @@ export default function Settings() {
             </div>
           ))}
         </div>
+      </section>
+
+      <section id="dev-logs" className="card stack">
+        <div className="row between">
+          <div>
+            <div className="section-title" style={{ margin: 0 }}>Mode Pengembang (Dev Mode)</div>
+            <p className="small muted">Rekam hasil transcribe mentah, respons AI, dan alasan gagal/diabaikan (tersimpan lokal di perangkat).</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={devMode}
+            aria-label="Aktifkan Mode Pengembang"
+            className={`switch ${devMode ? "on" : ""}`}
+            onClick={toggleDevMode}
+          />
+        </div>
+        {devMode && (
+          <div className="stack" style={{ gap: 10 }}>
+            <div className="chip-row">
+              {([
+                ["all", `Semua (${devLogs.length})`],
+                ["issues", "Gagal / Diabaikan"],
+                ["transcribe", "Transcribe"],
+                ["ai", "AI / LLM"],
+              ] as const).map(([key, label]) => (
+                <button key={key} type="button" className={`chip ${logFilter === key ? "on" : ""}`} onClick={() => setLogFilter(key)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn btn-soft compact-btn" style={{ flex: 1 }} disabled={!filteredLogs.length} onClick={() => void copyDevLogs()}>
+                Salin log JSON
+              </button>
+              <button type="button" className="btn btn-ghost compact-btn" disabled={!devLogs.length} onClick={() => { clearDevLogs(); toast.show("Log dibersihkan"); }}>
+                Bersihkan
+              </button>
+            </div>
+            {filteredLogs.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>Belum ada log. Coba nyalakan mic di Catat atau Kasir untuk mulai merekam.</p>
+            ) : (
+              <div className="stack" style={{ maxHeight: 420, overflowY: "auto", gap: 8 }}>
+                {filteredLogs.slice(0, 40).map((entry) => (
+                  <article key={entry.id} style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 10, display: "grid", gap: 4, background: "#fafafa" }}>
+                    <div className="row between small">
+                      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                        <span className={`tag ${entry.stage === "transcribe" ? "tag-modal" : "tag-ops"}`}>
+                          {entry.stage === "transcribe" ? "STT" : `AI${entry.screen ? ` · ${entry.screen}` : ""}`}
+                        </span>
+                        <span className={`tag ${entry.status === "ok" ? "tag-sale" : entry.status === "error" ? "batch-status is-failed" : "tag-review"}`}>
+                          {entry.status.toUpperCase()}
+                        </span>
+                        {entry.provider && <span className="muted">{entry.provider}</span>}
+                        {entry.engine && <span className="muted">{entry.engine}</span>}
+                      </div>
+                      <span className="muted">{jam(entry.at)}{entry.latencyMs !== undefined ? ` · ${entry.latencyMs}ms` : ""}</span>
+                    </div>
+                    {entry.outcome && <div className="small bold">{entry.outcome}</div>}
+                    {entry.transcript && <div className="small" style={{ fontFamily: "monospace", wordBreak: "break-word" }}>Teks: “{entry.transcript}”</div>}
+                    {entry.droppedText && <div className="small warning-text" style={{ fontFamily: "monospace" }}>Dropped: “{entry.droppedText}”</div>}
+                    {entry.aiResult && (
+                      <div className="small muted" style={{ fontFamily: "monospace", wordBreak: "break-word" }}>
+                        {entry.aiResult.summary ? `Summary: ${entry.aiResult.summary} | ` : ""}
+                        Items: {entry.aiResult.items?.length ? entry.aiResult.items.map((i) => `${i.name}×${i.qty}`).join(", ") : "-"}
+                        {entry.aiResult.unmatched?.length ? ` | Unmatched: ${entry.aiResult.unmatched.join(", ")}` : ""}
+                        {entry.aiResult.paymentMethod ? ` | Bayar: ${entry.aiResult.paymentMethod}` : ""}
+                        {entry.aiResult.duplicateOfId ? ` | DupOf: ${entry.aiResult.duplicateOfId}` : ""}
+                      </div>
+                    )}
+                    {entry.error && <div className="field-error small">{entry.error}</div>}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {editing && (

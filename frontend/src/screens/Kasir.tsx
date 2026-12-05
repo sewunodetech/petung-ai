@@ -10,6 +10,7 @@ import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { getActiveCatalog, hydrateCatalogFromServer, subscribeStore } from "@/lib/store";
 import { parseOrderText } from "@/lib/parse";
+import { appendDevLog } from "@/lib/dev-log";
 import { hasCorrectionOrNuance } from "@/lib/unmatched";
 
 const EXAMPLE = "Nasi 2, rendang 1, perkedel 2, kuah gulai 1";
@@ -54,20 +55,36 @@ export default function Kasir() {
     if (!text.trim()) return;
     setHeard(text);
     setPending((count) => count + 1);
+    const started = Date.now();
     try {
       const activeCatalog = getActiveCatalog();
       let result = parseOrderText(text, activeCatalog);
+      let engine: "local" | "llm" | "local-fallback" = "local";
+      let aiErr = "";
       // If local parser left unmatched words or the utterance contains self-correction/nuance, ask LLM in live mode.
       if ((result.unmatched.length > 0 || hasCorrectionOrNuance(text)) && API_MODE === "live") {
         try {
           const aiResult = await api.parseOrder(text, "kasir");
           if (hasCorrectionOrNuance(text) || aiResult.items.length > result.items.length || aiResult.unmatched.length < result.unmatched.length) {
             result = aiResult;
+            engine = "llm";
           }
-        } catch {
-          // Keep instant local parse result without showing an error.
+        } catch (cause) {
+          engine = "local-fallback";
+          aiErr = (cause as Error).message || "AI gagal";
         }
       }
+      appendDevLog({
+        stage: "ai",
+        screen: "kasir",
+        status: !result.items.length ? "error" : engine === "local-fallback" ? "fallback" : "ok",
+        engine,
+        latencyMs: Date.now() - started,
+        transcript: text,
+        aiResult: { kind: result.kind, items: result.items, unmatched: result.unmatched, total: result.total },
+        error: aiErr || undefined,
+        outcome: result.items.length ? `Masuk keranjang (${result.items.length} menu)` : "Tidak ada menu yang cocok",
+      });
       setCart((c) => mergeItems(c, result.items));
       setUnmatched(result.unmatched);
       if (!result.items.length) toast.show("Menu belum ketemu, ketuk manual atau pakai + Item bebas");

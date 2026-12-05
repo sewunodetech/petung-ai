@@ -1,3 +1,4 @@
+import { appendDevLog } from "../dev-log";
 import { validateOwnerBatchResult } from "../voice-batches";
 import type { PetungApi } from "./types";
 
@@ -52,19 +53,63 @@ export const liveApi: PetungApi = {
   saveMenu: (items) => req("/v1/menu", json({ items }, "PUT")),
   transcribe: async (audio, options) => {
     if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
+    const started = Date.now();
     const fd = new FormData();
     fd.append("audio", audio, audioName(audio.type));
     if (options?.hint?.trim()) fd.append("prompt", options.hint.trim().slice(0, 600));
-    const res = await fetch(`${BASE}/v1/transcribe`, { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
-    const body = await res.json().catch(() => null) as { text?: unknown; language?: string; provider?: string; fallback?: boolean; error?: string } | null;
+    let res: Response;
+    try {
+      res = await fetch(`${BASE}/v1/transcribe`, { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
+    } catch (cause) {
+      appendDevLog({
+        stage: "transcribe",
+        status: "error",
+        latencyMs: Date.now() - started,
+        audioBytes: audio.size,
+        error: (cause as Error).message || "Koneksi transkripsi gagal",
+        outcome: "Gagal menghubungi endpoint transkripsi",
+      });
+      throw cause;
+    }
+    const latencyMs = Date.now() - started;
+    const body = await res.json().catch(() => null) as { text?: unknown; dropped?: string; language?: string; provider?: string; fallback?: boolean; error?: string } | null;
     if (!res.ok) {
       const error = new Error(typeof body?.error === "string" ? body.error : `API ${res.status}`) as TranscribeError;
       error.status = res.status;
       const retryAfter = Number(res.headers.get("retry-after"));
       if (Number.isFinite(retryAfter) && retryAfter >= 0) error.retryAfterMs = Math.min(retryAfter, 60) * 1000;
+      appendDevLog({
+        stage: "transcribe",
+        status: "error",
+        latencyMs,
+        provider: body?.provider,
+        audioBytes: audio.size,
+        error: `HTTP ${res.status}: ${error.message}`,
+        outcome: "Server transkripsi mengembalikan error",
+      });
       throw error;
     }
-    if (typeof body?.text !== "string" || !body.text.trim()) throw new Error("Suara tidak terdeteksi.");
+    if (typeof body?.text !== "string" || !body.text.trim()) {
+      appendDevLog({
+        stage: "transcribe",
+        status: "dropped",
+        latencyMs,
+        provider: body?.provider,
+        audioBytes: audio.size,
+        droppedText: body?.dropped,
+        outcome: body?.dropped ? `Dibuang filter halusinasi: "${body.dropped}"` : "Suara kosong / tidak terdeteksi",
+      });
+      throw new Error("Suara tidak terdeteksi.");
+    }
+    appendDevLog({
+      stage: "transcribe",
+      status: "ok",
+      latencyMs,
+      provider: body.fallback ? `${body.provider ?? "server"} (fallback)` : body.provider,
+      audioBytes: audio.size,
+      transcript: body.text,
+      outcome: "Transkrip diterima",
+    });
     return { text: body.text, language: body.language ?? "id-ID", provider: body.provider, fallback: body.fallback };
   },
   parseOrder: (text, context) => req("/v1/orders/parse", json({ text, context })),
