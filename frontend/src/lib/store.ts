@@ -11,6 +11,7 @@ export interface StoreProfile {
   name: string;
   openingTime: string;
   closingTime: string;
+  whatsappNumber?: string;
   onboardingComplete: boolean;
   completedAt?: string;
 }
@@ -19,8 +20,24 @@ export const DEFAULT_PROFILE: StoreProfile = {
   name: "",
   openingTime: "07:00",
   closingTime: "21:00",
+  whatsappNumber: "",
   onboardingComplete: false,
 };
+
+/** Normalizes Indonesian phone numbers ("0812-3456-7890", "+62 812...") into wa.me format ("6281234567890"). */
+export function formatWhatsAppPhone(raw?: string): string {
+  const digits = (raw ?? "").replace(/\D+/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("8")) return `62${digits}`;
+  return digits;
+}
+
+export function buildWhatsAppUrl(text: string, phone?: string): string {
+  const normalized = formatWhatsAppPhone(phone);
+  const encoded = encodeURIComponent(text);
+  return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
 
 function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;

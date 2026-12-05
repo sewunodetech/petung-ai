@@ -14,7 +14,7 @@ import {
   type ClosingDaySummary,
 } from "@/lib/closing";
 import { rupiah, tanggal } from "@/lib/format";
-import { getStoreProfile, subscribeStore } from "@/lib/store";
+import { buildWhatsAppUrl, getStoreProfile, subscribeStore } from "@/lib/store";
 
 export function CloseScheduler() {
   const pathname = usePathname();
@@ -24,7 +24,6 @@ export function CloseScheduler() {
   const [summary, setSummary] = useState<ClosingDaySummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
   const loadedKeyRef = useRef("");
 
   const loadSummary = useCallback(async (businessDate: string) => {
@@ -82,7 +81,6 @@ export function CloseScheduler() {
     if (!activeDate) return;
     dismissCloseOverlay(activeDate, closingTime);
     setActiveDate(null);
-    setCopied(false);
   }, [activeDate, closingTime]);
 
   useEffect(() => {
@@ -101,15 +99,10 @@ export function CloseScheduler() {
     router.push("/close");
   };
 
-  const copyRecap = async () => {
+  const sendWhatsApp = () => {
     if (!summary) return;
-    try {
-      await navigator.clipboard.writeText(buildClosingWhatsAppRecap(summary));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError("Gagal menyalin ke clipboard");
-    }
+    const url = buildWhatsAppUrl(buildClosingWhatsAppRecap(summary), getStoreProfile().whatsappNumber);
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const dateLabel = tanggal(`${activeDate}T12:00:00+07:00`);
@@ -191,8 +184,8 @@ export function CloseScheduler() {
             Lanjut Tutup Hari &amp; Cek Stok
           </button>
           <div className="close-overlay-subactions">
-            <button type="button" className="btn btn-soft compact-btn" disabled={!summary} onClick={() => void copyRecap()}>
-              {copied ? "Rekap tersalin!" : "Salin Rekap WA"}
+            <button type="button" className="btn btn-soft compact-btn" disabled={!summary} onClick={sendWhatsApp}>
+              Kirim ke WhatsApp
             </button>
             <button type="button" className="btn btn-ghost compact-btn" onClick={dismiss}>
               Nanti dulu

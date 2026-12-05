@@ -151,7 +151,12 @@ export default function Settings() {
         <form className="stack" onSubmit={(event) => {
           event.preventDefault();
           if (!profile.name.trim()) return toast.show("Nama toko belum diisi");
-          saveStoreProfile({ ...profile, name: profile.name.trim(), onboardingComplete: true });
+          saveStoreProfile({
+            ...profile,
+            name: profile.name.trim(),
+            whatsappNumber: (profile.whatsappNumber ?? "").trim(),
+            onboardingComplete: true,
+          });
           toast.show("Pengaturan toko tersimpan");
         }}>
           <label className="field-label" htmlFor="settings-store-name">Nama toko</label>
@@ -165,6 +170,18 @@ export default function Settings() {
               <label className="field-label" htmlFor="settings-close">Jam tutup</label>
               <input id="settings-close" className="field" type="time" value={profile.closingTime} onChange={(event) => setProfile({ ...profile, closingTime: event.target.value })} />
             </div>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="settings-wa">Nomor WhatsApp laporan</label>
+            <input
+              id="settings-wa"
+              className="field"
+              type="tel"
+              inputMode="tel"
+              placeholder="081234567890"
+              value={profile.whatsappNumber ?? ""}
+              onChange={(event) => setProfile({ ...profile, whatsappNumber: event.target.value })}
+            />
           </div>
           <button className="btn btn-primary btn-block" type="submit">Simpan profil</button>
         </form>

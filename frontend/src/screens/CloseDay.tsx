@@ -10,7 +10,7 @@ import {
   needsVoiceReview, saveCloseDraft, type CloseDraft, type CloseSnapshot, type StockCount,
 } from "@/lib/closing";
 import { rupiah, tanggal } from "@/lib/format";
-import { getCatalog, getStoreProfile, hydrateCatalogFromServer, type StoreProfile } from "@/lib/store";
+import { buildWhatsAppUrl, getCatalog, getStoreProfile, hydrateCatalogFromServer, type StoreProfile } from "@/lib/store";
 
 const EMPTY_STOCK: StockCount = { opening: null, restock: null, physicalClosing: null };
 
@@ -133,19 +133,15 @@ export default function CloseDay() {
     }
   };
 
-  const copySnapshot = async (snap: CloseSnapshot) => {
+  const sendSnapshotWhatsApp = (snap: CloseSnapshot) => {
     const lines = [
       `*Tutup Hari ${snap.storeName} · ${tanggal(snap.openedAt)}*`,
       `Penjualan: ${rupiah(snap.revenue)} (${snap.saleCount} transaksi)`,
       ...(snap.staffMealValue > 0 ? [`Konsumsi karyawan: ${rupiah(snap.staffMealValue)}`] : []),
       ...(tunaiTotal > 0 || qrisTotal > 0 ? [`Tunai: ${rupiah(tunaiTotal)} · QRIS: ${rupiah(qrisTotal)}`] : []),
     ];
-    try {
-      await navigator.clipboard.writeText(lines.join("\n"));
-      toast.show("Rekap disalin ke clipboard");
-    } catch {
-      toast.show("Gagal menyalin otomatis");
-    }
+    const url = buildWhatsAppUrl(lines.join("\n"), getStoreProfile().whatsappNumber);
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   if (loading) return <div className="stack" aria-label="Memuat tutup hari"><div className="skeleton" /><div className="skeleton skel-row" /></div>;
@@ -160,7 +156,7 @@ export default function CloseDay() {
           <div className="close-kpis"><div><span>Penjualan</span><strong>{rupiah(snapshot.revenue)}</strong></div><div><span>Transaksi</span><strong>{snapshot.saleCount}</strong></div></div>
           <p className="small muted">Dikonfirmasi {new Date(snapshot.confirmedAt).toLocaleString("id-ID")}. Jika ada transaksi tambahan, Anda tetap bisa memperbarui rekap.</p>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn btn-soft" style={{ flex: 1 }} onClick={() => void copySnapshot(snapshot)}>Salin rekap WA</button>
+            <button type="button" className="btn btn-soft" style={{ flex: 1 }} onClick={() => sendSnapshotWhatsApp(snapshot)}>Kirim ke WhatsApp</button>
             <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setReopening(true)}>Perbarui rekap</button>
           </div>
         </section>

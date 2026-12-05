@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { businessDateForInstant, businessInterval, latestClosedBusinessDate } from "../src/lib/business-time.ts";
 import { buildClosingWhatsAppRecap, summarizeClosingDay } from "../src/lib/closing.ts";
+import { buildWhatsAppUrl, formatWhatsAppPhone } from "../src/lib/store.ts";
 import type { Transaction } from "../src/lib/api/types.ts";
 
 const at = (year: number, month: number, day: number, hour: number, minute = 0) => new Date(year, month - 1, day, hour, minute);
@@ -78,4 +79,10 @@ test("summarizeClosingDay aggregates revenue, payment split, expenses, pending v
   assert.match(wa, /Warung Maju/);
   assert.match(wa, /Laba bersih/);
   assert.match(wa, /Nasi Putih ×5/);
+
+  assert.equal(formatWhatsAppPhone("081234567890"), "6281234567890");
+  assert.equal(formatWhatsAppPhone("+62 812-3456-7890"), "6281234567890");
+  assert.equal(formatWhatsAppPhone(""), "");
+  assert.equal(buildWhatsAppUrl("Halo", "081234567890"), "https://wa.me/6281234567890?text=Halo");
+  assert.equal(buildWhatsAppUrl("Halo", ""), "https://wa.me/?text=Halo");
 });

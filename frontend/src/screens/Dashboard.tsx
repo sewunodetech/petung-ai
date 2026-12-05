@@ -7,7 +7,7 @@ import { LoadMore, usePaged } from "@/components/LoadMore";
 import { useToast } from "@/components/Toast";
 import Link from "next/link";
 import { ensureCloseDraft } from "@/lib/closing";
-import { getStoreProfile } from "@/lib/store";
+import { buildWhatsAppUrl, getStoreProfile } from "@/lib/store";
 
 function buildWhatsAppSummary(data: Summary, storeName: string): string {
   const period = data.range === "daily" ? "7 Hari Terakhir" : "2 Minggu Terakhir";
@@ -74,14 +74,10 @@ export default function Dashboard() {
   const rows = usePaged(data ? [...data.buckets].reverse() : [], 8, 10);
   const pb = data?.totals.paymentBreakdown;
 
-  const copyRecap = async () => {
+  const sendWhatsAppRecap = () => {
     if (!data) return;
-    try {
-      await navigator.clipboard.writeText(buildWhatsAppSummary(data, storeName));
-      toast.show("Rekap disalin! Tinggal tempel ke WhatsApp");
-    } catch {
-      toast.show("Gagal menyalin otomatis");
-    }
+    const url = buildWhatsAppUrl(buildWhatsAppSummary(data, storeName), getStoreProfile().whatsappNumber);
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -129,7 +125,7 @@ export default function Dashboard() {
           )}
 
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn btn-soft" style={{ flex: 1 }} onClick={copyRecap}>Salin rekap WA</button>
+            <button type="button" className="btn btn-soft" style={{ flex: 1 }} onClick={sendWhatsAppRecap}>Kirim ke WhatsApp</button>
             <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => downloadCsv(data, storeName)}>Unduh CSV</button>
           </div>
 
