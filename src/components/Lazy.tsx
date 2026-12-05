@@ -7,3 +7,4 @@ const loading = () => <div className="skeleton" aria-label="Memuat" />;
 export const KasirLazy = dynamic(() => import("@/screens/Kasir"), { ssr: false, loading });
 export const OwnerLazy = dynamic(() => import("@/screens/Owner"), { ssr: false, loading });
 export const StrukLazy = dynamic(() => import("@/screens/Struk"), { ssr: false, loading });
+export const DashboardLazy = dynamic(() => import("@/screens/Dashboard"), { ssr: false, loading });
