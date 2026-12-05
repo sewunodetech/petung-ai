@@ -26,13 +26,13 @@ export function OrderLines({
             <input className="field num" inputMode="numeric" value={it.price} aria-label="Harga satuan" disabled={!editPrice}
               onChange={(e) => set(i, { price: Number(e.target.value.replace(/\D/g, "")) || 0 })} />
             {it.unit && <span>/ {it.unit}</span>}
-            {tag?.(i)}
           </div>
           <div className="qty-ctl">
             <button type="button" className="icon-btn" aria-label={`Kurangi ${it.name}`} onClick={() => set(i, { qty: it.qty - 1 })}>−</button>
             <span>{it.qty}</span>
             <button type="button" className="icon-btn" aria-label={`Tambah ${it.name}`} onClick={() => set(i, { qty: it.qty + 1 })}>+</button>
           </div>
+          {tag && <div className="line-tag">{tag(i)}</div>}
         </div>
       ) : (
         <div className="line" key={(it.menuId ?? it.name) + i}>
