@@ -1,4 +1,6 @@
-export const TRANSCRIPT_QUIET_MS = 60_000;
+/** Catat Seharian sends a batch after this long with no speech results. */
+export const QUIET_MS = 10_000;
+export const QUIET_SECONDS = QUIET_MS / 1000;
 
 export interface TranscriptBatch {
   id: string;
@@ -75,7 +77,7 @@ export class TranscriptBatcher {
 
   constructor(options: BatcherOptions) {
     this.onBatch = options.onBatch;
-    this.quietMs = options.quietMs ?? TRANSCRIPT_QUIET_MS;
+    this.quietMs = options.quietMs ?? QUIET_MS;
     this.makeId = options.makeId ?? browserId;
     this.now = options.now ?? Date.now;
     this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
@@ -91,7 +93,19 @@ export class TranscriptBatcher {
     this.activity();
   }
 
-  /** Any speech (interim or final) restarts the quiet window. */
+  /**
+   * Text recovered from an ended or stalled session (not new speech): buffer it
+   * without moving the quiet deadline; arm the timer only if none is running.
+   */
+  addRecovered(text: string) {
+    if (this.disposed) return;
+    const clean = cleanSpeech(text);
+    if (!clean) return;
+    this.fragments.push(clean);
+    if (this.timer === null) this.schedule();
+  }
+
+  /** Any speech result (interim or final) restarts the quiet window. */
   activity() {
     if (this.disposed) return;
     this.schedule();

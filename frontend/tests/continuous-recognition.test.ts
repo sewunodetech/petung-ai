@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ContinuousRecognizer, type SR, type SREvent } from "../src/lib/continuous-recognition";
-import { TranscriptBatcher, type TranscriptBatch } from "../src/lib/transcript-batcher";
+import { QUIET_MS, TranscriptBatcher, type TranscriptBatch } from "../src/lib/transcript-batcher";
 
 class FakeSR implements SR {
   static instances: FakeSR[] = [];
@@ -11,6 +11,7 @@ class FakeSR implements SR {
   onerror: ((event: { error: string }) => void) | null = null;
   onspeechstart: (() => void) | null = null;
   onsoundstart: (() => void) | null = null;
+  onstart: (() => void) | null = null;
   results: { isFinal: boolean; 0: { transcript: string } }[] = [];
   started = false;
   constructor() { FakeSR.instances.push(this); }
@@ -29,7 +30,7 @@ class FakeSR implements SR {
   end() { this.started = false; this.onend?.(); }
 }
 
-/** Manual clock so 60 s quiet windows are deterministic. */
+/** Manual clock so quiet windows and the watchdog are deterministic. */
 function clock() {
   let now = 0; let seq = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -57,9 +58,9 @@ function setup() {
   let ended = 0;
   const batcher = new TranscriptBatcher({ onBatch: (b) => { batches.push(b); rec.clear(); }, setTimer: c.set, clearTimer: c.clear, now: c.now, makeId: () => `b${batches.length}` });
   const rec: ContinuousRecognizer = new ContinuousRecognizer({
-    Ctor: FakeSR, continuous: true, setTimer: c.set, clearTimer: c.clear,
+    Ctor: FakeSR, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now,
     onText: (text) => { live = text; },
-    onFinal: (text) => batcher.addFinal(text),
+    onFinal: (text, recovered) => recovered ? batcher.addRecovered(text) : batcher.addFinal(text),
     onActivity: () => batcher.activity(),
     onError: () => undefined,
     onEnd: () => { ended++; batcher.stop(); },
@@ -67,7 +68,9 @@ function setup() {
   return { c, batches, rec, get live() { return live; }, get ended() { return ended; }, sr: () => FakeSR.instances.at(-1)! };
 }
 
-test("long utterance with pauses under 60 s grows one transcript and sends once after 60 s quiet", () => {
+test("quiet window is 10 s", () => assert.equal(QUIET_MS, 10_000));
+
+test("long utterance with pauses under 10 s grows one transcript and sends once after 10 s quiet", () => {
   const s = setup();
   s.rec.start();
   s.sr().interim("nasi");
@@ -79,20 +82,20 @@ test("long utterance with pauses under 60 s grows one transcript and sends once 
   s.c.advance(100); // auto restart
   assert.equal(FakeSR.instances.length, 2);
   assert.ok(s.sr().started);
-  s.c.advance(40_000);
+  s.c.advance(6_000);
   s.sr().interim("es teh");
   assert.equal(s.live, "nasi ayam dua es teh");
   s.sr().final("es teh tiga");
-  s.c.advance(59_000);
+  s.c.advance(7_000);
   s.sr().onerror?.({ error: "no-speech" });
   s.sr().end();
   s.c.advance(100);
-  s.sr().interim("terus sayur");
-  s.c.advance(59_999);
+  s.sr().interim("terus sayur");     // 7.1 s after the last final
+  s.c.advance(7_000);                // 14.1 s after that final: would have flushed without the interim reset
   assert.equal(s.batches.length, 0, "interim speech also restarts quiet timer");
   s.sr().final("terus sayur asem satu");
   assert.equal(s.live, "nasi ayam dua es teh tiga terus sayur asem satu");
-  s.c.advance(59_999);
+  s.c.advance(QUIET_MS - 1);
   assert.equal(s.batches.length, 0);
   s.c.advance(1);
   assert.equal(s.batches.length, 1);
@@ -100,10 +103,38 @@ test("long utterance with pauses under 60 s grows one transcript and sends once 
   assert.equal(s.live, "", "buffer cleared after send");
   assert.ok(s.rec.active, "still listening after batch");
   s.sr().final("teh manis");
-  s.c.advance(60_000);
+  s.c.advance(QUIET_MS);
   assert.equal(s.batches.length, 2);
   assert.equal(s.batches[1].transcript, "teh manis");
   assert.equal(s.ended, 0);
+});
+
+test("watchdog restart neither resets the quiet timer nor flushes early", () => {
+  const s = setup();
+  s.rec.start();
+  s.sr().final("nasi dua");          // t=0: quiet deadline t=10s
+  s.sr().interim("es teh");          // still t=0
+  const stalled = s.sr();
+  s.c.advance(8_000);                // watchdog fires (8 s, checked every 2 s) and promotes "es teh"
+  assert.notEqual(s.sr(), stalled, "watchdog replaced the stalled session");
+  assert.ok(s.rec.stats.watchdogs >= 1);
+  assert.equal(s.batches.length, 0, "watchdog must not flush");
+  s.sr().onstart?.();                // lifecycle events are not speech
+  s.sr().onsoundstart?.();
+  s.c.advance(QUIET_MS - 8_000 - 1);
+  assert.equal(s.batches.length, 0);
+  s.c.advance(1);                    // original deadline, not pushed back by the restart
+  assert.equal(s.batches.length, 1);
+  assert.equal(s.batches[0].transcript, "nasi dua es teh");
+});
+
+test("silence with repeated watchdog restarts sends nothing", () => {
+  const s = setup();
+  s.rec.start();
+  s.c.advance(60_000);
+  assert.ok(s.rec.stats.watchdogs >= 3);
+  assert.equal(s.batches.length, 0);
+  assert.ok(s.rec.active);
 });
 
 test("interim pending when browser ends is kept, not dropped", () => {
@@ -114,7 +145,7 @@ test("interim pending when browser ends is kept, not dropped", () => {
   assert.equal(s.live, "ayam goreng");
   s.c.advance(100);
   s.sr().final("dua");
-  s.c.advance(60_000);
+  s.c.advance(QUIET_MS);
   assert.equal(s.batches[0].transcript, "ayam goreng dua");
 });
 

@@ -17,7 +17,7 @@ export type VoiceEngine = "browser" | "api";
 interface VoiceOptions {
   continuous?: boolean;
   browserOnly?: boolean;
-  onFinal: (text: string) => void;
+  onFinal: (text: string, recovered?: boolean) => void;
   onSpeechActivity?: () => void;
   onStopped?: () => void;
 }
@@ -70,10 +70,9 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
         setInterim(nextInterim);
         setTranscript(live);
       },
-      onFinal: (text) => {
+      onFinal: (text, recovered) => {
         if (session !== sessionRef.current) return;
-        activityCb.current?.();
-        finalCb.current(text);
+        finalCb.current(text, recovered);
       },
       onActivity: () => { if (session === sessionRef.current) activityCb.current?.(); },
       onError: (message) => { if (session === sessionRef.current) setError(message); },

@@ -71,3 +71,11 @@ Tes menjalankan Route Handler dengan SQLite sementara dan provider HTTP lokal un
 - Layar suara, kamera, dan laporan di-`dynamic import` per rute.
 - Foto struk diperkecil di browser (maks 1600 px, WebP) sebelum dikirim.
 - PWA: manifest + service worker kecil (cache app shell dan aset statis saja).
+
+## Catat Seharian (voice)
+
+Speech is captured continuously with Web Speech. The live text grows across
+browser restarts. A batch is sent for AI summary after `QUIET_MS` (10 s,
+`src/lib/transcript-batcher.ts`) with no speech results. Interim and final
+results restart that timer. Session restarts, including the 8 s watchdog, do
+not. Open `/owner?debug=1` for a recognition and batch trace overlay.

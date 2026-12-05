@@ -34,6 +34,7 @@ function setup() {
     now: () => clock.now,
     setTimer: clock.set,
     clearTimer: clock.clear,
+    quietMs: 60_000, // timing-agnostic behaviour tests
   });
   return { clock, batches, batcher };
 }

@@ -14,7 +14,7 @@ import { LoadMore, usePaged } from "@/components/LoadMore";
 import { VoiceReviewCard } from "@/components/VoiceReviewCard";
 import { businessDateForInstant, businessInterval, needsVoiceReview } from "@/lib/closing";
 import { getActiveCatalog, getStoreProfile, subscribeStore } from "@/lib/store";
-import { TranscriptBatcher, type TranscriptBatch } from "@/lib/transcript-batcher";
+import { QUIET_SECONDS, TranscriptBatcher, type TranscriptBatch } from "@/lib/transcript-batcher";
 import { loadVoiceBatches, saveVoiceBatches, type VoiceBatchRecord } from "@/lib/voice-batches";
 
 const SAMPLES = [
@@ -125,7 +125,7 @@ export default function Owner() {
   const voice = useVoice({
     continuous: true,
     browserOnly: true,
-    onFinal: (text) => batcherRef.current?.addFinal(text),
+    onFinal: (text, recovered) => recovered ? batcherRef.current?.addRecovered(text) : batcherRef.current?.addFinal(text),
     onSpeechActivity: () => batcherRef.current?.activity(),
     onStopped: () => batcherRef.current?.stop(),
   });
@@ -177,7 +177,7 @@ export default function Owner() {
             </span>
             <span className="listen-text">
               <span className="listen-title">{voice.listening ? "Lagi dengerin…" : "Mulai dengar"}</span>
-              <span className="listen-sub">{voice.listening ? "Batch dikirim setelah 60 detik hening. Ketuk untuk berhenti." : "Mic tetap aktif di layar ini. Bicara alami tanpa kata pemicu."}</span>
+              <span className="listen-sub">{voice.listening ? `Batch dikirim setelah ${QUIET_SECONDS} detik hening. Ketuk untuk berhenti.` : "Mic tetap aktif di layar ini. Bicara alami tanpa kata pemicu."}</span>
             </span>
             {voice.listening && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}
           </button>
@@ -208,7 +208,7 @@ export default function Owner() {
           <section className="card stack" aria-labelledby="batch-title">
             <div>
               <div className="section-title" id="batch-title" style={{ margin: 0 }}>Batch transkrip</div>
-              <p className="small muted">Satu ringkasan per jeda 60 detik. Teks asli tetap tersimpan.</p>
+              <p className="small muted">Satu ringkasan per jeda {QUIET_SECONDS} detik. Teks asli tetap tersimpan.</p>
             </div>
             <div className="batch-list">
               {batches.slice(0, 12).map((batch) => (

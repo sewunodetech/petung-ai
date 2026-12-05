@@ -29,8 +29,9 @@ export interface RecognizerOptions {
   /** Whole running text: accumulated finals plus the replaceable interim tail. */
   onText: (live: string, interim: string) => void;
   /** A finalized phrase (also fired when a pending interim is promoted on end). */
-  onFinal: (text: string) => void;
-  /** Any speech evidence: interim or final result, speech or sound start. */
+  /** `recovered` = interim promoted on end/watchdog, not a new speech result. */
+  onFinal: (text: string, recovered?: boolean) => void;
+  /** A speech result arrived (interim or final). Session lifecycle events never fire this. */
   onActivity: () => void;
   onError: (message: string) => void;
   /** Recognition fully stopped and will not restart. */
@@ -162,8 +163,8 @@ export class ContinuousRecognizer {
     };
     sr.onstart = ping("onstart", false);
     sr.onaudiostart = ping("onaudiostart", false);
-    sr.onspeechstart = ping("onspeechstart", true);
-    sr.onsoundstart = ping("onsoundstart", true);
+    sr.onspeechstart = ping("onspeechstart", false);
+    sr.onsoundstart = ping("onsoundstart", false);
     sr.onresult = (event) => {
       if (!current()) return;
       this.alive();
@@ -271,7 +272,7 @@ export class ContinuousRecognizer {
     this.interim = "";
     if (pending) {
       this.live.appendFinal(pending);
-      this.o.onFinal(pending);
+      this.o.onFinal(pending, true);
     }
     this.emit();
   }
