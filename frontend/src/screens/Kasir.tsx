@@ -124,7 +124,7 @@ export default function Kasir() {
               <span className="small muted">{count ? `${count} item · lihat pesanan` : "Belum ada pesanan"}</span>
               <span className="total">{rupiah(total)}</span>
             </span>
-            <span className="small bold" style={{ color: "var(--brand)" }}>{sheet ? "Tutup" : "Detail"}</span>
+            <span className="small bold" style={{ color: "var(--brand-text)" }}>{sheet ? "Tutup" : "Detail"}</span>
           </span>
         </button>
         {sheet && (
