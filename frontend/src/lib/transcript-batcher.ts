@@ -7,7 +7,7 @@ export const QUIET_HOLD_MS = 6_500;
 export const QUIET_SECONDS = QUIET_MS / 1000;
 
 const TRAILING_HOLD_RE = /\b(sama|terus|trus|minumnya|tambah|nambah|bentar|sebentar|tunggu|eh|eeh|anu|atau|dan|karo|kalih|sek|sik)\s*[,.…]*$/i;
-const CLOSING_CUE_RE = /\b(qris|kris|tunai|cash|transfer|uang\s+pas|kembalian|susuk|jujul|lunas|makasih|terima\s*kasih|suwun|matur\s*nuwun|totalnya|bungkus)\b/i;
+const CLOSING_CUE_RE = /\b(qris|kris|tunai|cash|kes|transfer|uang\s+pas|kembalian|susuk|jujul|lunas|makasih|terima\s*kasih|suwun|matur\s*nuwun|totalnya|bungkus|(?:bayar|pakai|pake)\s+(?:guys|gais))\b/i;
 const TRAILING_CONFIRM_RE = /\b(ya|yaa|oke|ok|sip)\s*[.!?]*$/i;
 
 /** Picks an adaptive quiet window based on whether the transcript sounds unfinished or wrapped up. */

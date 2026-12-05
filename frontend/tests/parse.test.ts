@@ -101,6 +101,8 @@ test("isPureChatter skips greetings/laughter at 0ms but never skips food, number
   assert.equal(isPureChatter("matur nuwun bu, monggo"), true);
   assert.equal(isPureChatter("selawe"), false);
   assert.equal(isPureChatter("susuke nggeh"), false);
+  assert.equal(isPureChatter("bayar guys"), false);
+  assert.equal(isPureChatter("halo guys"), true);
 });
 
 test("Javanese Ngoko and Krama numbers, fractions, cancellations, and kalih disambiguation work cleanly", () => {
@@ -142,4 +144,22 @@ test("Javanese Ngoko and Krama numbers, fractions, cancellations, and kalih disa
     ["ayam-pop", 3],
   ]);
   assert.deepEqual(cancel.unmatched, []);
+});
+
+test("STT phonetic typos for nasi (masi, masinya, masih putih) resolve without breaking 'masih ada'", () => {
+  const masi = parseOrderText("masi rendang 1, masinya 2", SEED_MENU);
+  assert.deepEqual(masi.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 3],
+    ["rendang", 1],
+  ]);
+  assert.deepEqual(masi.unmatched, []);
+
+  const masihPutih = parseOrderText("masih putih 2 sama rendang 1", SEED_MENU);
+  assert.deepEqual(masihPutih.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 2],
+    ["rendang", 1],
+  ]);
+
+  const masihAda = parseOrderText("rendang masih ada?", SEED_MENU);
+  assert.deepEqual(masihAda.items.map((i) => [i.menuId, i.qty]), [["rendang", 1]]);
 });

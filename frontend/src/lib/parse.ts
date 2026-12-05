@@ -162,7 +162,18 @@ export function normalize(text: string) {
  * ("nasi setengah"), compound numbers ("es teh dua belas"), and 1-char typos.
  */
 export function parseOrderText(text: string, menu: MenuItem[]): ParsedOrder {
-  const toks = normalize(text);
+  const rawToks = normalize(text);
+  // Fix high-frequency STT phonetic typos for 4-letter "nasi" ("masi"/"masinya"/"nasih",
+  // and "masih" when followed by "putih" or a quantity, without touching "masih ada").
+  const toks = rawToks.map((tok, i) => {
+    const base = stripClitic(tok);
+    if (base === "masi" || base === "nasih") return "nasi";
+    if (base === "masih") {
+      const next = rawToks[i + 1];
+      if (next === "putih" || (next !== undefined && readNumber(rawToks, i + 1) !== null)) return "nasi";
+    }
+    return tok;
+  });
   const lower = text.toLowerCase();
   const kind = STAFF_HINTS.some((h) => lower.includes(h)) ? "staff_meal" : "sale";
 

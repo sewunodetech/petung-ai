@@ -29,7 +29,7 @@ export const NON_FOOD_CHATTER = new Set([
   "porsi", "piring", "gelas", "biji", "buah", "potong", "botol", "mangkok", "mangkuk", "cup", "kotak", "box", "dus",
   "berapa", "brp", "piro", "pira", "pinten", "total", "totalnya", "semua", "semuanya", "kabeh", "sedoyo", "sedaya",
   "harga", "harganya", "regone", "regine",
-  "bayar", "uang", "uangnya", "duit", "duite", "kembalian", "kembaliannya", "susuk", "susuke", "susuknya", "jujul", "jujule", "pas", "tunai", "cash", "qris", "kris", "transfer", "lunas", "bon", "nota", "struk",
+  "bayar", "uang", "uangnya", "duit", "duite", "kembalian", "kembaliannya", "susuk", "susuke", "susuknya", "jujul", "jujule", "pas", "tunai", "cash", "kes", "guys", "gais", "qris", "kris", "transfer", "lunas", "bon", "nota", "struk",
   "karyawan", "konsumsi", "staf", "staff", "pegawai", "anak",
   "silakan", "silahkan", "mari", "permisii", "dadah", "bye", "sampai", "jumpa",
 ]);
@@ -52,7 +52,7 @@ export function hasCorrectionOrNuance(text: string): boolean {
   return CORRECTION_NUANCE_RE.test(text);
 }
 
-const NUMBER_OR_PAYMENT_CUE = /\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|setengah|separo|separuh|siji|setunggal|loro|kalih|kaleh|telu|tigo|papat|sekawan|limo|gangsal|enem|pitu|wolu|songo|sanga|sedasa|sedoso|sewelas|rolas|telulas|patbelas|limolas|nembelas|pitulas|wolulas|songolas|selikur|rolikur|telulikur|patlikur|selawe|slawe|nemlikur|pitulikur|wolulikur|songolikur|seket|sewidak|suwidak|qris|kris|tunai|cash|transfer|susuk|susuke|jujul)\b/i;
+const NUMBER_OR_PAYMENT_CUE = /\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|setengah|separo|separuh|siji|setunggal|loro|kalih|kaleh|telu|tigo|papat|sekawan|limo|gangsal|enem|pitu|wolu|songo|sanga|sedasa|sedoso|sewelas|rolas|telulas|patbelas|limolas|nembelas|pitulas|wolulas|songolas|selikur|rolikur|telulikur|patlikur|selawe|slawe|nemlikur|pitulikur|wolulikur|songolikur|seket|sewidak|suwidak|qris|kris|tunai|cash|kes|transfer|susuk|susuke|jujul|(?:bayar|pakai|pake)\s+(?:guys|gais))\b/i;
 
 /**
  * Fast 0ms pre-filter for ambient listening: returns true ONLY when the entire
