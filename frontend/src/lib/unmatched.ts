@@ -5,27 +5,31 @@
  */
 export const NON_FOOD_CHATTER = new Set([
   // Greetings & politeness (ID / EN / JV / SU)
-  "permisi", "misi", "punten", "kulonuwun", "nuwun", "maturnuwun", "suwun", "monggo",
+  "permisi", "misi", "punten", "kulonuwun", "nuwun", "matur", "maturnuwun", "suwun", "monggo", "sumonggo",
+  "ngapunten", "nyuwun", "pangapunten", "sepurane", "nggeh", "nggih", "enggih", "injih",
   "sorry", "sori", "maaf", "maap", "sory", "excuse", "me", "please", "pls",
   "halo", "hallo", "hello", "hai", "hei", "hey", "assalamualaikum", "waalaikumsalam",
   "makasih", "makasi", "terimakasih", "terima", "kasih", "trims", "thanks", "thank", "you", "sama",
-  "pagi", "siang", "sore", "malam", "malem", "selamat",
+  "pagi", "siang", "sore", "malam", "malem", "selamat", "enjing", "sonten", "dalu",
   // Honorifics & pronouns
   "mas", "mbak", "mba", "bu", "ibu", "pak", "bapak", "bang", "abang", "kak", "kakak", "om", "tante", "dek", "dik", "bro", "bos", "neng", "kang",
-  "saya", "aku", "gue", "gw", "lu", "lo", "kamu", "anda", "kita", "kami", "dia", "mereka",
+  "pakdhe", "pakde", "budhe", "bude", "paklik", "bulik", "bulek", "lik", "lek", "mbah", "mbakyu", "yu", "cak", "ning", "rek", "nduk", "le", "thole",
+  "saya", "aku", "gue", "gw", "lu", "lo", "kamu", "anda", "kita", "kami", "dia", "mereka", "kula", "kulo", "sampeyan", "panjenengan",
   // Fillers, confirmations, timing, hesitation
   "ya", "yaa", "yah", "iya", "iyak", "yep", "yap", "yes", "oke", "ok", "okey", "okay", "sip", "siap", "baik", "betul", "benar", "bener",
-  "eh", "eeh", "eee", "ah", "aah", "oh", "ooh", "uh", "hmm", "hm", "mm", "mmm", "anu", "itu", "ini", "nih", "tuh", "deh", "dong", "kok", "kan", "loh", "lho", "sih", "aja", "saja", "doang", "nggih", "enggih", "injih",
-  "gitu", "begitu", "gini", "begini", "maksud", "maksudnya", "salah", "ralat", "koreksi", "canda", "bercanda", "tapi", "cuma", "cuman", "malah", "soalnya", "kan",
-  "bentar", "sebentar", "tunggu", "sek", "sik", "dulu", "tadi", "ntar", "entar", "nanti", "lagi", "terus", "trus", "lalu", "habis", "udah", "sudah", "belum", "blom",
-  "gak", "ga", "nggak", "ngga", "enggak", "tidak", "tak", "bukan", "jangan", "batal", "cancel", "ganti", "jadi", "jadinya",
+  "eh", "eeh", "eee", "ah", "aah", "oh", "ooh", "uh", "hmm", "hm", "mm", "mmm", "anu", "itu", "ini", "nih", "tuh", "deh", "dong", "kok", "kan", "loh", "lho", "sih", "aja", "saja", "doang",
+  "wae", "ae", "mawon", "kemawon", "to", "tho", "ngono", "ngoten", "ngene", "ngaten", "kene", "mriki", "kono",
+  "gitu", "begitu", "gini", "begini", "maksud", "maksudnya", "salah", "kliru", "keliru", "ralat", "koreksi", "canda", "bercanda", "tapi", "cuma", "cuman", "malah", "soalnya",
+  "bentar", "sebentar", "tunggu", "sek", "sik", "dulu", "dhisik", "disik", "rumiyin", "riyin", "tadi", "mau", "ntar", "entar", "nanti", "lagi", "terus", "trus", "lalu", "habis", "udah", "sudah", "sampun", "mpun", "pun", "belum", "blom", "durung", "dereng",
+  "gak", "ga", "nggak", "ngga", "enggak", "tidak", "tak", "ora", "ra", "ndak", "mboten", "boten", "bukan", "dudu", "sanes", "jangan", "batal", "cancel", "ganti", "gantos", "jadi", "jadinya", "sido", "sios",
   // Ordering / dining / payment chatter
-  "dan", "atau", "sama", "pakai", "pake", "tanpa", "tambah", "nambah", "kurang", "lebih",
-  "tolong", "minta", "pesan", "pesen", "beli", "order", "mau", "pengen", "ingin", "ambil", "bungkus", "dibungkus", "bawa", "pulang", "makan", "minum", "sini", "disini", "tempat",
-  "catat", "jual", "laku", "ada", "yang", "untuk", "buat", "di", "ke", "dari", "nya", "x", "kali",
+  "dan", "atau", "karo", "kalih", "pakai", "pake", "tanpa", "tambah", "nambah", "kurang", "lebih", "sak",
+  "tolong", "minta", "pesan", "pesen", "beli", "tuku", "tumbas", "mundhut", "order", "pengen", "ingin", "ambil", "jupuk", "njupuk", "bungkus", "dibungkus", "bawa", "pulang", "kondur", "makan", "mangan", "maem", "dhahar", "dahar", "minum", "ngombe", "sini", "disini", "tempat",
+  "catat", "jual", "laku", "ada", "wonten", "ono", "yang", "sing", "ingkang", "untuk", "buat", "di", "ke", "dari", "nya", "x", "kali",
   "porsi", "piring", "gelas", "biji", "buah", "potong", "botol", "mangkok", "mangkuk", "cup", "kotak", "box", "dus",
-  "berapa", "brp", "total", "totalnya", "semua", "semuanya", "harga", "harganya",
-  "bayar", "uang", "uangnya", "duit", "kembalian", "kembaliannya", "pas", "tunai", "cash", "qris", "kris", "transfer", "lunas", "bon", "nota", "struk",
+  "berapa", "brp", "piro", "pira", "pinten", "total", "totalnya", "semua", "semuanya", "kabeh", "sedoyo", "sedaya",
+  "harga", "harganya", "regone", "regine",
+  "bayar", "uang", "uangnya", "duit", "duite", "kembalian", "kembaliannya", "susuk", "susuke", "susuknya", "jujul", "jujule", "pas", "tunai", "cash", "qris", "kris", "transfer", "lunas", "bon", "nota", "struk",
   "karyawan", "konsumsi", "staf", "staff", "pegawai", "anak",
   "silakan", "silahkan", "mari", "permisii", "dadah", "bye", "sampai", "jumpa",
 ]);
@@ -41,14 +45,14 @@ export function isChatterToken(token: string): boolean {
   return squeezed !== t && (NON_FOOD_CHATTER.has(squeezed) || squeezed === "eh" || squeezed === "ah");
 }
 
-const CORRECTION_NUANCE_RE = /\b(bukan|maksudnya|maksud\s+(?:saya|aku|gue|gw)|ralat|koreksi|salah|ganti|batal|cancel|(?:gak|ga|nggak|ngga|enggak|tidak)\s+jadi|ee+h|haha|wkwk|hehe|canda|bercanda)\b/i;
+const CORRECTION_NUANCE_RE = /\b(bukan|dudu|sanes|maksudnya|maksud\s+(?:saya|aku|gue|gw|kula|kulo)|ralat|koreksi|salah|kliru|keliru|ganti|gantos|batal|cancel|(?:gak|ga|nggak|ngga|enggak|tidak|ora|ra|mboten|boten)\s+(?:jadi|sido|sios)|ee+h|haha|wkwk|hehe|canda|bercanda)\b/i;
 
 /** Detects self-corrections, cancellations, or joking banter that benefit from LLM understanding. */
 export function hasCorrectionOrNuance(text: string): boolean {
   return CORRECTION_NUANCE_RE.test(text);
 }
 
-const NUMBER_OR_PAYMENT_CUE = /\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|setengah|qris|kris|tunai|cash|transfer)\b/i;
+const NUMBER_OR_PAYMENT_CUE = /\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|setengah|separo|separuh|siji|setunggal|loro|kalih|kaleh|telu|tigo|papat|sekawan|limo|gangsal|enem|pitu|wolu|songo|sanga|sedasa|sedoso|sewelas|rolas|telulas|patbelas|limolas|nembelas|pitulas|wolulas|songolas|selikur|rolikur|telulikur|patlikur|selawe|slawe|nemlikur|pitulikur|wolulikur|songolikur|seket|sewidak|suwidak|qris|kris|tunai|cash|transfer|susuk|susuke|jujul)\b/i;
 
 /**
  * Fast 0ms pre-filter for ambient listening: returns true ONLY when the entire

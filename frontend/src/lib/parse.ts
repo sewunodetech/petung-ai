@@ -2,25 +2,67 @@ import type { LineItem, MenuItem, ParsedOrder } from "./api/types";
 import { filterUnmatchedFoodItems, isChatterToken } from "./unmatched";
 
 const NUM_WORDS: Record<string, number> = {
-  setengah: 0.5, stengah: 0.5,
-  se: 1, satu: 1, siji: 1, sa: 1,
+  // Pecahan (ID + Jawa)
+  setengah: 0.5, stengah: 0.5, separo: 0.5, separuh: 0.5, sakparo: 0.5, sakparuh: 0.5,
+  // 1..10 (ID + Jawa Ngoko + Jawa Krama)
+  se: 1, satu: 1, siji: 1, sa: 1, sak: 1, setunggal: 1, tunggal: 1,
   seporsi: 1, segelas: 1, sebungkus: 1, sepiring: 1, sebiji: 1, sepotong: 1, sebotol: 1, semangkok: 1, semangkuk: 1,
-  dua: 2, loro: 2,
-  tiga: 3, telu: 3,
-  empat: 4, papat: 4,
-  lima: 5, limo: 5,
-  enam: 6, enem: 6,
+  sakporsi: 1, sakgelas: 1, sakbungkus: 1, sakpiring: 1,
+  dua: 2, loro: 2, kalih: 2, kaleh: 2,
+  tiga: 3, telu: 3, tigo: 3,
+  empat: 4, papat: 4, pat: 4, sekawan: 4, kawan: 4,
+  lima: 5, limo: 5, gangsal: 5,
+  enam: 6, enem: 6, nem: 6,
   tujuh: 7, pitu: 7,
   delapan: 8, wolu: 8,
-  sembilan: 9, songo: 9,
-  sepuluh: 10,
-  sebelas: 11,
-  selusin: 12,
+  sembilan: 9, songo: 9, sanga: 9,
+  sepuluh: 10, sedasa: 10, sedoso: 10,
+  // Belasan (ID + Jawa)
+  sebelas: 11, sewelas: 11, suwelas: 11, solas: 11,
+  selusin: 12, rolas: 12,
+  telulas: 13, tigowelas: 13,
+  patbelas: 14, kawanwelas: 14,
+  limalas: 15, limolas: 15,
+  nembelas: 16,
+  pitulas: 17,
+  wolulas: 18,
+  sangalas: 19, songolas: 19,
+  // Likuran & Puluhan khusus Jawa (20..90)
+  rongpuluh: 20,
+  selikur: 21,
+  rolikur: 22,
+  telulikur: 23, tigalikur: 23,
+  patlikur: 24,
+  selawe: 25, slawe: 25,
+  nemlikur: 26,
+  pitulikur: 27,
+  wolulikur: 28,
+  sangalikur: 29, songolikur: 29,
+  telungpuluh: 30,
+  patangpuluh: 40,
+  seket: 50,
+  sewidak: 60, suwidak: 60, swidak: 60,
+  pitungpuluh: 70,
+  wolungpuluh: 80,
+  sangangpuluh: 90, songongpuluh: 90,
+};
+
+/** Javanese multiplier stems used before "puluh" or "dasa/doso" (e.g. "rong puluh", "telung puluh", "kalih dasa"). */
+const JAVA_TENS_PREFIX: Record<string, number> = {
+  rong: 2, kalih: 2, kaleh: 2,
+  telung: 3, tigang: 3,
+  patang: 4, kawan: 4, sekawan: 4,
+  limang: 5, gangsal: 5,
+  nem: 6, enem: 6,
+  pitung: 7,
+  wolung: 8,
+  sangang: 9, songong: 9,
 };
 
 const STAFF_HINTS = ["karyawan", "konsumsi", "pegawai", "staf", "staff", "makan anak"];
-const NEGATION_WORDS = new Set(["gak", "ga", "nggak", "ngga", "enggak", "tidak", "tak"]);
-const CORRECTION_WORDS = new Set(["maksudnya", "ralat", "koreksi"]);
+const NEGATION_WORDS = new Set(["gak", "ga", "nggak", "ngga", "enggak", "tidak", "tak", "ora", "ra", "mboten", "boten"]);
+const CANCEL_COMPLEMENTS = new Set(["jadi", "sido", "sios"]);
+const CORRECTION_WORDS = new Set(["maksudnya", "ralat", "koreksi", "kliru", "keliru"]);
 
 function baseNumber(tok: string): number | null {
   if (/^\d{1,3}([.,]5)?$/.test(tok)) {
@@ -30,14 +72,29 @@ function baseNumber(tok: string): number | null {
   return NUM_WORDS[tok] ?? null;
 }
 
-/** Reads a simple or compound Indonesian number starting at toks[i], e.g. "dua belas", "dua puluh lima", "satu setengah". */
+/** Reads a simple or compound Indonesian / Javanese (Ngoko & Krama) number starting at toks[i]. */
 function readNumber(toks: string[], i: number): { value: number; length: number } | null {
-  const first = baseNumber(toks[i]);
-  if (first === null) return null;
+  const tok = toks[i];
   const next = toks[i + 1];
-  if (first >= 2 && first <= 9 && next === "belas") {
+
+  // Javanese tens: "rong puluh", "telung puluh lima", "kalih dasa gangsal", "tigang doso"
+  const tensStem = JAVA_TENS_PREFIX[tok];
+  if (tensStem !== undefined && (next === "puluh" || next === "dasa" || next === "doso")) {
+    const unit = i + 2 < toks.length ? baseNumber(toks[i + 2]) : null;
+    if (unit !== null && unit >= 1 && unit <= 9 && Number.isInteger(unit)) {
+      return { value: tensStem * 10 + unit, length: 3 };
+    }
+    return { value: tensStem * 10, length: 2 };
+  }
+
+  const first = baseNumber(tok);
+  if (first === null) return null;
+
+  // Belasan: "dua belas", "tiga welas", "gangsal welas", "sekawan welas"
+  if (first >= 2 && first <= 9 && (next === "belas" || next === "welas")) {
     return { value: 10 + first, length: 2 };
   }
+  // Indonesian tens: "dua puluh lima"
   if (first >= 2 && first <= 9 && next === "puluh") {
     const unit = i + 2 < toks.length ? baseNumber(toks[i + 2]) : null;
     if (unit !== null && unit >= 1 && unit <= 9 && Number.isInteger(unit)) {
@@ -45,8 +102,19 @@ function readNumber(toks: string[], i: number): { value: number; length: number 
     }
     return { value: first * 10, length: 2 };
   }
-  if (Number.isInteger(first) && (next === "setengah" || next === "stengah")) {
+  // Javanese standalone tens + unit: "seket lima" (55), "sewidak loro" (62), "rongpuluh siji" (21)
+  if (first >= 20 && first <= 90 && first % 10 === 0 && next) {
+    const unit = baseNumber(next);
+    if (unit !== null && unit >= 1 && unit <= 9 && Number.isInteger(unit)) {
+      return { value: first + unit, length: 2 };
+    }
+  }
+  // Half fractions: "satu setengah", "loro separo", "siji karo setengah"
+  if (Number.isInteger(first) && (next === "setengah" || next === "stengah" || next === "separo" || next === "separuh")) {
     return { value: first + 0.5, length: 2 };
+  }
+  if (Number.isInteger(first) && (next === "karo" || next === "lan") && (toks[i + 2] === "setengah" || toks[i + 2] === "separo")) {
+    return { value: first + 0.5, length: 3 };
   }
   return { value: first, length: 1 };
 }
@@ -158,37 +226,47 @@ export function parseOrderText(text: string, menu: MenuItem[]): ParsedOrder {
     const tok = toks[i];
     const nextTok = toks[i + 1];
 
-    // Detect cancellation of previous item ("es teh gak jadi", "es teh batal")
-    if ((NEGATION_WORDS.has(tok) && nextTok === "jadi") || tok === "batal" || tok === "cancel") {
+    // Detect cancellation of previous item ("es teh gak jadi", "es teh ora sido", "mboten sios", "batal")
+    if ((NEGATION_WORDS.has(tok) && CANCEL_COMPLEMENTS.has(nextTok)) || tok === "batal" || tok === "cancel") {
       removeItem(lastMenuId);
       lastMenuId = null;
       pending = null;
-      i += NEGATION_WORDS.has(tok) && nextTok === "jadi" ? 2 : 1;
+      i += NEGATION_WORDS.has(tok) && CANCEL_COMPLEMENTS.has(nextTok) ? 2 : 1;
       continue;
     }
 
-    // Detect self-correction / restatement boundary ("bukan gitu", "maksudnya", "maksud saya", "ralat", "eh salah")
+    // Detect self-correction / restatement boundary ("bukan gitu", "dudu ngono", "sanes ngoten", "maksudnya", "ralat", "kliru")
     if (
       CORRECTION_WORDS.has(tok)
-      || (tok === "maksud" && (nextTok === "saya" || nextTok === "aku" || nextTok === "gue" || nextTok === "gw"))
-      || (tok === "bukan" && (nextTok === "gitu" || nextTok === "begitu"))
+      || (tok === "maksud" && (nextTok === "saya" || nextTok === "aku" || nextTok === "gue" || nextTok === "gw" || nextTok === "kula" || nextTok === "kulo"))
+      || ((tok === "bukan" || tok === "dudu" || tok === "sanes") && (nextTok === "gitu" || nextTok === "begitu" || nextTok === "ngono" || nextTok === "ngoten"))
       || (tok === "salah" && i > 0)
     ) {
       inCorrection = true;
       replacedInCorrection.clear();
       pending = null;
       lastMenuId = null;
-      i += tok === "maksud" || tok === "bukan" ? 2 : 1;
+      i += tok === "maksud" || tok === "bukan" || tok === "dudu" || tok === "sanes" ? 2 : 1;
       continue;
     }
 
-    // Detect item swap ("ganti ayam bakar" drops the immediately preceding item)
-    if (tok === "ganti") {
+    // Detect item swap ("ganti / gantos ayam bakar" drops the immediately preceding item)
+    if (tok === "ganti" || tok === "gantos") {
       removeItem(lastMenuId);
       lastMenuId = null;
       pending = null;
       i++;
       continue;
+    }
+
+    // In Javanese Krama, "kalih" between a completed item and another item that already has its own postfix number
+    // means "dan/sama" (e.g. "nasi setunggal kalih rendang setunggal"), not "2".
+    if (tok === "kalih" && lastMenuId !== null) {
+      const nextHit = matchAliasAt(i + 1);
+      if (nextHit && readNumber(toks, i + 1 + nextHit.parts.length) !== null) {
+        i++;
+        continue;
+      }
     }
 
     const num = readNumber(toks, i);
@@ -208,12 +286,12 @@ export function parseOrderText(text: string, menu: MenuItem[]): ParsedOrder {
           i += nextNum.length;
         }
       }
-      // Look ahead for immediate cancellation ("bukan rendang" already handled via swap, or "rendang gak jadi")
-      if (i < toks.length && ((NEGATION_WORDS.has(toks[i]) && toks[i + 1] === "jadi") || toks[i] === "batal" || toks[i] === "cancel")) {
+      // Look ahead for immediate cancellation ("rendang gak jadi", "rendang ora sido", "mboten sios")
+      if (i < toks.length && ((NEGATION_WORDS.has(toks[i]) && CANCEL_COMPLEMENTS.has(toks[i + 1])) || toks[i] === "batal" || toks[i] === "cancel")) {
         removeItem(hit.m.id);
         lastMenuId = null;
         pending = null;
-        i += NEGATION_WORDS.has(toks[i]) && toks[i + 1] === "jadi" ? 2 : 1;
+        i += NEGATION_WORDS.has(toks[i]) && CANCEL_COMPLEMENTS.has(toks[i + 1]) ? 2 : 1;
         continue;
       }
       setItem(hit.m, q ?? 1);

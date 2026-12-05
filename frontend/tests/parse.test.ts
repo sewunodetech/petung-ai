@@ -98,4 +98,48 @@ test("isPureChatter skips greetings/laughter at 0ms but never skips food, number
   assert.equal(isPureChatter("bayar pakai QRIS"), false);
   assert.equal(isPureChatter("coklat"), false);
   assert.equal(isPureChatter("dua"), false);
+  assert.equal(isPureChatter("matur nuwun bu, monggo"), true);
+  assert.equal(isPureChatter("selawe"), false);
+  assert.equal(isPureChatter("susuke nggeh"), false);
+});
+
+test("Javanese Ngoko and Krama numbers, fractions, cancellations, and kalih disambiguation work cleanly", () => {
+  // Ngoko + likuran + seket + separo
+  const ngoko = parseOrderText("Bu tumbas sego separo, rendang loro, perkedel rolas, es teh selawe, kerupuk seket", SEED_MENU);
+  assert.deepEqual(ngoko.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 0.5],
+    ["rendang", 2],
+    ["perkedel", 12],
+    ["es-teh", 25],
+    ["kerupuk", 50],
+  ]);
+  assert.deepEqual(ngoko.unmatched, []);
+
+  // Krama (setunggal, kalih, tigo, sekawan, gangsal, sedoso) + politeness
+  const krama = parseOrderText("Ngapunten bu, nyuwun sego setunggal kalih rendang setunggal, ayam bakar sekawan, es teh gangsal, matur nuwun", SEED_MENU);
+  assert.deepEqual(krama.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 1],
+    ["rendang", 1],
+    ["ayam-bakar", 4],
+    ["es-teh", 5],
+  ]);
+  assert.deepEqual(krama.unmatched, []);
+
+  // Krama "kalih" as number 2 + compound tens (rong puluh siji, sewidak loro, telung puluh lima)
+  const compound = parseOrderText("nasi kalih, es teh rong puluh siji, perkedel sewidak loro, kerupuk telung puluh lima", SEED_MENU);
+  assert.deepEqual(compound.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 2],
+    ["es-teh", 21],
+    ["perkedel", 62],
+    ["kerupuk", 35],
+  ]);
+  assert.deepEqual(compound.unmatched, []);
+
+  // Javanese cancellation & swap (ora sido / mboten sios / gantos)
+  const cancel = parseOrderText("nasi telu, rendang loro ora sido, gantos ayam pop tigo", SEED_MENU);
+  assert.deepEqual(cancel.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 3],
+    ["ayam-pop", 3],
+  ]);
+  assert.deepEqual(cancel.unmatched, []);
 });

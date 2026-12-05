@@ -27,7 +27,7 @@ const SAMPLES = [
 
 function detectPaymentMethodLocal(text: string): "tunai" | "qris" | undefined {
   if (/\b(qris|kris|scan|barcode|transfer)\b/i.test(text)) return "qris";
-  if (/\b(tunai|cash|kembalian|uang\s+pas)\b/i.test(text)) return "tunai";
+  if (/\b(tunai|cash|kembalian|uang\s+pas|susuk|susuke|jujul|jujule)\b/i.test(text)) return "tunai";
   return undefined;
 }
 

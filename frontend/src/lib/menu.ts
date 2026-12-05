@@ -134,10 +134,11 @@ export const MENU_PRESETS: MenuPreset[] = [
   },
 ];
 
-/** Build a short Whisper vocabulary hint from the store's active menu items. */
+/** Build a short Whisper vocabulary hint from the store's active menu items (ID + Javanese numbers). */
 export function buildWhisperPrompt(items: MenuItem[]): string {
   const names = items.filter((item) => item.active !== false).map((item) => item.name.trim()).filter(Boolean);
   if (!names.length) return "";
-  const list = names.slice(0, 35).join(", ");
-  return `Catatan pesanan warung Indonesia: ${list}. Contoh: ${names[0]} 2, ${names[1] ?? names[0]} 1.`.slice(0, 580);
+  const list = names.slice(0, 30).join(", ");
+  const jawHint = "Angka: siji, loro, telu, papat, limo, enem, pitu, wolu, songo, setunggal, kalih, tigo, sekawan, gangsal, rolas, selawe, seket.";
+  return `Catatan warung: ${list}. ${jawHint}`.slice(0, 580);
 }
