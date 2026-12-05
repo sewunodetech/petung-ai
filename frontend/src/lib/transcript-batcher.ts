@@ -15,6 +15,8 @@ interface BatcherOptions {
   now?: () => number;
   setTimer?: (callback: () => void, delay: number) => Timer;
   clearTimer?: (timer: Timer) => void;
+  /** Debug trace: timer arming and flush reasons. */
+  onDebug?: (event: string) => void;
 }
 
 function browserId() {
@@ -64,9 +66,11 @@ export class TranscriptBatcher {
   private readonly now: () => number;
   private readonly setTimer: NonNullable<BatcherOptions["setTimer"]>;
   private readonly clearTimer: NonNullable<BatcherOptions["clearTimer"]>;
+  private readonly debug: (event: string) => void;
   private fragments: string[] = [];
   private timer: Timer | null = null;
   private generation = 0;
+  private armedAt = 0;
   private disposed = false;
 
   constructor(options: BatcherOptions) {
@@ -76,6 +80,7 @@ export class TranscriptBatcher {
     this.now = options.now ?? Date.now;
     this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
     this.clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
+    this.debug = options.onDebug ?? (() => undefined);
   }
 
   addFinal(text: string) {
@@ -92,8 +97,12 @@ export class TranscriptBatcher {
     this.schedule();
   }
 
-  flush() {
-    if (this.disposed || this.fragments.length === 0) return null;
+  flush(reason = "manual") {
+    if (this.disposed || this.fragments.length === 0) {
+      if (!this.disposed) this.debug(`flush(${reason}) skipped: empty buffer`);
+      return null;
+    }
+    this.debug(`flush(${reason}) ${this.fragments.length} fragments`);
     this.cancelTimer();
     const transcript = this.fragments.join(" ");
     this.fragments = [];
@@ -103,7 +112,7 @@ export class TranscriptBatcher {
   }
 
   stop() {
-    return this.flush();
+    return this.flush("mic stopped");
   }
 
   dispose() {
@@ -118,8 +127,12 @@ export class TranscriptBatcher {
     this.timer = this.setTimer(() => {
       if (this.disposed || current !== this.generation) return;
       this.timer = null;
-      this.flush();
+      this.flush(`${Math.round(this.quietMs / 1000)}s quiet`);
     }, this.quietMs);
+    if (this.armedAt === 0 || this.now() - this.armedAt > 5000) {
+      this.armedAt = this.now();
+      this.debug(`quiet timer reset (${Math.round(this.quietMs / 1000)}s), ${this.fragments.length} fragments`);
+    }
   }
 
   private cancelTimer() {

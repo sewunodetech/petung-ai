@@ -6,6 +6,8 @@ import { Empty } from "@/components/Empty";
 import { api, type LineItem, type Transaction } from "@/lib/api";
 import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
+import { VoiceDebugOverlay } from "@/components/VoiceDebugOverlay";
+import { logVoiceDebug } from "@/lib/voice-debug";
 import { OrderLines } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { LoadMore, usePaged } from "@/components/LoadMore";
@@ -70,7 +72,10 @@ export default function Owner() {
     try {
       const activeCatalog = getActiveCatalog();
       if (!activeCatalog.length) throw new Error("Katalog aktif kosong. Tambahkan menu di Pengaturan.");
+      logVoiceDebug(`POST summarize ${batch.transcript.length} chars`);
+      const started = Date.now();
       const result = await api.summarizeOwnerBatch({ batchId, text: batch.transcript, catalog: activeCatalog });
+      logVoiceDebug(`summarize ok ${Date.now() - started}ms, ${result.items.length} items, ${result.unmatched.length} unmatched`);
       commitBatches((current) => current.map((item) => item.id === batchId ? {
         ...item, summary: result.summary, items: result.items, unmatched: result.unmatched,
       } : item));
@@ -88,8 +93,11 @@ export default function Owner() {
       } : item));
       showToast("Satu batch masuk antrean cek sebelum dihitung");
     } catch (cause) {
+      const message = (cause as Error).message || "Gagal memproses batch";
+      logVoiceDebug(`batch failed: ${message}`);
+      showToast(`Batch gagal: ${message}. Transkrip disimpan, coba lagi.`);
       commitBatches((current) => current.map((item) => item.id === batchId ? {
-        ...item, status: "failed", error: (cause as Error).message,
+        ...item, status: "failed", error: message,
       } : item));
     } finally {
       processingRef.current.delete(batchId);
@@ -106,7 +114,7 @@ export default function Owner() {
   }, [commitBatches, processBatch]);
 
   useEffect(() => {
-    const batcher = new TranscriptBatcher({ onBatch: enqueueBatch });
+    const batcher = new TranscriptBatcher({ onBatch: enqueueBatch, onDebug: logVoiceDebug });
     batcherRef.current = batcher;
     return () => {
       batcher.dispose();
@@ -156,6 +164,7 @@ export default function Owner() {
 
   return (
     <div className="split">
+      <VoiceDebugOverlay />
       <div className="stack">
         <section className="card stack">
           <button type="button" className={`listen-card ${voice.listening ? "on" : ""}`} role="switch" aria-checked={voice.listening} aria-label="Catat Seharian" onClick={toggle}>

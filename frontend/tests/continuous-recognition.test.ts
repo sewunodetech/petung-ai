@@ -154,3 +154,95 @@ test("default timers work when invoked as methods (browser Illegal invocation re
   } finally { host.setTimeout = original; }
   batcher.dispose();
 });
+
+function robust(watchdogMs = 8000) {
+  FakeSR.instances = [];
+  const c = clock();
+  let live = ""; let ended = 0; const errors: string[] = []; const log: string[] = [];
+  const rec = new ContinuousRecognizer({
+    Ctor: FakeSR, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now, watchdogMs,
+    onText: (text) => { live = text; }, onFinal: () => undefined, onActivity: () => undefined,
+    onError: (m) => errors.push(m), onEnd: () => { ended++; }, onDebug: (e) => log.push(e),
+  });
+  return { c, rec, errors, log, get live() { return live; }, get ended() { return ended; }, sr: () => FakeSR.instances.at(-1)! };
+}
+
+test("network/audio errors retry with backoff forever while listening", () => {
+  const s = robust();
+  s.rec.start();
+  for (let i = 0; i < 12; i++) {
+    s.sr().onerror?.({ error: i % 2 ? "network" : "audio-capture" });
+    s.sr().end();
+    s.c.advance(3000);
+  }
+  assert.equal(FakeSR.instances.length, 13);
+  assert.ok(s.sr().started);
+  assert.equal(s.ended, 0);
+  assert.deepEqual(s.errors, []);
+  s.sr().final("masih jalan");
+  assert.equal(s.live, "masih jalan");
+});
+
+test("start() throwing InvalidStateError keeps retrying", () => {
+  const s = robust();
+  let throws = 7;
+  const orig = FakeSR.prototype.start;
+  FakeSR.prototype.start = function (this: FakeSR) {
+    if (throws-- > 0) { const e = new Error("already started"); e.name = "InvalidStateError"; throw e; }
+    orig.call(this);
+  };
+  try {
+    s.rec.start();
+    s.c.advance(30_000);
+    assert.ok(s.sr().started);
+    assert.equal(s.ended, 0);
+    assert.ok(s.log.some((line) => line.includes("InvalidStateError")));
+  } finally { FakeSR.prototype.start = orig; }
+});
+
+test("permission denial is the only fatal error", () => {
+  const s = robust();
+  s.rec.start();
+  s.sr().onerror?.({ error: "not-allowed" });
+  s.sr().end();
+  s.c.advance(10_000);
+  assert.equal(FakeSR.instances.length, 1);
+  assert.equal(s.ended, 1);
+  assert.equal(s.errors.length, 1);
+});
+
+test("watchdog replaces a session that stalls without onend after a few sentences", () => {
+  const s = robust();
+  s.rec.start();
+  s.sr().final("kalimat satu");
+  s.sr().final("kalimat dua");
+  s.sr().interim("kalimat tiga");
+  const stalled = s.sr();
+  s.c.advance(10_000); // no events, no onend: Android freeze
+  assert.equal(FakeSR.instances.length, 2);
+  assert.notEqual(s.sr(), stalled);
+  assert.ok(s.sr().started);
+  assert.equal(s.live, "kalimat satu kalimat dua kalimat tiga");
+  stalled.final("telat"); // late events from the dead session are ignored
+  s.sr().final("kalimat empat");
+  assert.equal(s.live, "kalimat satu kalimat dua kalimat tiga kalimat empat");
+  assert.equal(s.rec.stats.watchdogs, 1);
+});
+
+test("watchdog leaves a live session alone while results keep coming", () => {
+  const s = robust();
+  s.rec.start();
+  for (let i = 0; i < 10; i++) { s.c.advance(5000); s.sr().interim(`kata ${i}`); }
+  assert.equal(FakeSR.instances.length, 1);
+});
+
+test("finals are read even when resultIndex skips past them", () => {
+  const s = robust();
+  s.rec.start();
+  const sr = s.sr();
+  sr.results.push({ isFinal: true, 0: { transcript: "satu" } }, { isFinal: true, 0: { transcript: "dua" } }, { isFinal: false, 0: { transcript: "tig" } });
+  sr.onresult?.({ resultIndex: 2, results: sr.results });
+  assert.equal(s.live, "satu dua tig");
+  sr.onresult?.({ resultIndex: 0, results: sr.results });
+  assert.equal(s.live, "satu dua tig");
+});

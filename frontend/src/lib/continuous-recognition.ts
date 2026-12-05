@@ -12,6 +12,9 @@ export interface SR {
   onerror: ((event: { error: string }) => void) | null;
   onspeechstart: (() => void) | null;
   onsoundstart: (() => void) | null;
+  onstart?: (() => void) | null;
+  onaudiostart?: (() => void) | null;
+  abort?: () => void;
   start(): void;
   stop(): void;
 }
@@ -33,6 +36,11 @@ export interface RecognizerOptions {
   /** Recognition fully stopped and will not restart. */
   onEnd: () => void;
   restartDelayMs?: number;
+  /** Restart when a live session shows no sign of life for this long. */
+  watchdogMs?: number;
+  /** Debug trace: recognition events, errors and restarts. */
+  onDebug?: (event: string, stats: RecognizerStats) => void;
+  now?: () => number;
   setTimer?: (callback: () => void, delay: number) => Timer;
   clearTimer?: (timer: Timer) => void;
 }
@@ -42,11 +50,23 @@ export interface RecognizerOptions {
  * session after a phrase or a no-speech timeout; this restarts it immediately
  * and keeps one growing transcript across restarts.
  */
+export interface RecognizerStats { sessions: number; restarts: number; errors: number; watchdogs: number; results: number }
+
+const FATAL = new Set(["not-allowed", "service-not-allowed"]);
+
+/**
+ * Keeps Web Speech alive for continuous capture. Browsers (notably Chrome on
+ * Android) end or silently stall a session after a few phrases; this restarts
+ * from `onend`, retries every non-permission error with short backoff and no
+ * cap, and a watchdog replaces a session that stops reporting anything.
+ */
 export class ContinuousRecognizer {
   readonly live = new LiveTranscript();
+  readonly stats: RecognizerStats = { sessions: 0, restarts: 0, errors: 0, watchdogs: 0, results: 0 };
   private readonly o: RecognizerOptions;
   private readonly setTimer: NonNullable<RecognizerOptions["setTimer"]>;
   private readonly clearTimer: NonNullable<RecognizerOptions["clearTimer"]>;
+  private readonly now: () => number;
   private readonly deduper = new RecognitionResultDeduper();
   private sr: SR | null = null;
   private want = false;
@@ -54,12 +74,15 @@ export class ContinuousRecognizer {
   private interim = "";
   private restartTimer: Timer | null = null;
   private stopTimer: Timer | null = null;
-  private failures = 0;
+  private watchdogTimer: Timer | null = null;
+  private lastAlive = 0;
+  private errorStreak = 0;
 
   constructor(options: RecognizerOptions) {
     this.o = options;
     this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
     this.clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
+    this.now = options.now ?? Date.now;
   }
 
   get active() { return !this.ended; }
@@ -68,19 +91,23 @@ export class ContinuousRecognizer {
     if (this.want) return;
     this.want = true;
     this.ended = false;
-    this.failures = 0;
+    this.errorStreak = 0;
+    this.debug("start");
     this.open();
+    this.armWatchdog();
   }
 
   stop() {
     this.want = false;
     this.cancelRestart();
+    this.cancelWatchdog();
+    this.debug("stop");
     const sr = this.sr;
-    if (!sr) return this.finish();
-    try { sr.stop(); } catch { this.sr = null; return this.finish(); }
+    if (!sr) { this.promoteInterim(); return this.finish(); }
+    try { sr.stop(); } catch { this.detach(); this.promoteInterim(); return this.finish(); }
     this.stopTimer = this.setTimer(() => {
       if (this.sr !== sr) return;
-      this.sr = null;
+      this.detach();
       this.promoteInterim();
       this.finish();
     }, 2000);
@@ -91,10 +118,9 @@ export class ContinuousRecognizer {
     this.want = false;
     this.ended = true;
     this.cancelRestart();
+    this.cancelWatchdog();
     if (this.stopTimer) this.clearTimer(this.stopTimer);
-    const sr = this.sr;
-    this.sr = null;
-    try { sr?.stop(); } catch { /* ignore */ }
+    this.detach();
   }
 
   clear() {
@@ -103,80 +129,141 @@ export class ContinuousRecognizer {
     this.emit();
   }
 
+  private debug(event: string) {
+    this.o.onDebug?.(event, { ...this.stats });
+  }
+
+  private alive() { this.lastAlive = this.now(); }
+
+  /** Drop the current session; its late events are ignored. */
+  private detach() {
+    const sr = this.sr;
+    this.sr = null;
+    if (!sr) return;
+    sr.onresult = null; sr.onend = null; sr.onerror = null;
+    try { (sr.abort ?? sr.stop).call(sr); } catch { /* already ended */ }
+  }
+
   private open() {
     this.restartTimer = null;
-    if (!this.want) return;
+    if (!this.want || this.sr) return;
     const sr = new this.o.Ctor();
+    this.stats.sessions++;
     this.deduper.restart();
     sr.lang = this.o.lang ?? "id-ID";
     sr.continuous = this.o.continuous;
     sr.interimResults = true;
     const current = () => this.sr === sr;
-    const activity = () => { if (current()) this.o.onActivity(); };
-    sr.onspeechstart = activity;
-    sr.onsoundstart = activity;
+    const ping = (name: string, speech: boolean) => () => {
+      if (!current()) return;
+      this.alive();
+      this.debug(name);
+      if (speech) this.o.onActivity();
+    };
+    sr.onstart = ping("onstart", false);
+    sr.onaudiostart = ping("onaudiostart", false);
+    sr.onspeechstart = ping("onspeechstart", true);
+    sr.onsoundstart = ping("onsoundstart", true);
     sr.onresult = (event) => {
       if (!current()) return;
-      this.failures = 0;
+      this.alive();
+      this.errorStreak = 0;
+      this.stats.results++;
       let heard = false;
-      for (let index = event.resultIndex; index < event.results.length; index++) {
+      let next = "";
+      // Scan every index: Android reports odd resultIndex values; the deduper
+      // makes re-reading earlier finals harmless.
+      for (let index = 0; index < event.results.length; index++) {
         const result = event.results[index];
+        if (!result || !result[0]) continue;
         const text = result[0].transcript.trim();
-        if (text) heard = true;
-        if (result.isFinal && text && this.deduper.accept(index, text)) {
+        if (!text) continue;
+        if (index >= event.resultIndex) heard = true;
+        if (!result.isFinal) next += ` ${text}`;
+        else if (this.deduper.accept(index, text)) {
+          heard = true;
           this.live.appendFinal(text);
           this.o.onFinal(text);
         }
       }
-      let next = "";
-      for (let index = 0; index < event.results.length; index++) {
-        if (!event.results[index].isFinal) next += ` ${event.results[index][0].transcript}`;
-      }
       this.interim = next.trim().replace(/\s+/g, " ");
+      this.debug(`onresult #${this.stats.results} n=${event.results.length} i=${event.resultIndex}`);
       if (heard) this.o.onActivity();
       this.emit();
     };
     sr.onerror = (event) => {
       if (!current()) return;
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      this.alive();
+      this.stats.errors++;
+      this.debug(`onerror ${event.error}`);
+      if (FATAL.has(event.error)) {
         this.want = false;
         this.o.onError("Izin mikrofon ditolak. Pakai ketik manual.");
-      } else if (event.error === "network" || event.error === "audio-capture") {
-        this.failures++;
-        if (this.failures >= 5) {
-          this.want = false;
-          this.o.onError("Suara tidak tertangkap, coba lagi.");
-        }
+      } else if (event.error !== "no-speech" && event.error !== "aborted") {
+        this.errorStreak++;
       }
-      // no-speech / aborted: onend follows and restarts.
+      // onend follows; it restarts. The watchdog covers a missing onend.
     };
     sr.onend = () => {
       if (!current()) return;
       this.sr = null;
+      this.debug("onend");
       if (this.stopTimer) { this.clearTimer(this.stopTimer); this.stopTimer = null; }
       // Chrome can end a session with an un-finalized hypothesis; keep it.
       this.promoteInterim();
-      if (this.o.continuous && this.want) {
-        this.restartTimer = this.setTimer(() => this.open(), this.o.restartDelayMs ?? 100);
-        return;
-      }
+      if (this.o.continuous && this.want) return this.scheduleRestart();
       this.want = false;
+      this.cancelWatchdog();
       this.finish();
     };
     this.sr = sr;
+    this.alive();
     try {
       sr.start();
-    } catch {
+    } catch (cause) {
       this.sr = null;
-      this.failures++;
-      if (this.o.continuous && this.want && this.failures < 5) {
-        this.restartTimer = this.setTimer(() => this.open(), 300);
-        return;
-      }
+      this.stats.errors++;
+      this.errorStreak++;
+      this.debug(`start threw ${(cause as Error)?.name ?? "error"}`);
+      if (this.o.continuous && this.want) return this.scheduleRestart();
       this.want = false;
       this.o.onError("Mikrofon tidak bisa dimulai. Coba lagi.");
       this.finish();
     }
+  }
+
+  private scheduleRestart(delay?: number) {
+    this.cancelRestart();
+    const backoff = this.errorStreak ? Math.min(250 * 2 ** (this.errorStreak - 1), 3000) : (this.o.restartDelayMs ?? 100);
+    this.stats.restarts++;
+    this.debug(`restart in ${delay ?? backoff}ms`);
+    this.restartTimer = this.setTimer(() => this.open(), delay ?? backoff);
+  }
+
+  private armWatchdog() {
+    if (!this.o.continuous) return;
+    const limit = this.o.watchdogMs ?? 8000;
+    this.cancelWatchdog();
+    this.watchdogTimer = this.setTimer(() => {
+      this.watchdogTimer = null;
+      if (!this.want) return;
+      if (this.sr && this.now() - this.lastAlive >= limit) {
+        this.stats.watchdogs++;
+        this.debug("watchdog: session silent, restarting");
+        this.detach();
+        this.promoteInterim();
+        this.scheduleRestart(0);
+      } else if (!this.sr && !this.restartTimer) {
+        this.debug("watchdog: no session, restarting");
+        this.scheduleRestart(0);
+      }
+      this.armWatchdog();
+    }, Math.min(2000, limit));
+  }
+
+  private cancelWatchdog() {
+    if (this.watchdogTimer) this.clearTimer(this.watchdogTimer);
+    this.watchdogTimer = null;
   }
 
   private promoteInterim() {

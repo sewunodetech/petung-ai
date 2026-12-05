@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { LiveTranscript } from "./transcript-batcher";
 import { ContinuousRecognizer, type SRCtor } from "./continuous-recognition";
+import { recordVoiceDebug } from "./voice-debug";
 
 function getSR(): SRCtor | null {
   if (typeof window === "undefined") return null;
@@ -63,6 +64,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     const recognizer = new ContinuousRecognizer({
       Ctor,
       continuous,
+      onDebug: recordVoiceDebug,
       onText: (live, nextInterim) => {
         if (session !== sessionRef.current) return;
         setInterim(nextInterim);
