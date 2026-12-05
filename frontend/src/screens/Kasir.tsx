@@ -10,6 +10,7 @@ import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { getActiveCatalog, hydrateCatalogFromServer, subscribeStore } from "@/lib/store";
 import { parseOrderText } from "@/lib/parse";
+import { hasCorrectionOrNuance } from "@/lib/unmatched";
 
 const EXAMPLE = "Nasi 2, rendang 1, perkedel 2, kuah gulai 1";
 
@@ -56,11 +57,11 @@ export default function Kasir() {
     try {
       const activeCatalog = getActiveCatalog();
       let result = parseOrderText(text, activeCatalog);
-      // If local parser left unmatched words in live mode, try AI boost gracefully.
-      if (result.unmatched.length > 0 && API_MODE === "live") {
+      // If local parser left unmatched words or the utterance contains self-correction/nuance, ask LLM in live mode.
+      if ((result.unmatched.length > 0 || hasCorrectionOrNuance(text)) && API_MODE === "live") {
         try {
           const aiResult = await api.parseOrder(text, "kasir");
-          if (aiResult.items.length > result.items.length || aiResult.unmatched.length < result.unmatched.length) {
+          if (hasCorrectionOrNuance(text) || aiResult.items.length > result.items.length || aiResult.unmatched.length < result.unmatched.length) {
             result = aiResult;
           }
         } catch {

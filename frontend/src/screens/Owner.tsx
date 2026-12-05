@@ -106,9 +106,16 @@ export default function Owner() {
         ...item, summary: result.summary, items: result.items, unmatched: result.unmatched,
       } : item));
       if (!result.items.length) {
+        if (!result.unmatched.length) {
+          // Ambient non-transaction chatter (greetings, small talk) — ignore quietly without error noise.
+          commitBatches((current) => current.map((item) => item.id === batchId ? {
+            ...item, status: "ignored", summary: result.summary || "Bukan transaksi", error: undefined,
+          } : item));
+          return;
+        }
         throw new Error(usedLocalFallback
-          ? "Menu belum cocok otomatis. Pilih menu manual atau coba lagi."
-          : "AI belum menemukan menu aktif. Pilih manual atau coba lagi.");
+          ? `Belum ada di menu: ${result.unmatched.join(", ")}. Pilih manual atau tambahkan.`
+          : `Belum ada di menu: ${result.unmatched.join(", ")}. Pilih menu manual atau coba lagi.`);
       }
       const type = batch.forcedType || result.kind;
       const autoConfirmed = result.unmatched.length === 0;
@@ -278,7 +285,7 @@ export default function Owner() {
     }
   };
 
-  const visibleBatches = batches.filter((batch) => batch.status !== "ready").slice(0, 6);
+  const visibleBatches = batches.filter((batch) => batch.status !== "ready" && batch.status !== "ignored").slice(0, 6);
 
   return (
     <div className="split">
@@ -407,6 +414,7 @@ export default function Owner() {
           <div className="chat-scroll">
             {page.visible.map((t) => editing === t.id && draft ? (
               <div key={t.id} className="stack" style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
+                {t.transcript && <p className="small muted" style={{ margin: 0 }}>Ucapan asli: “{t.transcript}”</p>}
                 <div className="seg">
                   <button type="button" className={draft.type === "sale" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "sale" })}>Penjualan</button>
                   <button type="button" className={draft.type === "staff_meal" ? "on" : ""} onClick={() => setDraft({ ...draft, type: "staff_meal" })}>Karyawan</button>
@@ -432,7 +440,7 @@ export default function Owner() {
               <button key={t.id} type="button" className="tx-row" onClick={() => openEdit(t)} aria-label={`Ubah catatan ${jam(t.at)}`}>
                 <time className="tx-time" dateTime={t.at}>{jam(t.at)}</time>
                 <span style={{ minWidth: 0 }}>
-                  <span className="tx-text">{t.transcript || t.items.map((i) => `${i.name} ${i.qty}`).join(", ")}</span>
+                  <span className="tx-text">{t.batchSummary || t.items.map((i) => `${i.name} ×${i.qty}`).join(", ") || t.transcript}</span>
                   <span className="tx-meta" style={{ display: "block" }}>
                     {t.type === "staff_meal" && <span className="tag tag-staff"><Icon name="utensils" size={10} /> Karyawan</span>}
                     {t.source === "kasir" && <span className="tag tag-modal">Kasir</span>}

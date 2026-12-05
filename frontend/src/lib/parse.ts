@@ -1,5 +1,5 @@
 import type { LineItem, MenuItem, ParsedOrder } from "./api/types";
-import { filterUnmatchedFoodItems, NON_FOOD_CHATTER } from "./unmatched";
+import { filterUnmatchedFoodItems, isChatterToken } from "./unmatched";
 
 const NUM_WORDS: Record<string, number> = {
   setengah: 0.5, stengah: 0.5,
@@ -18,9 +18,9 @@ const NUM_WORDS: Record<string, number> = {
   selusin: 12,
 };
 
-const STOP = NON_FOOD_CHATTER;
-
 const STAFF_HINTS = ["karyawan", "konsumsi", "pegawai", "staf", "staff", "makan anak"];
+const NEGATION_WORDS = new Set(["gak", "ga", "nggak", "ngga", "enggak", "tidak", "tak"]);
+const CORRECTION_WORDS = new Set(["maksudnya", "ralat", "koreksi"]);
 
 function baseNumber(tok: string): number | null {
   if (/^\d{1,3}([.,]5)?$/.test(tok)) {
@@ -130,14 +130,67 @@ export function parseOrderText(text: string, menu: MenuItem[]): ParsedOrder {
   const qty = new Map<string, number>();
   const order: string[] = [];
   const unmatched: string[] = [];
+  const replacedInCorrection = new Set<string>();
   let pending: number | null = null;
+  let lastMenuId: string | null = null;
+  let inCorrection = false;
 
-  const add = (m: MenuItem, n: number) => {
+  const setItem = (m: MenuItem, n: number) => {
     if (!qty.has(m.id)) order.push(m.id);
-    qty.set(m.id, Math.round(((qty.get(m.id) ?? 0) + n) * 100) / 100);
+    if (inCorrection && !replacedInCorrection.has(m.id)) {
+      // First mention of an item inside a ralat/koreksi clause replaces its earlier quantity.
+      qty.set(m.id, Math.round(n * 100) / 100);
+      replacedInCorrection.add(m.id);
+    } else {
+      qty.set(m.id, Math.round(((qty.get(m.id) ?? 0) + n) * 100) / 100);
+    }
+    lastMenuId = m.id;
+  };
+
+  const removeItem = (id: string | null) => {
+    if (!id) return;
+    qty.delete(id);
+    const idx = order.indexOf(id);
+    if (idx >= 0) order.splice(idx, 1);
   };
 
   for (let i = 0; i < toks.length; ) {
+    const tok = toks[i];
+    const nextTok = toks[i + 1];
+
+    // Detect cancellation of previous item ("es teh gak jadi", "es teh batal")
+    if ((NEGATION_WORDS.has(tok) && nextTok === "jadi") || tok === "batal" || tok === "cancel") {
+      removeItem(lastMenuId);
+      lastMenuId = null;
+      pending = null;
+      i += NEGATION_WORDS.has(tok) && nextTok === "jadi" ? 2 : 1;
+      continue;
+    }
+
+    // Detect self-correction / restatement boundary ("bukan gitu", "maksudnya", "maksud saya", "ralat", "eh salah")
+    if (
+      CORRECTION_WORDS.has(tok)
+      || (tok === "maksud" && (nextTok === "saya" || nextTok === "aku" || nextTok === "gue" || nextTok === "gw"))
+      || (tok === "bukan" && (nextTok === "gitu" || nextTok === "begitu"))
+      || (tok === "salah" && i > 0)
+    ) {
+      inCorrection = true;
+      replacedInCorrection.clear();
+      pending = null;
+      lastMenuId = null;
+      i += tok === "maksud" || tok === "bukan" ? 2 : 1;
+      continue;
+    }
+
+    // Detect item swap ("ganti ayam bakar" drops the immediately preceding item)
+    if (tok === "ganti") {
+      removeItem(lastMenuId);
+      lastMenuId = null;
+      pending = null;
+      i++;
+      continue;
+    }
+
     const num = readNumber(toks, i);
     if (num !== null) {
       pending = num.value;
@@ -155,12 +208,20 @@ export function parseOrderText(text: string, menu: MenuItem[]): ParsedOrder {
           i += nextNum.length;
         }
       }
-      add(hit.m, q ?? 1);
+      // Look ahead for immediate cancellation ("bukan rendang" already handled via swap, or "rendang gak jadi")
+      if (i < toks.length && ((NEGATION_WORDS.has(toks[i]) && toks[i + 1] === "jadi") || toks[i] === "batal" || toks[i] === "cancel")) {
+        removeItem(hit.m.id);
+        lastMenuId = null;
+        pending = null;
+        i += NEGATION_WORDS.has(toks[i]) && toks[i + 1] === "jadi" ? 2 : 1;
+        continue;
+      }
+      setItem(hit.m, q ?? 1);
       pending = null;
       continue;
     }
-    if (!STOP.has(toks[i]) && !STOP.has(stripClitic(toks[i]))) {
-      unmatched.push(toks[i]);
+    if (!isChatterToken(tok) && !isChatterToken(stripClitic(tok))) {
+      unmatched.push(tok);
     }
     i++;
   }

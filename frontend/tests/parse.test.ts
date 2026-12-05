@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { SEED_MENU } from "../src/lib/menu";
 import { parseOrderText } from "../src/lib/parse";
 import { cleanTranscript } from "../src/lib/server/transcribe";
+import { hasCorrectionOrNuance } from "../src/lib/unmatched";
 
 test("parseOrderText handles mixed prefix/postfix, clitics, fractions, compound numbers and typos", () => {
   const mixed = parseOrderText("Mbak nasi 2 sama satu es teh dan dua perkedel", SEED_MENU);
@@ -57,4 +58,35 @@ test("non-food chatter like permisi/sorry is ignored while unknown foods like co
   const withUnknownFood = parseOrderText("Permisi sorry, nasi 2 sama coklat 1, maaf ya", SEED_MENU);
   assert.deepEqual(withUnknownFood.items.map((i) => [i.menuId, i.qty]), [["nasi", 2]]);
   assert.deepEqual(withUnknownFood.unmatched, ["coklat"]);
+});
+
+test("self-correction, jokes, and cancellations replace instead of doubling quantities", () => {
+  const exact = parseOrderText(
+    "permisi mau bayar, tadi makan es teh 2, eeh makan es teh hahahaha. bukan gitu bu, maksudnya minum es teh 2, nasi putih 2, sama rendang 2",
+    SEED_MENU,
+  );
+  assert.deepEqual(exact.items.map((i) => [i.menuId, i.qty]), [
+    ["es-teh", 2],
+    ["nasi", 2],
+    ["rendang", 2],
+  ]);
+  assert.deepEqual(exact.unmatched, []);
+  assert.equal(hasCorrectionOrNuance("bukan gitu bu, maksudnya minum es teh 2"), true);
+
+  const partial = parseOrderText("nasi putih 2, rendang 1, eh maksudnya rendang 2", SEED_MENU);
+  assert.deepEqual(partial.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 2],
+    ["rendang", 2],
+  ]);
+
+  const swap = parseOrderText("nasi 2, rendang 1, rendang gak jadi, ganti ayam bakar 1", SEED_MENU);
+  assert.deepEqual(swap.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 2],
+    ["ayam-bakar", 1],
+  ]);
+
+  // Without a correction marker, genuinely separate mentions still sum normally.
+  const twoOrders = parseOrderText("es teh 2, terus es teh 2", SEED_MENU);
+  assert.deepEqual(twoOrders.items.map((i) => [i.menuId, i.qty]), [["es-teh", 4]]);
+  assert.equal(hasCorrectionOrNuance("nasi 2, rendang 1"), false);
 });

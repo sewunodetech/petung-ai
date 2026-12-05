@@ -5,7 +5,7 @@ import type { TranscriptBatch } from "./transcript-batcher";
 
 const KEY = "petung.voice.batches.v1";
 
-export type VoiceBatchStatus = "queued" | "summarizing" | "ready" | "failed";
+export type VoiceBatchStatus = "queued" | "summarizing" | "ready" | "ignored" | "failed";
 
 export interface VoiceBatchRecord extends TranscriptBatch {
   status: VoiceBatchStatus;

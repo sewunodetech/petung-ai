@@ -519,4 +519,18 @@ test("summarizeOwnerBatch drops non-food chatter from unmatched while keeping un
   const cleanRes = await call("POST", "v1/owner/batches/summarize", { batchId: "b-clean", text: "permisi sorry nasi 2", catalog });
   assert.equal(cleanRes.status, 200);
   assert.deepEqual((await cleanRes.json()).unmatched, []);
+
+  // Pure ambient non-transaction chatter -> empty items & unmatched, total 0 (ignored quietly by Owner UI).
+  process.env.LLM_URL = await provider((_req, res) => completion(res, {
+    summary: "Bukan transaksi",
+    kind: "sale",
+    items: [],
+    unmatched: [],
+  }));
+  const chatRes = await call("POST", "v1/owner/batches/summarize", { batchId: "b-ambient", text: "panas banget ya bu hari ini", catalog });
+  assert.equal(chatRes.status, 200);
+  const chatData = await chatRes.json();
+  assert.deepEqual(chatData.items, []);
+  assert.deepEqual(chatData.unmatched, []);
+  assert.equal(chatData.total, 0);
 });
