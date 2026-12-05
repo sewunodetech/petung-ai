@@ -1,0 +1,292 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Petung AI Transcription API",
+    "version": "1.0.0",
+    "description": "Fallback transkripsi audio saat pengenalan suara bawaan perangkat tidak tersedia. Audio diproses oleh ffmpeg dan whisper.cpp. Tidak menyimpan transaksi atau memanggil LLM."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Backend pada origin yang sama dengan dokumentasi ini"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Status"
+    },
+    {
+      "name": "Suara"
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "Status"
+        ],
+        "operationId": "health",
+        "summary": "Status backend",
+        "description": "Liveness saja; tidak memeriksa binary atau model Whisper.",
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                },
+                "example": {
+                  "status": "ok",
+                  "sttMode": "cli"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh. Retry-After tersedia untuk mencoba kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcribe": {
+      "post": {
+        "tags": [
+          "Suara"
+        ],
+        "operationId": "transcribe",
+        "summary": "Audio → transkrip lokal",
+        "description": "Upload maksimal 8 MiB; durasi default maksimal 60 detik (dapat diubah melalui MAX_AUDIO_SECONDS). Disarankan dari UI web: WebM/Opus mono 24–32 kbps; cek MediaRecorder.isTypeSupported() dan gunakan format browser yang didukung sebagai fallback. Backend mengonversi audio ke WAV 16 kHz mono PCM 16-bit. ffmpeg dan Whisper berbagi satu slot aktif. Batas durasi/timeout mengikuti konfigurasi server. Tidak memanggil LLM dan tidak menyimpan transaksi.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "WebM/Opus, Ogg, WAV, atau format audio lain yang didukung ffmpeg."
+                  }
+                },
+                "required": [
+                  "audio"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transcription"
+                },
+                "example": {
+                  "text": "nasi dua rendang satu",
+                  "language": "id-ID"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Antrean penuh. Retry-After tersedia untuk mencoba kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Pesan error JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "pesan error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "sttMode": {
+            "type": "string",
+            "enum": [
+              "cli",
+              "sidecar"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "sttMode"
+        ]
+      },
+      "Transcription": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "description": "id-ID untuk konfigurasi id; nilai bahasa mengikuti konfigurasi, bukan hasil deteksi terpisah."
+          }
+        },
+        "required": [
+          "text",
+          "language"
+        ]
+      }
+    }
+  }
+}

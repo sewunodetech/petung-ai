@@ -10,8 +10,6 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
-	"petung/be/internal/app"
 )
 
 func main() {
@@ -21,11 +19,11 @@ func main() {
 	}
 }
 func run() error {
-	c, err := app.LoadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		return err
 	}
-	backend, err := app.New(c)
+	backend, err := New(c)
 	if err != nil {
 		return err
 	}
@@ -35,7 +33,7 @@ func run() error {
 	server := &http.Server{
 		Addr: c.Addr, Handler: backend.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
-		WriteTimeout: c.STTTimeout + time.Duration(max(1, len(c.Providers))*(c.Retries+1))*c.LLMTimeout + 15*time.Second,
+		WriteTimeout: c.STTTimeout + 15*time.Second,
 		IdleTimeout:  60 * time.Second, MaxHeaderBytes: 16 << 10,
 		BaseContext: nil,
 	}
@@ -43,7 +41,7 @@ func run() error {
 	server.BaseContext = func(_ net.Listener) context.Context { return ctx }
 	done := make(chan error, 1)
 	go func() {
-		slog.Info("backend listening", "addr", c.Addr, "sttMode", c.STTMode, "llmProviders", len(c.Providers))
+		slog.Info("backend listening", "addr", c.Addr, "sttMode", c.STTMode)
 		done <- server.ListenAndServe()
 	}()
 	select {

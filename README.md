@@ -7,7 +7,7 @@ Pembukuan suara untuk warung makan (kasir suara, catat seharian, foto struk bela
 | Folder | Isi |
 | --- | --- |
 | [`frontend/`](frontend/) | Aplikasi full-stack Next.js, PWA, API, Turso, dan LLM. Lihat [frontend/README.md](frontend/README.md). |
-| [`be/`](be/) | Implementasi Go yang tersedia terpisah, termasuk transkripsi whisper.cpp. Lihat [be/README.md](be/README.md). |
+| [`be/`](be/) | Service Go khusus fallback transkripsi whisper.cpp. Lihat [be/README.md](be/README.md). |
 | [`docs/API.md`](docs/API.md) | Kontrak API antara frontend dan backend. |
 
 ## Menjalankan frontend
@@ -26,10 +26,10 @@ API Next.js tersedia pada origin yang sama melalui `/api/v1/...`. Database memak
 ```bash
 cd be
 cp .env.example .env
-# Isi path whisper-cli/model dan konfigurasi LLM di .env.
+# Isi path whisper-cli/model di .env.
 make run
 ```
 
-API: `http://localhost:8000`. Detail instalasi native, batas RAM, fallback LLM, dan pengujian ada di [be/README.md](be/README.md).
+API: `http://localhost:8000`. Detail instalasi native, batas RAM dan pengujian ada di [be/README.md](be/README.md).
 
 ![Kasir](frontend/docs/screenshots/kasir.png)

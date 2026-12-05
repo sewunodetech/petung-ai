@@ -14,7 +14,7 @@ window.addEventListener("DOMContentLoaded", function () {
     persistAuthorization: false,
     // Avoid sending our local specification to an external validation service.
     validatorUrl: null,
-    supportedSubmitMethods: ["get", "post", "patch", "delete"],
+    supportedSubmitMethods: ["get", "post"],
     presets: [SwaggerUIBundle.presets.apis]
   });
 });

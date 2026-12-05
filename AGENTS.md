@@ -16,7 +16,6 @@
 | Menu dari database | [frontend/src/lib/server/menu.ts](frontend/src/lib/server/menu.ts) |
 | Validasi transaksi dan item | [frontend/src/lib/server/validation.ts](frontend/src/lib/server/validation.ts) |
 | Kontrak tipe API | [frontend/src/lib/api/types.ts](frontend/src/lib/api/types.ts) |
-| Database Go yang tersedia terpisah | [be/internal/app/store.go](be/internal/app/store.go) |
 | Pengelolaan server libSQL lokal | [infra/libsql/README.md](infra/libsql/README.md) |
 
 Next.js memakai `@libsql/client` dengan `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` pada server. Development dan deployment memakai database remote melalui `https://` atau `libsql://`. Tes dapat memakai URL `file:` ketika `NODE_ENV=test`.
@@ -78,16 +77,18 @@ Seed awal berasal dari `SEED_MENU` di [frontend/src/lib/menu.ts](frontend/src/li
 | --- | --- | --- |
 | `name` | `TEXT PRIMARY KEY` | Nama unik pekerjaan inisialisasi atau migrasi yang sudah selesai. |
 
-Penanda `transaction_created_at_v1` digunakan Next.js untuk menambahkan kolom `created_at` pada database lama dan mengisi nilai kosong dari `at`, karena waktu pencatatan historis tidak tersedia. Migrasi berjalan dalam transaksi SQL dan mempertahankan nominal serta tanggal bisnis transaksi. Database baru langsung memiliki kolom tersebut. Implementasi Go belum memakai kolom ini.
+Penanda `transaction_created_at_v1` digunakan Next.js untuk menambahkan kolom `created_at` pada database lama dan mengisi nilai kosong dari `at`, karena waktu pencatatan historis tidak tersedia. Migrasi berjalan dalam transaksi SQL dan mempertahankan nominal serta tanggal bisnis transaksi. Database baru langsung memiliki kolom tersebut.
 
 Penulis lama yang mengosongkan `created_at` tetap dapat dibaca dengan fallback ke `at`. API menolak `createdAt` kiriman klien.
 
 Foto struk memakai tanggal hasil ekstraksi yang dapat dikoreksi di FE, dengan fallback hari ini di WIB. Nilai `at` disimpan pada pukul 00.00 WIB tanggal pilihan dan dipakai untuk laporan. `created_at` tetap memakai waktu penyimpanan sesungguhnya.
 
-Penanda `menu_seed_v1` digunakan Next.js untuk seed menu. Implementasi Go memakai `legacy_json_v1` untuk impor file transaksi JSON lama sekali saja. Penanda impor tersebut mencegah transaksi yang sudah dihapus atau diedit muncul kembali dari file backup saat restart.
+Penanda `menu_seed_v1` digunakan Next.js untuk seed menu.
 
 ## Relasi dan perbedaan implementasi Go
 
 Relasi `transactions.items[].menuId` ke `menu_items.id` diperiksa oleh aplikasi. Schema saat ini tidak mendefinisikan foreign key SQL. Item transaksi tersimpan di kolom JSON dan ringkasan dihitung dari transaksi saat diminta.
 
-Implementasi Go membuat tabel `transactions` serta `migrations` dalam `DATA_DIR/petung.db`. Menu Go masih berasal dari `be/internal/app/menu.json` yang ditanam ke binary. Tabel `menu_items` dibuat dan dipakai oleh implementasi Next.js.
+Service Go di `be/` hanya menyediakan transkripsi fallback (`POST /v1/transcribe`), health check, dan dokumentasi API. Go tidak lagi membuka database, membuat tabel, mengimpor JSON lama, atau menyimpan transaksi/menu. SQLite lama (`be/data/petung.db`, sebelumnya diatur melalui `DATA_DIR`) dan backup JSON tetap berada di disk, tetapi tidak dibaca atau diubah; tidak ada migrasi otomatis ke Turso. Penanda Go lama `legacy_json_v1` tidak dipakai lagi. Seluruh penyimpanan aktif ditangani Next.js melalui Turso.
+
+Konfigurasi Go tersedia di `be/.env.example`, dengan nilai lokal di `be/.env` yang diabaikan Git. Go memakai `TEMP_DIR` untuk file audio sementara yang dihapus setelah request; `DATA_DIR` dan seluruh `LLM_*` tidak dipakai lagi. Browser memakai `NEXT_PUBLIC_TRANSCRIBE_URL` di konfigurasi frontend untuk mengirim audio langsung ke Go ketika transkripsi bawaan perangkat tidak tersedia. Atur `CORS_ORIGIN` di Go agar cocok dengan origin frontend.

@@ -13,9 +13,9 @@ Next.js serves these routes at `/api/v1/...` on the same origin. The dedicated t
 
 The active full-stack implementation lives in `frontend/src/app/api/[...path]/route.ts` and `frontend/src/lib/server/`. It uses remote Turso/libSQL in development and deployment, configured through server-only `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Tables and indexes are initialized automatically. Transaction totals, canonical menu prices, date filters, and WIB reports are validated on the server. Menu data comes from Turso table `menu_items`, initially seeded once from `frontend/src/lib/menu.ts`. Menu reads share a 30-second cache per instance. Transaction creation and item edits refresh prices from the database. Metadata-only edits preserve historical items. Server health is available at `GET /api/healthz`.
 
-The separate Go implementation lives in [`be/`](../be/README.md). It computes transaction totals from items (ignores client-supplied `total`) and canonicalizes names/prices for known `menuId` values. List responses exceeding 5,000 records or an estimated 2 MiB return HTTP 400; narrow `from`/`to` in that case.
+The dedicated Go transcription service lives in [`be/`](../be/README.md). Its only application API is `POST /v1/transcribe`. Menu, order/receipt parsing, transactions, and reports are served by Next.js. Go no longer opens SQLite or imports legacy JSON; old database files remain untouched and are not migrated to Turso automatically. `DATA_DIR` and Go's former `LLM_*` settings are unused.
 
-The Go implementation also provides interactive Swagger UI: **`GET /docs`**. Importable OpenAPI 3.0.3 specification: **`GET /openapi.json`**. `GET /` redirects to `/docs`. Swagger assets are served locally from the Go binary; no CDN or additional service is needed. "Try it out" sends real requests, including writes/deletes on transaction endpoints.
+Go also serves `GET /healthz`, interactive Swagger UI at `GET /docs`, and the OpenAPI 3.0.3 specification at `GET /openapi.json`. `GET /` redirects to `/docs`. Swagger assets are embedded locally; the specification covers transcription and health only.
 
 ## Types
 
@@ -32,7 +32,7 @@ MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" |
 
 ### `GET /v1/menu` → `MenuItem[]`
 
-### Dedicated transcription endpoint
+### `POST /v1/transcribe` (dedicated Go service)
 
 In live mode the browser sends audio directly to the full URL in `NEXT_PUBLIC_TRANSCRIBE_URL`, for example `https://stt.example.com/v1/transcribe`. This endpoint runs on the dedicated transcription server. The Next.js deployment handles order parsing and persistence. A missing transcription URL produces a configuration error only when recorded-audio fallback is used.
 
@@ -46,13 +46,9 @@ The Go backend accepts audio uploads up to 8 MiB and 60 seconds by default. It c
 
 Recommended browser recording format: WebM/Opus, mono, around 24–32 kbps. Check `MediaRecorder.isTypeSupported()` and fall back to an available browser format. The backend decodes using ffmpeg, so browser-side 16 kHz resampling is unnecessary.
 
-### `POST /v1/voice/parse?context=kasir|owner` (separate Go backend extension)
+### `GET /healthz` (Go transcription service)
 
-Same multipart `audio` input as `/transcribe`; runs local STT, frees its slot and audio files, then parses via the configured LLM. Default context: `kasir`. Response: `{ "text": "transcript", "order": ParsedOrder }`. This does not save a transaction. The existing frontend may continue to call `/transcribe` and `/orders/parse` separately.
-
-### `GET /healthz` (separate Go backend extension)
-
-Liveness only: `{ "status": "ok", "sttMode": "cli", "llmConfigured": false }`. Does not probe the Whisper model, binaries, or provider credentials.
+Liveness only: `{ "status": "ok", "sttMode": "cli" }`. Does not probe the Whisper model, binaries, or sidecar availability.
 
 ### `POST /v1/orders/parse`
 ```json
@@ -95,7 +91,7 @@ The frontend lets the owner correct the items and receipt date (defaulting to to
 
 Next.js also supports `GET /v1/transactions?types=belanja_modal,operasional&limit=6`. `types` is a comma-separated list of supported transaction types, used in place of `type`. `limit` is an integer from 1 to 5000. SQL filtering, newest-first ordering, and limiting happen before the response size check. Existing requests without `limit` retain the 5000-record guard.
 
-Next.js transaction responses include immutable server-generated `createdAt`. POST and PATCH reject client-supplied `createdAt`. Existing records use their original `at` as the migration fallback. The separate Go implementation retains its existing transaction contract.
+Next.js transaction responses include immutable server-generated `createdAt`. POST and PATCH reject client-supplied `createdAt`. Existing records use their original `at` as the migration fallback. Transactions are served exclusively by Next.js.
 
 ### `GET /v1/summary?range=daily|weekly`
 `daily` = last 7 days, one bucket per day. `weekly` = last 2 weeks, one bucket per week.

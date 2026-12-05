@@ -1,4 +1,4 @@
-package app
+package main
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,7 +16,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
+
+var errBusy = errors.New("antrean penuh, coba lagi")
 
 type transcriber struct {
 	c           Config
@@ -176,4 +180,29 @@ func (s *transcriber) sidecar(ctx context.Context, wav string) (string, error) {
 		return "", fmt.Errorf("respons sidecar tidak valid")
 	}
 	return result.Text, nil
+}
+
+func newHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		// Never forward audio to a redirect target.
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{
+			Proxy:        http.ProxyFromEnvironment,
+			DialContext:  (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			MaxIdleConns: 8, MaxIdleConnsPerHost: 4, MaxConnsPerHost: 4,
+			IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 5 * time.Second,
+			ResponseHeaderTimeout: timeout, ForceAttemptHTTP2: true,
+		},
+	}
+}
+func readLimited(r io.Reader, n int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, n+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > n {
+		return nil, fmt.Errorf("data melebihi batas")
+	}
+	return b, nil
 }

@@ -1,8 +1,6 @@
 .env
 /bin/
-/data/*
-!/data/.gitkeep
-/tmp/*
-!/tmp/.gitkeep
+/data/
+/tmp/
 /models/
 /vendor/
