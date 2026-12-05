@@ -1,72 +1,114 @@
-/** Uploads utterance audio one at a time, in order, retrying each once. */
+/**
+ * Uploads utterance audio with up to `concurrency` requests in flight while
+ * delivering texts strictly in recording order. Each utterance is retried once;
+ * a 429 waits for Retry-After before that retry.
+ */
 
-export interface UploadResult { text: string; latencyMs: number; attempts: number }
+export interface UploadResult { text: string; latencyMs: number; attempts: number; provider?: string }
 
 interface QueueOptions {
-  transcribe: (audio: Blob) => Promise<{ text: string }>;
+  transcribe: (audio: Blob) => Promise<{ text: string; provider?: string; fallback?: boolean }>;
   onText: (text: string, result: UploadResult) => void;
   onError: (message: string) => void;
+  /** Non-fatal notice, e.g. rate limited and retrying. */
+  onNotice?: (message: string) => void;
   /** Pending count changed (0 = idle). */
   onPending?: (pending: number) => void;
+  onProvider?: (provider: string, fallback: boolean) => void;
   onDebug?: (event: string) => void;
+  concurrency?: number;
   now?: () => number;
   retryDelayMs?: number;
   wait?: (ms: number) => Promise<void>;
 }
 
+type Outcome = { text: string; result: UploadResult } | null;
+
 const NO_SPEECH = "Suara tidak terdeteksi.";
 
 export class UtteranceQueue {
-  private chain: Promise<void> = Promise.resolve();
   private pending = 0;
+  private active = 0;
   private seq = 0;
   private closed = false;
+  private waiting: Array<() => void> = [];
+  /** Delivery chain: resolves each utterance's outcome in push order. */
+  private delivered: Promise<void> = Promise.resolve();
 
   constructor(private readonly o: QueueOptions) {}
 
   get size() { return this.pending; }
 
   push(audio: Blob) {
-    if (this.closed) return this.chain;
+    if (this.closed) return this.delivered;
     const n = ++this.seq;
     this.pending++;
     this.o.onPending?.(this.pending);
-    this.chain = this.chain.then(() => this.run(audio, n)).finally(() => {
+    const outcome = this.slot().then(async () => {
+      try { return await this.run(audio, n); } finally { this.release(); }
+    });
+    this.delivered = this.delivered.then(async () => {
+      const done = await outcome;
+      if (done && !this.closed) this.o.onText(done.text, done.result);
       this.pending--;
       this.o.onPending?.(this.pending);
     });
-    return this.chain;
+    return this.delivered;
   }
 
-  /** Resolves when every queued upload has settled. */
-  drain() { return this.chain; }
+  /** Resolves when every queued upload has been delivered or failed. */
+  drain() { return this.delivered; }
 
   close() { this.closed = true; }
 
-  private async run(audio: Blob, n: number) {
+  private slot() {
+    if (this.active < (this.o.concurrency ?? 3)) {
+      this.active++;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => this.waiting.push(() => { this.active++; resolve(); }));
+  }
+
+  private release() {
+    this.active--;
+    this.waiting.shift()?.();
+  }
+
+  private async run(audio: Blob, n: number): Promise<Outcome> {
     const now = this.o.now ?? Date.now;
     const wait = this.o.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const started = now();
     let lastError = "";
     for (let attempt = 1; attempt <= 2; attempt++) {
-      if (this.closed) return;
+      if (this.closed) return null;
       try {
         this.o.onDebug?.(`upload #${n} try ${attempt} ${Math.round(audio.size / 1024)}KB`);
-        const { text } = await this.o.transcribe(audio);
+        const res = await this.o.transcribe(audio);
         const latencyMs = now() - started;
-        this.o.onDebug?.(`upload #${n} ok ${latencyMs}ms "${text.slice(0, 40)}"`);
-        if (!this.closed && text.trim()) this.o.onText(text.trim(), { text: text.trim(), latencyMs, attempts: attempt });
-        return;
+        if (res.provider) this.o.onProvider?.(res.provider, !!res.fallback);
+        this.o.onDebug?.(`upload #${n} ok ${latencyMs}ms via ${res.provider ?? "?"}${res.fallback ? " (fallback)" : ""} "${res.text.slice(0, 40)}"`);
+        const text = res.text.trim();
+        return text ? { text, result: { text, latencyMs, attempts: attempt, provider: res.provider } } : null;
       } catch (cause) {
-        lastError = (cause as Error).message || "Transkripsi gagal";
+        const error = cause as Error & { status?: number; retryAfterMs?: number };
+        lastError = error.message || "Transkripsi gagal";
         if (lastError === NO_SPEECH) {
           this.o.onDebug?.(`upload #${n} empty ${now() - started}ms`);
-          return;
+          return null;
         }
-        this.o.onDebug?.(`upload #${n} failed: ${lastError}`);
-        if (attempt === 1) await wait(this.o.retryDelayMs ?? 800);
+        this.o.onDebug?.(`upload #${n} failed${error.status ? ` ${error.status}` : ""}: ${lastError}`);
+        if (attempt === 1) {
+          if (error.status === 429) {
+            const delay = error.retryAfterMs ?? 2000;
+            this.o.onNotice?.(`Transkripsi dibatasi sementara, mencoba lagi dalam ${Math.ceil(delay / 1000)} detik…`);
+            await wait(delay);
+          } else {
+            await wait(this.o.retryDelayMs ?? 800);
+          }
+        }
       }
     }
     if (!this.closed) this.o.onError(`Transkripsi gagal: ${lastError}`);
+    return null;
   }
 }

@@ -171,20 +171,45 @@ test("receipt extraction uses vision provider and recomputes unit-price totals",
   assert.equal(textCalls, 0);
 });
 
-test("browser API sends audio directly to configured transcription server", async () => {
-  const audio = new Blob(["recorded audio"], { type: "audio/webm" });
-  await assert.rejects(liveApi.transcribe(audio), /belum dikonfigurasi/);
-  let received = "";
-  process.env.NEXT_PUBLIC_TRANSCRIBE_URL = await provider(async (req, res) => {
-    for await (const chunk of req) received += chunk.toString();
-    res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ text: "nasi dua", language: "id-ID" }));
-  });
-  assert.equal((await liveApi.transcribe(audio)).text, "nasi dua");
-  assert(received.includes('name="audio"'));
-  assert(received.includes("recorded audio"));
-});
+test("transcribe route: groq by default, server fallback without key, 429 passthrough", async () => {
+  const { handleTranscribe, resolveProvider, GROQ_URL } = await import("../src/lib/server/transcribe");
+  const form = () => { const f = new FormData(); f.append("audio", new Blob(["recorded audio"], { type: "audio/webm" }), "audio.webm"); return new Request("http://x/api/v1/transcribe", { method: "POST", body: f }); };
+  const calls: Array<{ url: string; auth: string | null; fields: Record<string, string> }> = [];
+  const fetcher = (respond: () => Response) => (async (url: string, init?: RequestInit) => {
+    const fields: Record<string, string> = {};
+    for (const [k, v] of (init!.body as FormData).entries()) fields[k] = typeof v === "string" ? v : `blob:${(v as File).name}`;
+    calls.push({ url: String(url), auth: new Headers(init?.headers).get("authorization"), fields });
+    return respond();
+  }) as typeof fetch;
+  const okJson = (text: string) => () => Response.json({ text });
 
+  assert.deepEqual(resolveProvider({ GROQ_API_KEY: "k" } as Record<string, string>).provider, "groq");
+  assert.deepEqual(resolveProvider({ TRANSCRIBE_PROVIDER: "server", GROQ_API_KEY: "k", NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>),
+    { provider: "server", fallback: false, serverUrl: "https://trs.example/v1/transcribe" });
+
+  let res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>, fetcher(okJson(" Nasi 2, rendang 1. ")));
+  assert.equal(res.status, 200);
+  assert.deepEqual({ ...(await res.json()), upstreamMs: 0 }, { text: "Nasi 2, rendang 1.", language: "id-ID", provider: "groq", fallback: false, upstreamMs: 0 });
+  assert.equal(calls[0].url, GROQ_URL);
+  assert.equal(calls[0].auth, "Bearer gsk_test");
+  assert.deepEqual(calls[0].fields, { file: "blob:audio.webm", model: "whisper-large-v3-turbo", language: "id", response_format: "json", temperature: "0" });
+
+  res = await handleTranscribe(form(), { NEXT_PUBLIC_TRANSCRIBE_URL: "trs.example/v1/transcribe" } as Record<string, string>, fetcher(okJson("es teh")));
+  const body = await res.json();
+  assert.equal(body.provider, "server");
+  assert.equal(body.fallback, true);
+  assert.equal(calls[1].url, "https://trs.example/v1/transcribe");
+  assert.equal(calls[1].auth, null);
+  assert.deepEqual(calls[1].fields, { audio: "blob:audio.webm" });
+
+  res = await handleTranscribe(form(), { GROQ_API_KEY: "gsk_test" } as Record<string, string>,
+    fetcher(() => new Response("{}", { status: 429, headers: { "retry-after": "7" } })));
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get("retry-after"), "7");
+
+  res = await handleTranscribe(new Request("http://x", { method: "POST", body: new FormData() }), {} as Record<string, string>, fetcher(okJson("")));
+  assert.equal(res.status, 400);
+});
 
 test("database menu drives LLM context, cached parsing, and fresh checkout prices", async () => {
   const db = await database();

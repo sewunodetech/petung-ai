@@ -15,7 +15,7 @@ export function VoiceDebugOverlay() {
   const report = [
     typeof navigator === "undefined" ? "" : navigator.userAgent,
     `secure=${typeof window !== "undefined" && window.isSecureContext} online=${typeof navigator !== "undefined" && navigator.onLine}`,
-    ...(state.vad ? [`engine ${state.vad.engine} · level ${state.vad.level.toFixed(3)} · utterances ${state.vad.utterances} · uploads pending ${state.vad.pending} · last ${state.vad.lastUpload || "-"}${state.vad.lastLatencyMs !== null ? ` ${state.vad.lastLatencyMs}ms` : ""}`] : []),
+    ...(state.vad ? [`engine ${state.vad.engine} · provider ${state.vad.provider || "-"} · level ${state.vad.level.toFixed(3)} · utterances ${state.vad.utterances} · uploads pending ${state.vad.pending} · last ${state.vad.lastUpload || "-"}${state.vad.lastLatencyMs !== null ? ` ${state.vad.lastLatencyMs}ms` : ""}`] : []),
     `sessions ${stats?.sessions ?? 0} · restarts ${stats?.restarts ?? 0} · results ${stats?.results ?? 0} · errors ${stats?.errors ?? 0} · watchdog ${stats?.watchdogs ?? 0}`,
     ...state.lines,
   ].join("\n");

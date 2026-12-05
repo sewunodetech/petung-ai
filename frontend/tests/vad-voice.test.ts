@@ -97,7 +97,7 @@ function mockFetch(responses: Array<() => Response>) {
   return { calls, restore: () => { globalThis.fetch = original; } };
 }
 
-const ok = (text: string) => () => new Response(JSON.stringify({ text, language: "id-ID" }), { status: 200, headers: { "Content-Type": "application/json" } });
+const ok = (text: string) => () => new Response(JSON.stringify({ text, language: "id-ID", provider: "groq" }), { status: 200, headers: { "Content-Type": "application/json" } });
 const fail = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
 
 test("VAD utterances → transcribe → batcher flushes once after 10 s quiet and keeps capturing", async () => {
@@ -148,7 +148,7 @@ test("VAD utterances → transcribe → batcher flushes once after 10 s quiet an
   assert.deepEqual(batches, ["nasi dua rendang satu", "es teh satu"]);
   assert.deepEqual(errors, []);
   assert.deepEqual(latencies, [1, 2, 1]);
-  assert.equal(fetchMock.calls[0].url, "https://trs.example.test/v1/transcribe");
+  assert.equal(fetchMock.calls[0].url, "/api/v1/transcribe");
   assert.equal(fetchMock.calls[0].name, "audio.m4a");
   fetchMock.restore();
 });
@@ -159,6 +159,7 @@ test("upload failing twice reports one error and later utterances still go throu
   const errors: string[] = [];
   const texts: string[] = [];
   const queue = new UtteranceQueue({
+    concurrency: 1,
     transcribe: (audio) => liveApi.transcribe(audio),
     onText: (t) => texts.push(t),
     onError: (m) => errors.push(m),
@@ -171,5 +172,58 @@ test("upload failing twice reports one error and later utterances still go throu
   assert.deepEqual(texts, ["ayam pop satu"]);
   assert.equal(fetchMock.calls.length, 3);
   assert.equal(fetchMock.calls[0].name, "audio.webm");
+  fetchMock.restore();
+});
+
+test("three uploads run concurrently but texts arrive in recording order", async () => {
+  const resolvers: Array<(text: string) => void> = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const texts: string[] = [];
+  const queue = new UtteranceQueue({
+    concurrency: 3,
+    transcribe: () => new Promise((resolve) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      resolvers.push((text) => { inFlight--; resolve({ text }); });
+    }),
+    onText: (t) => texts.push(t),
+    onError: () => assert.fail("no error"),
+  });
+  for (let i = 0; i < 4; i++) void queue.push(new Blob([new Uint8Array(4)]));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(resolvers.length, 3, "fourth waits for a slot");
+  resolvers[2]("tiga");
+  resolvers[1]("dua");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(texts, [], "later results wait for the first");
+  resolvers[0]("satu");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(resolvers.length, 4);
+  resolvers[3]("empat");
+  await queue.drain();
+  assert.deepEqual(texts, ["satu", "dua", "tiga", "empat"]);
+  assert.equal(maxInFlight, 3);
+});
+
+test("429 shows a notice and retries once after Retry-After", async () => {
+  const fetchMock = mockFetch([
+    () => new Response(JSON.stringify({ error: "limit" }), { status: 429, headers: { "retry-after": "3" } }),
+    ok("nasi satu"),
+  ]);
+  const waits: number[] = [];
+  const notices: string[] = [];
+  const texts: string[] = [];
+  const queue = new UtteranceQueue({
+    transcribe: (audio) => liveApi.transcribe(audio),
+    onText: (t) => texts.push(t),
+    onError: () => assert.fail("no error"),
+    onNotice: (m) => notices.push(m),
+    wait: async (ms) => { waits.push(ms); },
+  });
+  await queue.push(new Blob([new Uint8Array(10)], { type: "audio/webm" }));
+  assert.deepEqual(waits, [3000]);
+  assert.equal(notices.length, 1);
+  assert.deepEqual(texts, ["nasi satu"]);
   fetchMock.restore();
 });

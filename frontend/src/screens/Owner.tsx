@@ -134,6 +134,7 @@ export default function Owner() {
   const connecting = voice.status === "starting";
   const waiting = voice.status === "waiting";
   useEffect(() => { if (voice.error) showToast(voice.error); }, [voice.error, showToast]);
+  useEffect(() => { if (voice.notice) showToast(voice.notice); }, [voice.notice, showToast]);
   const processingSpeech = voice.processing > 0;
   const listeningLabel = processingSpeech ? "Memproses…" : recovering ? "Menyambungkan ulang…" : connecting ? "Menyiapkan mikrofon…" : waiting ? "Mikrofon aktif…" : "Lagi dengerin…";
   const submitTyped = () => {

@@ -68,6 +68,9 @@ export interface OwnerBatchResult extends ParsedOrder {
 export interface TranscribeResult {
   text: string;
   language: string;
+  /** Which backend answered: groq, or the owner's server (also when groq has no key). */
+  provider?: string;
+  fallback?: boolean;
 }
 
 export type ReceiptCategory = "belanja_modal" | "operasional";

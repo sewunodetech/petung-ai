@@ -1,6 +1,6 @@
 import type { RecognizerStats } from "./continuous-recognition";
 
-export interface VadDebugStats { engine: string; level: number; utterances: number; pending: number; lastUpload: string; lastLatencyMs: number | null }
+export interface VadDebugStats { engine: string; provider: string; level: number; utterances: number; pending: number; lastUpload: string; lastLatencyMs: number | null }
 export interface VoiceDebugState { lines: string[]; stats: RecognizerStats | null; vad: VadDebugStats | null }
 
 const MAX = 40;
@@ -27,7 +27,7 @@ export function subscribeVoiceDebug(listener: () => void) {
 
 export function logVoiceDebug(event: string) { recordVoiceDebug(event); }
 
-const VAD_EMPTY: VadDebugStats = { engine: "", level: 0, utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null };
+const VAD_EMPTY: VadDebugStats = { engine: "", provider: "", level: 0, utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null };
 
 /** Level updates arrive ~20×/s; only notify when the overlay could show a change. */
 export function updateVadDebug(patch: Partial<VadDebugStats>) {

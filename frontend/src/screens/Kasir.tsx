@@ -56,6 +56,9 @@ export default function Kasir() {
   const voiceError = voice.error;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (voiceError) toast.show(voiceError); }, [voiceError]);
+  const voiceNotice = voice.notice;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (voiceNotice) toast.show(voiceNotice); }, [voiceNotice]);
   const total = sumItems(cart);
   const count = cart.reduce((n, c) => n + c.qty, 0);
   const qtyOf = (id: string) => cart.find((c) => c.menuId === id)?.qty ?? 0;

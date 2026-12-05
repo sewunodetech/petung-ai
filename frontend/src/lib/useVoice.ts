@@ -5,7 +5,6 @@ import { api } from "./api";
 import { LiveTranscript } from "./transcript-batcher";
 import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState, type SRCtor } from "./continuous-recognition";
 import { recordVoiceDebug, updateVadDebug, voiceDebugEnabled } from "./voice-debug";
-import { transcribeUrl } from "./api/live";
 import { canRecordUtterances, VadRecorder } from "./vad-recorder";
 import { UtteranceQueue } from "./utterance-queue";
 
@@ -19,7 +18,7 @@ export type VoiceEngine = "browser" | "api" | "vad";
 
 /** Server transcription with VAD is primary; Web Speech only when it cannot run. */
 export function pickVoiceEngine(): VoiceEngine {
-  if (transcribeUrl() && canRecordUtterances()) return "vad";
+  if (canRecordUtterances()) return "vad";
   return getSR() ? "browser" : "api";
 }
 
@@ -41,6 +40,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   const [error, setError] = useState<string | null>(null);
   const [engine, setEngine] = useState<VoiceEngine>("api");
   const [processing, setProcessing] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
   const vadRef = useRef<VadRecorder | null>(null);
   const finishVadRef = useRef<(() => Promise<void>) | null>(null);
   const recognizerRef = useRef<ContinuousRecognizer | null>(null);
@@ -161,12 +161,15 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     const queue = new UtteranceQueue({
       transcribe: (audio) => api.transcribe(audio),
       onDebug: recordVoiceDebug,
+      onNotice: (message) => { if (session === sessionRef.current) setNotice(message); },
+      onProvider: (provider, fallback) => updateVadDebug({ provider: fallback ? `${provider} (fallback: GROQ_API_KEY kosong)` : provider }),
       onPending: (pending) => {
         if (session !== sessionRef.current) return;
         setProcessing(pending);
         updateVadDebug({ pending });
       },
       onText: (text, result) => {
+        setNotice(null);
         updateVadDebug({ lastUpload: `ok (${result.attempts}x)`, lastLatencyMs: result.latencyMs });
         if (session !== sessionRef.current) return;
         liveRef.current.appendFinal(text);
@@ -274,7 +277,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   }, []);
 
   return {
-    listening, status, busy: busy, processing, interim, transcript, error, engine, start, stop, clearTranscript,
+    listening, status, busy, processing, notice, interim, transcript, error, engine, start, stop, clearTranscript,
     toggle: () => (listening ? stop() : start()),
   };
 }
