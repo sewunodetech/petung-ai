@@ -1,4 +1,4 @@
-/** Shared contract between the frontend and the Petung AI backend. See docs/API.md. */
+/** Shared contract between the frontend and the Petung AI backend. See /docs/API.md at repo root. */
 
 export type MenuCategory = "nasi" | "lauk" | "sayur" | "minuman" | "tambahan";
 

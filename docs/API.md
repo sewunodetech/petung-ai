@@ -1,12 +1,12 @@
 # Petung AI — Backend API contract
 
-The frontend talks to the backend only through `src/lib/api/` (`PetungApi` in `types.ts`).
+The frontend talks to the backend only through `frontend/src/lib/api/` (`PetungApi` in `types.ts`).
 Two implementations exist:
 
 | `NEXT_PUBLIC_API_MODE` | Implementation | Notes |
 | --- | --- | --- |
-| `mock` (default) | `src/lib/api/mock.ts` | Runs in the browser, simulated latency, data in `localStorage`, seeded with 14 days of history |
-| `live` | `src/lib/api/live.ts` | `fetch` to `NEXT_PUBLIC_API_URL` using the endpoints below |
+| `mock` (default) | `frontend/src/lib/api/mock.ts` | Runs in the browser, simulated latency, data in `localStorage`, seeded with 14 days of history |
+| `live` | `frontend/src/lib/api/live.ts` | `fetch` to `NEXT_PUBLIC_API_URL` using the endpoints below |
 
 All money values are integers in rupiah. Timestamps are ISO 8601. Base path: `/v1`.
 The backend must allow CORS from the frontend origin.
