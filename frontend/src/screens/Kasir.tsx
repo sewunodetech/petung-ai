@@ -113,7 +113,7 @@ export default function Kasir() {
         </section>
       </div>
 
-      <aside className="card stack sticky" aria-label="Pesanan">
+      <aside className="card stack" aria-label="Pesanan">
         <div className="row between">
           <div className="section-title" style={{ margin: 0 }}>Pesanan</div>
           {cart.length > 0 && <button className="btn btn-ghost" style={{ minHeight: 36, padding: "6px 12px" }} onClick={() => { setCart([]); setHeard(""); setUnmatched([]); }}>Kosongkan</button>}
