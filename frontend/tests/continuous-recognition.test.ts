@@ -304,3 +304,144 @@ test("exact repeat of recovered phrase is dropped; unrelated finals are kept", a
   assert.equal(stripRecoveredOverlap("nasi", "nasi dua"), "dua");
   assert.equal(stripRecoveredOverlap("nasi dua", "es teh"), "es teh");
 });
+
+test("permission error finishes immediately even when the browser never emits onend", () => {
+  const s = robust();
+  s.rec.start();
+  s.sr().onerror?.({ error: "not-allowed" });
+  assert.equal(s.rec.active, false);
+  assert.equal(s.ended, 1);
+  s.c.advance(20_000);
+  assert.equal(FakeSR.instances.length, 1);
+});
+
+test("sound events cannot conceal a session that has stopped producing transcripts", () => {
+  const s = robust();
+  s.rec.start();
+  s.sr().final("nasi dua");
+  const stalled = s.sr();
+  for (let i = 0; i < 5; i++) {
+    stalled.onsoundstart?.();
+    s.c.advance(2000);
+  }
+  assert.notEqual(s.sr(), stalled);
+  assert.ok(s.sr().started);
+  s.sr().final("rendang satu");
+  assert.equal(s.live, "nasi dua rendang satu");
+  s.rec.dispose();
+});
+
+test("repeated unchanged results cannot keep a frozen recognizer alive forever", () => {
+  const s = robust();
+  s.rec.start();
+  s.sr().interim("nasi dua");
+  const stalled = s.sr();
+  for (let i = 0; i < 5; i++) {
+    stalled.onresult?.({ resultIndex: 0, results: stalled.results });
+    s.c.advance(2000);
+  }
+  assert.notEqual(s.sr(), stalled);
+  assert.equal(s.live, "nasi dua");
+  s.rec.dispose();
+});
+
+test("recoverable errors restart promptly without waiting for a missing onend", () => {
+  const s = robust();
+  s.rec.start();
+  const stalled = s.sr();
+  stalled.onerror?.({ error: "network" });
+  s.c.advance(300);
+  assert.notEqual(s.sr(), stalled);
+  assert.ok(s.sr().started);
+  assert.equal(s.ended, 0);
+  s.rec.dispose();
+});
+
+test("recognition accepts new speech while an earlier batch LLM promise is unresolved", async () => {
+  FakeSR.instances = [];
+  const c = clock();
+  const batches: TranscriptBatch[] = [];
+  let release!: () => void;
+  let resolved = false;
+  const llm = new Promise<void>((resolve) => { release = resolve; }).then(() => { resolved = true; });
+  const batcher = new TranscriptBatcher({
+    onBatch: (batch) => { batches.push(batch); rec.clear(); void llm; },
+    setTimer: c.set, clearTimer: c.clear, now: c.now,
+  });
+  let live = "";
+  const rec = new ContinuousRecognizer({
+    Ctor: FakeSR, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now,
+    onText: (text) => { live = text; }, onFinal: (text) => batcher.addFinal(text),
+    onActivity: () => batcher.activity(), onError: () => undefined, onEnd: () => batcher.stop(),
+  });
+  rec.start();
+  FakeSR.instances.at(-1)!.final("nasi dua");
+  c.advance(60_000);
+  assert.equal(batches.length, 1);
+  assert.equal(resolved, false);
+  FakeSR.instances.at(-1)!.interim("rendang");
+  assert.equal(live, "rendang");
+  FakeSR.instances.at(-1)!.final("rendang satu");
+  assert.equal(live, "rendang satu");
+  c.advance(60_000);
+  assert.deepEqual(batches.map((batch) => batch.transcript), ["nasi dua", "rendang satu"]);
+  assert.equal(resolved, false);
+  rec.dispose();
+  batcher.dispose();
+  release();
+  await llm;
+});
+
+test("recovery state reflects engine lifecycle and stop cancels a pending restart", () => {
+  FakeSR.instances = [];
+  const c = clock();
+  const states: string[] = [];
+  const rec = new ContinuousRecognizer({
+    Ctor: FakeSR, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now,
+    onText: () => undefined, onFinal: () => undefined, onActivity: () => undefined,
+    onError: () => undefined, onEnd: () => undefined, onState: (state) => states.push(state),
+  });
+  rec.start();
+  (FakeSR.instances.at(-1)! as SR).onstart?.();
+  FakeSR.instances.at(-1)!.onerror?.({ error: "network" });
+  assert.deepEqual(states, ["starting", "listening", "recovering"]);
+  rec.stop();
+  c.advance(20_000);
+  assert.equal(FakeSR.instances.length, 1);
+  assert.equal(states.at(-1), "stopped");
+  assert.equal(rec.active, false);
+});
+
+test("constructor failure recovers and permission exceptions stop instead of retrying forever", () => {
+  const s = robust();
+  const original = FakeSR.prototype.start;
+  FakeSR.prototype.start = () => { const error = new Error("blocked"); error.name = "NotAllowedError"; throw error; };
+  try {
+    s.rec.start();
+    s.c.advance(20_000);
+    assert.equal(FakeSR.instances.length, 1);
+    assert.equal(s.rec.active, false);
+    assert.equal(s.errors.length, 1);
+  } finally { FakeSR.prototype.start = original; }
+
+  let attempts = 0;
+  class RecoveringCtor extends FakeSR {
+    constructor() {
+      if (++attempts === 1) throw new Error("temporary initialization error");
+      super();
+    }
+  }
+  const c = clock();
+  let ended = 0;
+  const rec = new ContinuousRecognizer({
+    Ctor: RecoveringCtor, continuous: true, setTimer: c.set, clearTimer: c.clear, now: c.now,
+    onText: () => undefined, onFinal: () => undefined, onActivity: () => undefined,
+    onError: () => undefined, onEnd: () => { ended++; },
+  });
+  assert.doesNotThrow(() => rec.start());
+  c.advance(300);
+  assert.equal(attempts, 2);
+  assert.equal(ended, 0);
+  assert.ok(FakeSR.instances.at(-1)!.started);
+  rec.dispose();
+});

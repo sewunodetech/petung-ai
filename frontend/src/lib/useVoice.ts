@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { LiveTranscript } from "./transcript-batcher";
-import { ContinuousRecognizer, type SRCtor } from "./continuous-recognition";
+import { ContinuousRecognizer, type RecognitionState, type SRCtor } from "./continuous-recognition";
 import { recordVoiceDebug } from "./voice-debug";
 
 function getSR(): SRCtor | null {
@@ -25,6 +25,7 @@ interface VoiceOptions {
 /** Foreground, user-started capture. Web Speech text is kept in memory; audio is not retained. */
 export function useVoice({ continuous = false, browserOnly = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
   const [listening, setListening] = useState(false);
+  const [status, setStatus] = useState<RecognitionState>("stopped");
   const [busy, setBusy] = useState(false);
   const [interim, setInterim] = useState("");
   const [transcript, setTranscript] = useState("");
@@ -57,6 +58,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     stoppedSessionRef.current = session;
     setInterim("");
     setListening(false);
+    setStatus("stopped");
     stoppedCb.current?.();
   }, []);
 
@@ -75,8 +77,10 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
         finalCb.current(text, recovered);
       },
       onActivity: () => { if (session === sessionRef.current) activityCb.current?.(); },
+      onState: (state) => { if (session === sessionRef.current) setStatus(state); },
       onError: (message) => { if (session === sessionRef.current) setError(message); },
       onEnd: () => {
+        if (session !== sessionRef.current) return;
         if (recognizerRef.current === recognizer) recognizerRef.current = null;
         wantRef.current = false;
         notifyStopped(session);
@@ -130,6 +134,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     };
     recRef.current = recorder;
     recorder.start();
+    setStatus("listening");
   }, [finishRecording, notifyStopped]);
 
   const start = useCallback(async () => {
@@ -140,6 +145,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
     setError(null);
     wantRef.current = true;
     setListening(true);
+    setStatus("starting");
     const Ctor = getSR();
     if (Ctor) {
       startBrowser(Ctor, session);
@@ -177,7 +183,7 @@ export function useVoice({ continuous = false, browserOnly = false, onFinal, onS
   }, []);
 
   return {
-    listening, busy, interim, transcript, error, engine, start, stop, clearTranscript,
+    listening, status, busy, interim, transcript, error, engine, start, stop, clearTranscript,
     toggle: () => (listening ? stop() : start()),
   };
 }

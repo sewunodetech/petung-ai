@@ -46,6 +46,8 @@ Kontrak endpoint dan JSON: [docs/API.md](../docs/API.md).
 
 Suara memakai Web Speech API browser (`id-ID`) bila tersedia. Browser yang tidak mendukung API itu, atau gagal memulai pengenalan suara, memakai `MediaRecorder`. Rekaman dikirim langsung dari browser ke URL lengkap dalam `NEXT_PUBLIC_TRANSCRIBE_URL`, misalnya `https://stt.example.com/v1/transcribe`. Server transkripsi menerima `POST multipart/form-data`, field `audio`, dan mengembalikan `{"text":"nasi dua","language":"id-ID"}`. Bahasa boleh dihilangkan dan akan memakai default `id-ID`. Batas client 8 MiB dan timeout 120 detik. File dikirim memakai nama `audio.webm`; server perlu mendekode berdasarkan isi file karena MIME bergantung browser.
 
+Pada layar Catat, pengenalan suara berjalan mandiri dari request ringkasan LLM. Saat batch sebelumnya menunggu respons, ucapan berikutnya tetap masuk ke transkrip. Engine memulihkan error sementara tanpa menunggu `onend`. Watchdog mengganti sesi yang tidak menghasilkan kemajuan teks selama 8 detik, termasuk bila event suara atau hasil lama terus berulang. Status layar membedakan persiapan mic, mendengarkan, dan penyambungan ulang. Penolakan izin langsung menghentikan sesi dan menampilkan pesan. Diagnosis perangkat dapat dibuka dengan `/owner?debug=1` untuk melihat event, restart, error, dan watchdog.
+
 Server transkripsi harus mengizinkan origin PWA melalui CORS dan menggunakan HTTPS saat PWA diakses melalui HTTPS. Variabel `NEXT_PUBLIC_TRANSCRIBE_URL` terlihat di browser dan disertakan saat build. Jika belum diisi, transkripsi browser dan input teks tetap dapat digunakan, sedangkan fallback rekaman menampilkan pesan konfigurasi. Error Web Speech API setelah pengenalan sudah berjalan ditampilkan ke pengguna.
 
 ## Deployment Vercel

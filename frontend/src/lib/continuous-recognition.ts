@@ -19,6 +19,7 @@ export interface SR {
   stop(): void;
 }
 export type SRCtor = new () => SR;
+export type RecognitionState = "stopped" | "starting" | "listening" | "recovering";
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -36,8 +37,9 @@ export interface RecognizerOptions {
   onError: (message: string) => void;
   /** Recognition fully stopped and will not restart. */
   onEnd: () => void;
+  onState?: (state: RecognitionState) => void;
   restartDelayMs?: number;
-  /** Restart when a live session shows no sign of life for this long. */
+  /** Restart when transcript content has not progressed for this long. */
   watchdogMs?: number;
   /** Debug trace: recognition events, errors and restarts. */
   onDebug?: (event: string, stats: RecognizerStats) => void;
@@ -46,11 +48,6 @@ export interface RecognizerOptions {
   clearTimer?: (timer: Timer) => void;
 }
 
-/**
- * Keeps Web Speech alive for continuous capture. Browsers end a recognition
- * session after a phrase or a no-speech timeout; this restarts it immediately
- * and keeps one growing transcript across restarts.
- */
 export interface RecognizerStats { sessions: number; restarts: number; errors: number; watchdogs: number; results: number }
 
 const norm = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -79,8 +76,9 @@ const FATAL = new Set(["not-allowed", "service-not-allowed"]);
 /**
  * Keeps Web Speech alive for continuous capture. Browsers (notably Chrome on
  * Android) end or silently stall a session after a few phrases; this restarts
- * from `onend`, retries every non-permission error with short backoff and no
- * cap, and a watchdog replaces a session that stops reporting anything.
+ * from `onend` and recoverable errors, using a short backoff. A watchdog
+ * replaces sessions whose transcript stops progressing, including sessions
+ * that keep emitting sound events or unchanged results.
  */
 export class ContinuousRecognizer {
   readonly live = new LiveTranscript();
@@ -99,7 +97,8 @@ export class ContinuousRecognizer {
   private restartTimer: Timer | null = null;
   private stopTimer: Timer | null = null;
   private watchdogTimer: Timer | null = null;
-  private lastAlive = 0;
+  private lastProgress = 0;
+  private state: RecognitionState = "stopped";
   private errorStreak = 0;
 
   constructor(options: RecognizerOptions) {
@@ -116,6 +115,7 @@ export class ContinuousRecognizer {
     this.want = true;
     this.ended = false;
     this.errorStreak = 0;
+    this.setState("starting");
     this.debug("start");
     this.open();
     this.armWatchdog();
@@ -129,6 +129,7 @@ export class ContinuousRecognizer {
     const sr = this.sr;
     if (!sr) { this.promoteInterim(); return this.finish(); }
     try { sr.stop(); } catch { this.detach(); this.promoteInterim(); return this.finish(); }
+    if (this.sr !== sr || this.ended) return;
     this.stopTimer = this.setTimer(() => {
       if (this.sr !== sr) return;
       this.detach();
@@ -141,6 +142,7 @@ export class ContinuousRecognizer {
   dispose() {
     this.want = false;
     this.ended = true;
+    this.state = "stopped";
     this.cancelRestart();
     this.cancelWatchdog();
     if (this.stopTimer) this.clearTimer(this.stopTimer);
@@ -157,7 +159,12 @@ export class ContinuousRecognizer {
     this.o.onDebug?.(event, { ...this.stats });
   }
 
-  private alive() { this.lastAlive = this.now(); }
+  private setState(state: RecognitionState) {
+    if (this.state === state) return;
+    this.state = state;
+    this.debug(`state ${state}`);
+    this.o.onState?.(state);
+  }
 
   /** Drop the current session; its late events are ignored. */
   private detach() {
@@ -165,13 +172,19 @@ export class ContinuousRecognizer {
     this.sr = null;
     if (!sr) return;
     sr.onresult = null; sr.onend = null; sr.onerror = null;
+    sr.onstart = null; sr.onaudiostart = null;
+    sr.onspeechstart = null; sr.onsoundstart = null;
     try { (sr.abort ?? sr.stop).call(sr); } catch { /* already ended */ }
   }
 
   private open() {
     this.restartTimer = null;
     if (!this.want || this.sr) return;
-    const sr = new this.o.Ctor();
+    let sr: SR;
+    try { sr = new this.o.Ctor(); } catch (cause) {
+      this.handleStartFailure(cause);
+      return;
+    }
     this.stats.sessions++;
     this.deduper.restart();
     sr.lang = this.o.lang ?? "id-ID";
@@ -180,7 +193,7 @@ export class ContinuousRecognizer {
     const current = () => this.sr === sr;
     const ping = (name: string, speech: boolean) => () => {
       if (!current()) return;
-      this.alive();
+      if (this.want) this.setState("listening");
       this.debug(name);
       if (speech) this.o.onActivity();
     };
@@ -190,10 +203,11 @@ export class ContinuousRecognizer {
     sr.onsoundstart = ping("onsoundstart", false);
     sr.onresult = (event) => {
       if (!current()) return;
-      this.alive();
+      if (this.want) this.setState("listening");
       this.errorStreak = 0;
       this.stats.results++;
       let heard = false;
+      let progressed = false;
       let next = "";
       // Scan every index: Android reports odd resultIndex values; the deduper
       // makes re-reading earlier finals harmless.
@@ -210,20 +224,22 @@ export class ContinuousRecognizer {
           if (this.recovered) this.debug(`dedupe vs recovered: "${text}" -> "${fresh}"`);
           this.recovered = "";
           if (fresh) {
+            progressed = true;
             this.live.appendFinal(fresh);
             this.o.onFinal(fresh);
           }
         }
       }
-      const interim = next.trim().replace(/\s+/g, " ");
-      this.interim = this.recovered && interim ? stripRecoveredOverlap(this.recovered, interim) : interim;
+      const rawInterim = next.trim().replace(/\s+/g, " ");
+      const interim = this.recovered && rawInterim ? stripRecoveredOverlap(this.recovered, rawInterim) : rawInterim;
+      if (progressed || interim !== this.interim) this.lastProgress = this.now();
+      this.interim = interim;
       this.debug(`onresult #${this.stats.results} n=${event.results.length} i=${event.resultIndex}`);
       if (heard) this.o.onActivity();
       this.emit();
     };
     sr.onerror = (event) => {
       if (!current()) return;
-      this.alive();
       this.stats.errors++;
       this.debug(`onerror ${event.error}`);
       if (FATAL.has(event.error)) {
@@ -232,38 +248,60 @@ export class ContinuousRecognizer {
       } else if (event.error !== "no-speech" && event.error !== "aborted") {
         this.errorStreak++;
       }
-      // onend follows; it restarts. The watchdog covers a missing onend.
+      // Some engines fail to emit onend after an error. Retire this session
+      // now so neither a permission failure nor a transport error leaves a
+      // green microphone attached to a dead recognizer.
+      this.detach();
+      if (!this.o.continuous && this.want && event.error !== "no-speech" && event.error !== "aborted") {
+        this.o.onError("Pengenalan suara terputus. Coba lagi.");
+      }
+      this.closeCycle();
     };
     sr.onend = () => {
       if (!current()) return;
       this.sr = null;
       this.debug("onend");
-      if (this.stopTimer) { this.clearTimer(this.stopTimer); this.stopTimer = null; }
-      // Chrome can end a session with an un-finalized hypothesis; keep it.
-      this.promoteInterim();
-      if (this.o.continuous && this.want) return this.scheduleRestart();
-      this.want = false;
-      this.cancelWatchdog();
-      this.finish();
+      this.closeCycle();
     };
     this.sr = sr;
-    this.alive();
+    this.lastProgress = this.now();
     try {
       sr.start();
     } catch (cause) {
-      this.sr = null;
-      this.stats.errors++;
-      this.errorStreak++;
-      this.debug(`start threw ${(cause as Error)?.name ?? "error"}`);
+      this.handleStartFailure(cause);
+    }
+  }
+
+  private handleStartFailure(cause: unknown) {
+    this.detach();
+    this.stats.errors++;
+    this.errorStreak++;
+    const name = (cause as Error)?.name ?? "Error";
+    this.debug(`start threw ${name}`);
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      this.want = false;
+      this.o.onError("Izin mikrofon ditolak. Pakai ketik manual.");
+    } else {
       if (this.o.continuous && this.want) return this.scheduleRestart();
       this.want = false;
       this.o.onError("Mikrofon tidak bisa dimulai. Coba lagi.");
-      this.finish();
     }
+    this.cancelWatchdog();
+    this.finish();
+  }
+
+  private closeCycle() {
+    if (this.stopTimer) { this.clearTimer(this.stopTimer); this.stopTimer = null; }
+    this.promoteInterim();
+    if (this.o.continuous && this.want) return this.scheduleRestart();
+    this.want = false;
+    this.cancelWatchdog();
+    this.finish();
   }
 
   private scheduleRestart(delay?: number) {
     this.cancelRestart();
+    this.setState("recovering");
     const backoff = this.errorStreak ? Math.min(250 * 2 ** (this.errorStreak - 1), 3000) : (this.o.restartDelayMs ?? 100);
     this.stats.restarts++;
     this.debug(`restart in ${delay ?? backoff}ms`);
@@ -271,15 +309,15 @@ export class ContinuousRecognizer {
   }
 
   private armWatchdog() {
-    if (!this.o.continuous) return;
+    if (!this.o.continuous || !this.want) return;
     const limit = this.o.watchdogMs ?? 8000;
     this.cancelWatchdog();
     this.watchdogTimer = this.setTimer(() => {
       this.watchdogTimer = null;
       if (!this.want) return;
-      if (this.sr && this.now() - this.lastAlive >= limit) {
+      if (this.sr && this.now() - this.lastProgress >= limit) {
         this.stats.watchdogs++;
-        this.debug("watchdog: session silent, restarting");
+        this.debug("watchdog: transcript stalled, restarting");
         this.detach();
         this.promoteInterim();
         this.scheduleRestart(0);
@@ -314,6 +352,7 @@ export class ContinuousRecognizer {
   private finish() {
     if (this.ended) return;
     this.ended = true;
+    this.setState("stopped");
     this.o.onEnd();
   }
 
