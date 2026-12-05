@@ -45,6 +45,8 @@ export interface RecognizerOptions {
   watchdogMs?: number;
   /** Allow the recognition service to initialize before its first text result. */
   startupTimeoutMs?: number;
+  /** Safety restart for a session with no pending text and no events at all. */
+  idleTimeoutMs?: number;
   /** Debug trace: recognition events, errors and restarts. */
   onDebug?: (event: string, stats: RecognizerStats) => void;
   now?: () => number;
@@ -81,6 +83,9 @@ export function stripRecoveredOverlap(recovered: string, text: string) {
   }
   return text.trim();
 }
+
+/** Pause between aborting a stalled session and opening the next one. */
+export const ABORT_RELEASE_MS = 400;
 
 const FATAL = new Set(["not-allowed", "service-not-allowed"]);
 
@@ -164,6 +169,7 @@ export class ContinuousRecognizer {
   clear() {
     this.live.clear();
     this.interim = "";
+    this.recovered = "";
     this.emit();
   }
 
@@ -336,7 +342,12 @@ export class ContinuousRecognizer {
     this.watchdogTimer = this.setTimer(() => {
       this.watchdogTimer = null;
       if (!this.want) return;
-      const limit = this.sessionHasResult ? (this.o.watchdogMs ?? 8000) : (this.o.startupTimeoutMs ?? 30_000);
+      // Silence after finished speech is normal (and always precedes a batch
+      // flush): only an unfinished phrase that stops changing is a stall.
+      // Killing healthy silent sessions made phones stop hearing after a flush.
+      const limit = !this.sessionHasResult ? (this.o.startupTimeoutMs ?? 30_000)
+        : this.interim ? (this.o.watchdogMs ?? 8000)
+        : (this.o.idleTimeoutMs ?? 45_000);
       if (this.sr && this.now() - this.lastProgress >= limit) {
         this.stats.watchdogs++;
         this.debug(this.sessionHasResult ? "watchdog: transcript stalled, restarting" : "watchdog: first text timed out, restarting");
@@ -345,7 +356,9 @@ export class ContinuousRecognizer {
         }
         this.detach();
         this.promoteInterim();
-        this.scheduleRestart(this.o.restartDelayMs ?? 0);
+        // Give the aborted engine time to release the microphone; starting at
+        // once can leave the new session silently dead on Chrome Android.
+        this.scheduleRestart(Math.max(this.o.restartDelayMs ?? 0, ABORT_RELEASE_MS));
       } else if (!this.sr && !this.restartTimer) {
         this.debug("watchdog: no session, restarting");
         this.scheduleRestart(this.o.restartDelayMs ?? 0);

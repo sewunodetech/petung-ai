@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ContinuousRecognizer, type SR, type SREvent } from "../src/lib/continuous-recognition";
+import { ABORT_RELEASE_MS, ContinuousRecognizer, type SR, type SREvent } from "../src/lib/continuous-recognition";
 import { QUIET_MS, TranscriptBatcher, type TranscriptBatch } from "../src/lib/transcript-batcher";
 
 class FakeSR implements SR {
@@ -116,12 +116,14 @@ test("watchdog restart neither resets the quiet timer nor flushes early", () => 
   s.sr().interim("es teh");          // still t=0
   const stalled = s.sr();
   s.c.advance(8_000);                // watchdog fires (8 s, checked every 2 s) and promotes "es teh"
+  assert.equal(s.batches.length, 0);
+  s.c.advance(ABORT_RELEASE_MS);     // new session opens after the mic release pause
   assert.notEqual(s.sr(), stalled, "watchdog replaced the stalled session");
   assert.ok(s.rec.stats.watchdogs >= 1);
   assert.equal(s.batches.length, 0, "watchdog must not flush");
   s.sr().onstart?.();                // lifecycle events are not speech
   s.sr().onsoundstart?.();
-  s.c.advance(QUIET_MS - 8_000 - 1);
+  s.c.advance(QUIET_MS - 8_000 - ABORT_RELEASE_MS - 1);
   assert.equal(s.batches.length, 0);
   s.c.advance(1);                    // original deadline, not pushed back by the restart
   assert.equal(s.batches.length, 1);
@@ -326,7 +328,12 @@ test("sound events cannot conceal a session that has stopped producing transcrip
     stalled.onsoundstart?.();
     s.c.advance(2000);
   }
-  assert.notEqual(s.sr(), stalled);
+  assert.equal(s.sr(), stalled, "finished speech + silence is not a stall");
+  for (let i = 0; i < 20; i++) {
+    stalled.onsoundstart?.();
+    s.c.advance(2000);
+  }
+  assert.notEqual(s.sr(), stalled, "idle safety restart after 45 s without text");
   assert.ok(s.sr().started);
   s.sr().final("rendang satu");
   assert.equal(s.live, "nasi dua rendang satu");
@@ -524,4 +531,48 @@ test("mic opening events alone do not claim a transcript has been recognized", (
   FakeSR.instances[0].interim("nasi");
   assert.equal(states.at(-1), "listening");
   rec.dispose();
+});
+
+test("capture continues across 3 consecutive speech -> 10 s quiet -> flush cycles", () => {
+  const s = setup();
+  s.rec.start();
+  const first = s.sr();
+  const phrases = [["nasi putih dua", "es teh satu"], ["rendang satu", "kerupuk dua"], ["ayam pop satu", "es teh dua"]];
+  phrases.forEach(([a, b], i) => {
+    s.sr().interim(a);
+    s.sr().final(a);
+    s.c.advance(1_000);
+    s.sr().final(b);
+    assert.equal(s.live, `${a} ${b}`, `cycle ${i + 1}: live text before flush`);
+    s.c.advance(QUIET_MS);
+    assert.equal(s.batches.length, i + 1, `cycle ${i + 1}: flushed once`);
+    assert.equal(s.batches[i].transcript, `${a} ${b}`);
+    assert.equal(s.live, "", "buffer cleared after flush");
+    assert.ok(s.rec.active, `cycle ${i + 1}: still listening`);
+    assert.ok(s.sr().started, `cycle ${i + 1}: a session is running`);
+  });
+  assert.equal(s.sr(), first, "silence before a flush never aborts a healthy session");
+  assert.equal(s.rec.stats.watchdogs, 0);
+  s.sr().interim("teh manis");
+  assert.equal(s.live, "teh manis", "new speech appears after the third flush");
+  s.sr().final("teh manis satu");
+  s.c.advance(QUIET_MS);
+  assert.equal(s.batches.length, 4);
+  assert.equal(s.ended, 0);
+});
+
+test("browser-ended sessions between flushes restart and keep capturing", () => {
+  const s = setup();
+  s.rec.start();
+  for (let i = 0; i < 3; i++) {
+    s.sr().final(`pesanan ${i}`);
+    s.c.advance(5_000);
+    s.sr().onerror?.({ error: "no-speech" });
+    s.sr().end();
+    s.c.advance(QUIET_MS);
+    assert.equal(s.batches.length, i + 1);
+    assert.ok(s.sr().started, `cycle ${i + 1}: restarted session is live`);
+  }
+  s.sr().final("lagi");
+  assert.equal(s.live, "lagi");
 });
