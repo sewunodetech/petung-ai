@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="docs/media/logo.svg" alt="Petung AI" width="320" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg" />
+  <img src="docs/media/logo-light.svg" alt="Petung AI" width="320" />
+</picture>
 
 ### Pembukuan warung cukup diucapkan.
 
