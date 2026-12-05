@@ -2,10 +2,10 @@ import type { SummaryBucket } from "@/lib/api";
 import { shortRupiah } from "@/lib/format";
 
 export const SERIES = [
-  { key: "revenue", label: "Pendapatan", color: "#2f7d4f" },
-  { key: "belanjaModal", label: "Belanja modal", color: "#2c5d9a" },
-  { key: "operasional", label: "Operasional", color: "#b7791f" },
-  { key: "profit", label: "Laba", color: "#b4471f" },
+  { key: "revenue", label: "Pendapatan", color: "#f04556" },
+  { key: "belanjaModal", label: "Belanja modal", color: "#8e8e96" },
+  { key: "operasional", label: "Operasional", color: "#c9c9cf" },
+  { key: "profit", label: "Laba", color: "#2f7d4f" },
 ] as const;
 
 /** Hand-rolled grouped bar chart (no chart library). */
@@ -23,8 +23,8 @@ export function BarChart({ data }: { data: SummaryBucket[] }) {
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Grafik pendapatan, belanja modal, operasional, dan laba">
       {ticks.map((t, i) => (
         <g key={i}>
-          <line x1={padL} x2={W} y1={y(t)} y2={y(t)} stroke="#ece3d7" />
-          <text x={padL - 6} y={y(t) + 4} fontSize="11" textAnchor="end" fill="#7a6a5c">{shortRupiah(t)}</text>
+          <line x1={padL} x2={W} y1={y(t)} y2={y(t)} stroke="#ececee" />
+          <text x={padL - 6} y={y(t) + 4} fontSize="11" textAnchor="end" fill="#6b6b70">{shortRupiah(t)}</text>
         </g>
       ))}
       {data.map((d, gi) => {
@@ -40,11 +40,11 @@ export function BarChart({ data }: { data: SummaryBucket[] }) {
                 </rect>
               );
             })}
-            <text x={padL + gi * groupW + groupW / 2} y={H - 8} fontSize="12" textAnchor="middle" fill="#7a6a5c">{d.label}</text>
+            <text x={padL + gi * groupW + groupW / 2} y={H - 8} fontSize="12" textAnchor="middle" fill="#6b6b70">{d.label}</text>
           </g>
         );
       })}
-      <line x1={padL} x2={W} y1={y(0)} y2={y(0)} stroke="#cfc3b4" />
+      <line x1={padL} x2={W} y1={y(0)} y2={y(0)} stroke="#d4d4d8" />
     </svg>
   );
 }
