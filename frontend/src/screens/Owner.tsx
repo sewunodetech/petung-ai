@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { Empty } from "@/components/Empty";
 import { api, type LineItem, type Transaction } from "@/lib/api";
 import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
@@ -108,7 +109,7 @@ export default function Owner() {
 
         <section className="card">
           <div className="section-title">Catatan hari ini</div>
-          {list.length === 0 && <div className="empty">Belum ada catatan. Nyalakan mic dan sebut penjualan.</div>}
+          {list.length === 0 && <Empty>Belum ada catatan hari ini. Nyalakan mic, sebut penjualannya</Empty>}
           <div className="timeline">
             {list.map((t) => (
               <div key={t.id} className="tx" style={{ paddingBottom: 10, borderBottom: "1px solid var(--line)" }}>

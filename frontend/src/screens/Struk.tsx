@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Empty } from "@/components/Empty";
 import { api, type ReceiptResult, type Transaction } from "@/lib/api";
 import { compressImage } from "@/lib/image";
 import { rupiah, sumItems, tanggal } from "@/lib/format";
@@ -101,7 +102,7 @@ export default function Struk() {
 
       <aside className="card sticky">
         <div className="section-title">Pengeluaran terakhir</div>
-        {recent.length === 0 && <div className="empty">Belum ada</div>}
+        {recent.length === 0 && <Empty>Belum ada struk. Foto struk belanja, biar kami yang catat</Empty>}
         {recent.map((t) => (
           <div key={t.id} className="line" style={{ gridTemplateColumns: "1fr auto" }}>
             <div>

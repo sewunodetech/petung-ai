@@ -135,7 +135,7 @@ button { cursor: pointer; }
 .spinner { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--brand); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 12px; font-weight: 700; z-index: 50; max-width: calc(100% - 32px); }
-.empty { text-align: center; color: var(--muted); padding: 24px 8px; }
+.empty { text-align: center; color: var(--muted); padding: 24px 8px; display: grid; justify-items: center; gap: 8px; }
 
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;

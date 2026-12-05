@@ -1,5 +1,6 @@
 "use client";
 import type { LineItem } from "@/lib/api";
+import { Empty } from "@/components/Empty";
 import { rupiah } from "@/lib/format";
 
 /** Editable list of line items: +/- qty, remove. Optional price editing for belanja. */
@@ -8,7 +9,7 @@ export function OrderLines({
 }: { items: LineItem[]; onChange: (items: LineItem[]) => void; editPrice?: boolean; editName?: boolean }) {
   const set = (i: number, patch: Partial<LineItem>) =>
     onChange(items.map((it, k) => (k === i ? { ...it, ...patch } : it)).filter((it) => it.qty > 0));
-  if (!items.length) return <div className="empty">Belum ada item</div>;
+  if (!items.length) return <Empty>Keranjang masih kosong. Sebut pesanan atau ketuk menu</Empty>;
   return (
     <div>
       {items.map((it, i) => (
