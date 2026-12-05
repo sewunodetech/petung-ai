@@ -67,12 +67,18 @@ button { cursor: pointer; }
   background: var(--brand); color: #fff; display: grid; place-items: center;
   box-shadow: 0 6px 20px rgba(180, 71, 31, 0.35); flex: none;
 }
-.mic.on { background: var(--red); animation: pulse 1.4s infinite; }
-@keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(180, 35, 24, 0.45); }
-  70% { box-shadow: 0 0 0 18px rgba(180, 35, 24, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(180, 35, 24, 0); }
+.mic { position: relative; transition: transform .15s ease, background-color .2s ease; }
+.mic:active { transform: scale(.94); }
+.mic.on { background: var(--red); }
+.mic.on::before, .mic.on::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  border: 3px solid rgba(180, 35, 24, 0.45); pointer-events: none;
+  animation: ring 1.6s ease-out infinite;
 }
+.mic.on::after { animation-delay: .8s; }
+.mic.on svg { animation: bob 1.2s ease-in-out infinite; }
+@keyframes ring { from { transform: scale(1); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+@keyframes bob { 50% { transform: scale(1.08); } }
 .transcript { min-height: 48px; font-size: 18px; }
 .transcript .interim { color: var(--muted); }
 
@@ -138,3 +144,8 @@ button { cursor: pointer; }
 .nav svg { width: 24px; height: 24px; }
 .skeleton { height: 240px; border-radius: var(--radius); background: linear-gradient(90deg, #f1ebe3, #f8f3ed, #f1ebe3); background-size: 200% 100%; animation: sh 1.2s infinite; }
 @keyframes sh { to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spinner), *::before, *::after { animation: none !important; transition: none !important; }
+  .mic.on { box-shadow: 0 0 0 6px rgba(180, 35, 24, 0.25); }
+}
