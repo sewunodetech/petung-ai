@@ -576,3 +576,73 @@ test("browser-ended sessions between flushes restart and keep capturing", () => 
   s.sr().final("lagi");
   assert.equal(s.live, "lagi");
 });
+
+test("sessionFinalWords collapses Android cumulative and repeated finals", async () => {
+  const { sessionFinalWords } = await import("../src/lib/continuous-recognition");
+  const f = (...t: string[]) => t.map((x) => ({ isFinal: true, 0: { transcript: x } }));
+  const j = (r: ReturnType<typeof f>) => sessionFinalWords(r).join(" ");
+  assert.equal(j(f("nasi", "nasi dua", "nasi dua es teh")), "nasi dua es teh", "cumulative finals");
+  assert.equal(j(f("nasi dua", "nasi dua")), "nasi dua", "same final at two indexes");
+  assert.equal(j(f("nasi dua", "es teh", "es teh")), "nasi dua es teh");
+  assert.equal(j(f("nasi dua", "es teh tiga")), "nasi dua es teh tiga", "normal desktop finals");
+  assert.equal(j(f("Nasi dua.", "nasi dua es teh")), "nasi dua es teh", "case/punctuation-insensitive");
+});
+
+function androidSetup() {
+  const s = setup();
+  s.rec.start();
+  const sr = s.sr();
+  /** Emit a raw Android-style event: full list with chosen resultIndex. */
+  const emit = (list: Array<[string, boolean]>, resultIndex = list.length - 1) => {
+    sr.results = list.map(([t, f]) => ({ isFinal: f, 0: { transcript: t } }));
+    sr.onresult?.({ resultIndex, results: sr.results });
+  };
+  return { s, emit };
+}
+
+test("Android cumulative finals and re-sent results do not double live text or the batch", () => {
+  const { s, emit } = androidSetup();
+  emit([["nasi", false]]);
+  assert.equal(s.live, "nasi");
+  emit([["nasi", true]]);
+  emit([["nasi", true], ["nasi dua", false]]);
+  assert.equal(s.live, "nasi dua", "cumulative interim shows only the new part");
+  emit([["nasi", true], ["nasi dua", true]]);
+  emit([["nasi", true], ["nasi dua", true], ["nasi dua", true]], 0); // same final again, odd resultIndex
+  emit([["nasi", true], ["nasi dua", true], ["nasi dua es teh tiga", false]]);
+  assert.equal(s.live, "nasi dua es teh tiga");
+  emit([["nasi", true], ["nasi dua", true], ["nasi dua es teh tiga", true]]);
+  emit([["nasi", true], ["nasi dua", true], ["nasi dua es teh tiga", true]]); // whole list re-sent
+  assert.equal(s.live, "nasi dua es teh tiga");
+  s.c.advance(QUIET_MS);
+  assert.equal(s.batches.length, 1);
+  assert.equal(s.batches[0].transcript, "nasi dua es teh tiga", "AI batch text is not doubled");
+});
+
+test("Android non-cumulative finals re-sent in every event are appended once", () => {
+  const { s, emit } = androidSetup();
+  emit([["rendang satu", true]]);
+  emit([["rendang satu", true], ["kerupuk", false]]);
+  emit([["rendang satu", true], ["kerupuk dua", true]]);
+  emit([["rendang satu", true], ["kerupuk dua", true]], 0);
+  emit([["rendang satu", true], ["kerupuk dua", true], ["kerupuk dua", true]]);
+  assert.equal(s.live, "rendang satu kerupuk dua");
+  s.c.advance(QUIET_MS);
+  assert.equal(s.batches[0].transcript, "rendang satu kerupuk dua");
+});
+
+test("after a flush and a session restart, cumulative finals still start fresh without doubling", () => {
+  const { s, emit } = androidSetup();
+  emit([["es teh", true], ["es teh dua", true]]);
+  s.c.advance(QUIET_MS);
+  assert.equal(s.batches[0].transcript, "es teh dua");
+  emit([["es teh", true], ["es teh dua", true], ["ayam", true]]); // old finals still in the list
+  assert.equal(s.live, "ayam");
+  s.sr().end();
+  s.c.advance(500);
+  s.sr().final("ayam pop");
+  s.sr().final("ayam pop satu");
+  s.c.advance(QUIET_MS);
+  // "ayam" was its own utterance; the new session's cumulative finals collapse to "ayam pop satu".
+  assert.equal(s.batches[1].transcript, "ayam ayam pop satu");
+});

@@ -1,4 +1,4 @@
-import { LiveTranscript, RecognitionResultDeduper } from "./transcript-batcher";
+import { LiveTranscript } from "./transcript-batcher";
 
 export interface SRAlt { transcript: string }
 export interface SRResult { isFinal: boolean; 0: SRAlt }
@@ -87,6 +87,39 @@ export function stripRecoveredOverlap(recovered: string, text: string) {
 /** Pause between aborting a stalled session and opening the next one. */
 export const ABORT_RELEASE_MS = 400;
 
+const words = (text: string) => text.trim().split(/\s+/).filter(Boolean);
+const startsWith = (whole: string[], prefix: string[]) =>
+  prefix.length <= whole.length && prefix.every((word, i) => norm(whole[i]) === norm(word));
+
+/**
+ * Rebuilds one session's finalized text from the browser's full result list.
+ * Chrome Android (continuous=true) re-sends earlier finals, delivers
+ * cumulative finals ("nasi", "nasi dua", "nasi dua es teh") and repeats the
+ * same final at a new index; appending each final would double the text.
+ */
+export function sessionFinalWords(results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>) {
+  let acc: string[] = [];
+  let last: string[] = [];
+  for (let i = 0; i < results.length; i++) {
+    const result = results[i];
+    if (!result?.isFinal || !result[0]) continue;
+    const next = words(result[0].transcript);
+    if (!next.length) continue;
+    if (last.length === next.length && startsWith(next, last)) continue; // identical repeat
+    if (acc.length && startsWith(next, acc)) acc = next;                // cumulative: superset
+    else if (startsWith(acc, next) || (startsWith(last, next))) continue; // stale shorter copy
+    else acc = [...acc, ...next];
+    last = next;
+  }
+  return acc;
+}
+
+/** The part of `text` after the session's committed words, for cumulative interims. */
+function afterCommitted(committed: string[], text: string) {
+  const w = words(text);
+  return committed.length && startsWith(w, committed) ? w.slice(committed.length).join(" ") : text.trim();
+}
+
 const FATAL = new Set(["not-allowed", "service-not-allowed"]);
 
 /**
@@ -103,13 +136,14 @@ export class ContinuousRecognizer {
   private readonly setTimer: NonNullable<RecognizerOptions["setTimer"]>;
   private readonly clearTimer: NonNullable<RecognizerOptions["clearTimer"]>;
   private readonly now: () => number;
-  private readonly deduper = new RecognitionResultDeduper();
   private sr: SR | null = null;
   private want = false;
   private ended = true;
   private interim = "";
   /** Interim promoted at the last end/watchdog; next session may repeat it. */
   private recovered = "";
+  /** Words of the current session already emitted via onFinal. */
+  private committed: string[] = [];
   private restartTimer: Timer | null = null;
   private stopTimer: Timer | null = null;
   private watchdogTimer: Timer | null = null;
@@ -204,7 +238,7 @@ export class ContinuousRecognizer {
       return;
     }
     this.stats.sessions++;
-    this.deduper.restart();
+    this.committed = [];
     sr.lang = this.o.lang ?? "id-ID";
     sr.continuous = this.o.sessionContinuous ?? this.o.continuous;
     sr.interimResults = true;
@@ -226,8 +260,6 @@ export class ContinuousRecognizer {
       let heard = false;
       let progressed = false;
       let next = "";
-      // Scan every index: Android reports odd resultIndex values; the deduper
-      // makes re-reading earlier finals harmless.
       for (let index = 0; index < event.results.length; index++) {
         const result = event.results[index];
         if (!result || !result[0]) continue;
@@ -237,19 +269,25 @@ export class ContinuousRecognizer {
         if (this.want) this.setState("listening");
         if (index >= event.resultIndex) heard = true;
         if (!result.isFinal) next += ` ${text}`;
-        else if (this.deduper.accept(index, text)) {
-          heard = true;
-          const fresh = this.recovered ? stripRecoveredOverlap(this.recovered, text) : text;
-          if (this.recovered) this.debug(`dedupe vs recovered: "${text}" -> "${fresh}"`);
-          this.recovered = "";
-          if (fresh) {
-            progressed = true;
-            this.live.appendFinal(fresh);
-            this.o.onFinal(fresh);
-          }
+      }
+      // Session text is rebuilt from the whole list each time; only words
+      // beyond what this session already committed are new.
+      const session = sessionFinalWords(event.results);
+      if (session.length > this.committed.length) {
+        if (!startsWith(session, this.committed)) this.debug(`final revised: "${this.committed.join(" ")}" -> "${session.join(" ")}"`);
+        const delta = session.slice(this.committed.length).join(" ");
+        this.committed = session;
+        heard = true;
+        const fresh = this.recovered ? stripRecoveredOverlap(this.recovered, delta) : delta;
+        if (this.recovered) this.debug(`dedupe vs recovered: "${delta}" -> "${fresh}"`);
+        this.recovered = "";
+        if (fresh) {
+          progressed = true;
+          this.live.appendFinal(fresh);
+          this.o.onFinal(fresh);
         }
       }
-      const rawInterim = next.trim().replace(/\s+/g, " ");
+      const rawInterim = afterCommitted(this.committed, next.trim().replace(/\s+/g, " "));
       const interim = this.recovered && rawInterim ? stripRecoveredOverlap(this.recovered, rawInterim) : rawInterim;
       if (progressed || interim !== this.interim) this.lastProgress = this.now();
       this.interim = interim;
