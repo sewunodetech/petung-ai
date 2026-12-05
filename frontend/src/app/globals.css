@@ -109,7 +109,9 @@ button { cursor: pointer; }
 
 .menu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .menu-item { text-align: left; background: var(--card); border: 1.5px solid var(--line); border-radius: 18px; padding: 12px 14px; min-height: 84px; position: relative; display: grid; gap: 2px; align-content: start; }
-.menu-item .emoji { font-size: 20px; line-height: 1; margin-bottom: 4px; }
+.menu-item .emoji { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--brand-soft, #ffe9e4); color: var(--brand); margin-bottom: 6px; }
+.ico { display: inline-block; vertical-align: -0.2em; flex-shrink: 0; }
+.section-title .ico, .receipt .ico { color: var(--brand); }
 .menu-item.sel { border-color: var(--brand); background: var(--brand-soft); }
 .menu-item .qty { position: absolute; top: 8px; right: 10px; background: var(--brand); color: #fff; border-radius: 999px; min-width: 24px; height: 24px; font-size: 13px; font-weight: 700; display: grid; place-items: center; padding: 0 6px; }
 .menu-item.sel { animation: pop .32s cubic-bezier(.3,1.6,.5,1); }

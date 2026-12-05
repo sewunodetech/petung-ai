@@ -1,3 +1,4 @@
+import type { IconName } from "@/components/Icon";
 import type { MenuItem } from "./api/types";
 
 /** Seed menu: contoh warung makan, Yogyakarta (harga per porsi, 2026). */
@@ -31,10 +32,10 @@ export const CATEGORY_LABEL: Record<MenuItem["category"], string> = {
   minuman: "Minuman",
 };
 
-export const CATEGORY_EMOJI: Record<MenuItem["category"], string> = {
-  nasi: "🍚",
-  lauk: "🍗",
-  sayur: "🥬",
-  tambahan: "🥔",
-  minuman: "🥤",
+export const CATEGORY_ICON: Record<MenuItem["category"], IconName> = {
+  nasi: "bowl",
+  lauk: "drumstick",
+  sayur: "leaf",
+  tambahan: "egg",
+  minuman: "cup",
 };

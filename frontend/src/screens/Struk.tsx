@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
 import { api, type ReceiptResult, type Transaction } from "@/lib/api";
 import { compressImage } from "@/lib/image";
@@ -73,7 +74,7 @@ export default function Struk() {
             <div className="drop-title">Foto struk belanjanya</div>
             <div className="small muted">Nota pasar, toko sembako, atau tulisan tangan. Petung yang baca barang dan harganya.</div>
             <div className="row" style={{ width: "100%" }}>
-              <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => fileRef.current?.click()}>📷 Ambil foto</button>
+              <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => fileRef.current?.click()}><Icon name="camera" /> Ambil foto</button>
               <button className="btn btn-ghost" style={{ flex: 1, background: "#fff" }} onClick={() => onFile(new Blob(["demo"], { type: "image/png" }))}>Contoh</button>
             </div>
           </div>
@@ -89,7 +90,7 @@ export default function Struk() {
         {res && (
           <section className="receipt stack" aria-label="Hasil baca struk">
             <div>
-              <div className="small muted bold">🧾 STRUK KEBACA</div>
+              <div className="small muted bold"><Icon name="receipt" size={14} /> STRUK KEBACA</div>
               <div className="bold" style={{ fontSize: 18 }}>{res.merchant}</div>
               <div className="small muted">{tanggal(res.date)}</div>
             </div>

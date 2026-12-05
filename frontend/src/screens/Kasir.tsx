@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { api, type LineItem, type MenuItem } from "@/lib/api";
-import { CATEGORY_EMOJI, CATEGORY_LABEL, SEED_MENU } from "@/lib/menu";
+import { CATEGORY_ICON, CATEGORY_LABEL, SEED_MENU } from "@/lib/menu";
 import { rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
 import { MicButton } from "@/components/MicButton";
@@ -92,7 +93,7 @@ export default function Kasir() {
         <section aria-label="Menu">
           {grouped.map(([cat, items]) => (
             <div key={cat} style={{ marginBottom: 12 }}>
-              <div className="section-title">{CATEGORY_EMOJI[cat as MenuItem["category"]]} {CATEGORY_LABEL[cat as MenuItem["category"]]}</div>
+              <div className="section-title"><Icon name={CATEGORY_ICON[cat as MenuItem["category"]]} size={16} /> {CATEGORY_LABEL[cat as MenuItem["category"]]}</div>
               <div className="menu-grid">
                 {items.map((m) => {
                   const q = qtyOf(m.id);
@@ -100,7 +101,7 @@ export default function Kasir() {
                     <button key={m.id} type="button" className={`menu-item ${q ? "sel" : ""}`}
                       onClick={() => setCart((c) => mergeItems(c, [{ menuId: m.id, name: m.name, qty: 1, price: m.price }]))}>
                       {q > 0 && <span key={q} className="qty">{q}</span>}
-                      <span className="emoji" aria-hidden>{CATEGORY_EMOJI[m.category]}</span>
+                      <span className="emoji"><Icon name={CATEGORY_ICON[m.category]} size={22} /></span>
                       <div className="name">{m.name}</div>
                       <div className="price">{rupiah(m.price)}</div>
                     </button>

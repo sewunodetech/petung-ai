@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { Empty } from "@/components/Empty";
 import { api, type LineItem, type Transaction } from "@/lib/api";
 import { jam, rupiah, sumItems } from "@/lib/format";
@@ -134,7 +135,7 @@ export default function Owner() {
                       {t.transcript && <div className="bubble-me">“{t.transcript}”</div>}
                       <div className="parsed">
                         <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-                          <span className={`tag ${t.type === "sale" ? "tag-sale" : "tag-staff"}`}>{t.type === "sale" ? "Penjualan" : "🍛 Makan karyawan"}</span>
+                          <span className={`tag ${t.type === "sale" ? "tag-sale" : "tag-staff"}`}>{t.type === "sale" ? "Penjualan" : <><Icon name="utensils" size={12} /> Makan karyawan</>}</span>
                           {t.source === "kasir" && <span className="tag tag-modal">Kasir</span>}
                           <time className="small muted" dateTime={t.at}>{jam(t.at)}</time>
                         </div>
