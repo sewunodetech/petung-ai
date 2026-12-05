@@ -23,6 +23,12 @@ export default function Settings() {
     setProfile(getStoreProfile());
     setCatalog(getCatalog());
   }, []);
+  useEffect(() => {
+    if (!editing) return;
+    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && setEditing(null);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [editing]);
 
   const openItem = (item?: MenuItem) => {
     const next = item ? { ...item, aliases: [...item.aliases] } : { ...EMPTY_ITEM, id: "" };
@@ -116,7 +122,7 @@ export default function Settings() {
       </section>
 
       {editing && (
-        <div className="sheet-layer" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setEditing(null)}>
+        <div className="sheet-layer" role="presentation">
           <section className="edit-sheet" role="dialog" aria-modal="true" aria-labelledby="menu-editor-title">
             <form className="stack" onSubmit={saveItem}>
               <div className="row between">

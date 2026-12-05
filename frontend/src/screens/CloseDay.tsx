@@ -53,6 +53,12 @@ export default function CloseDay() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!confirming) return;
+    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && setConfirming(false);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [confirming]);
 
   const pending = transactions.filter(needsVoiceReview);
   const included = transactions.filter(countsInSummary);
@@ -197,7 +203,7 @@ export default function CloseDay() {
       </section>
 
       {confirming && (
-        <div className="sheet-layer" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setConfirming(false)}>
+        <div className="sheet-layer" role="presentation">
           <section className="confirm-dialog stack" role="dialog" aria-modal="true" aria-labelledby="confirm-close-title">
             <div><span className="eyebrow">Konfirmasi akhir</span><h2 id="confirm-close-title">Simpan snapshot Tutup Hari?</h2></div>
             <p>Penjualan {rupiah(sales.reduce((sum, tx) => sum + tx.total, 0))} dan stok yang sudah diisi akan disimpan sebagai rekam penutupan.</p>

@@ -186,7 +186,7 @@ a.btn { text-decoration: none; }
 .paybar-head { border: 0; background: none; padding: 0; display: grid; justify-items: center; gap: 6px; text-align: left; }
 .paybar .total { font-size: 22px; }
 .grip { width: 40px; height: 4px; border-radius: 4px; background: var(--line); }
-.scrim { position: fixed; inset: 0; background: rgba(17, 17, 17, 0.35); z-index: 44; }
+.scrim { position: fixed; inset: 0; background: rgba(17, 17, 17, 0.35); border: 0; padding: 0; z-index: 44; }
 @keyframes rise { from { transform: translateY(24px); opacity: .6; } }
 .empty { text-align: center; color: var(--muted); padding: 24px 8px; display: grid; justify-items: center; gap: 8px; }
 

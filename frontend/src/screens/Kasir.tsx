@@ -119,7 +119,7 @@ export default function Kasir() {
         </section>
       </div>
 
-      {sheet && <div className="scrim" onClick={() => setSheet(false)} aria-hidden />}
+      {sheet && <button className="scrim" type="button" onClick={() => setSheet(false)} aria-label="Tutup detail pesanan" />}
       <aside className={`paybar ${sheet ? "open" : ""}`} aria-label="Pesanan">
         <button type="button" className="paybar-head" onClick={() => setSheet((v) => !v)} aria-expanded={sheet}>
           <span className="grip" aria-hidden />
