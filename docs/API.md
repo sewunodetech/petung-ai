@@ -97,6 +97,8 @@ Response: `{ "batchId", "summary", "kind", "items", "unmatched" }`. Item IDs and
   "total": 436000
 }
 ```
+`total` is the total **written** on the receipt (after tax, service, discount and rounding), never a recomputation; it falls back to the item sum only when no total is readable. The vision prompt asks for each line's printed amount (`lineTotal`), tax/PPN/PB1/service charge/rounding as their own `operasional` lines, discounts as negative lines, `crossedOut` for struck-through lines, and `uncertain` for hard-to-read names. The server drops crossed-out lines, folds discounts into the line above (or the largest line), turns a non-integer unit price into one line of `qty 1` (e.g. `Tahu (3 pcs)`), and when items fall short of the written total adds a `Selisih total struk` `operasional` line marked `uncertain`. Items may carry `uncertain: true`; the UI shows a "perlu dicek" tag and warns when the item sum differs from the written total. `uncertain` is stripped before saving.
+
 Every item carries `category` (`belanja_modal` | `operasional`). The LLM is asked for it; when missing or invalid the server falls back to a keyword heuristic (gas, listrik, plastik, sabun, … → `operasional`, otherwise `belanja_modal`). The frontend lets the owner correct the items, flip each line's category, and set the receipt date (defaulting to today in WIB when unreadable), then saves one `POST /v1/transactions` per non-empty category (`category` is stripped from the stored items). In Next.js, `at` is midnight WIB on the selected receipt date. Server-generated `createdAt` records insertion time independently.
 
 ### Transactions
