@@ -494,3 +494,29 @@ test("summarizeOwnerBatch forgives markdown JSON fences, fractional qty, and unk
   assert.deepEqual(data.unmatched, ["Soto Babat"]);
   assert(data.summary.length > 0);
 });
+
+test("summarizeOwnerBatch drops non-food chatter from unmatched while keeping unknown food items", async () => {
+  process.env.LLM_URL = await provider((_req, res) => completion(res, {
+    summary: "Nasi 2, rendang 1",
+    kind: "sale",
+    items: [{ menuId: "nasi", qty: 2 }],
+    unmatched: ["permisi", "sorry", "maaf ya", "coklat"],
+  }));
+  process.env.LLM_MODEL = "test";
+  const catalog = [{ id: "nasi", name: "Nasi Putih", price: 5000, category: "nasi", aliases: ["nasi"], active: true }];
+  const res = await call("POST", "v1/owner/batches/summarize", { batchId: "b-chatter", text: "permisi sorry nasi 2 coklat 1", catalog });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(data.unmatched, ["coklat"]);
+
+  // Pure chatter only -> unmatched becomes empty so Owner auto-confirms cleanly.
+  process.env.LLM_URL = await provider((_req, res) => completion(res, {
+    summary: "Nasi 2",
+    kind: "sale",
+    items: [{ menuId: "nasi", qty: 2 }],
+    unmatched: ["permisi", "sorry"],
+  }));
+  const cleanRes = await call("POST", "v1/owner/batches/summarize", { batchId: "b-clean", text: "permisi sorry nasi 2", catalog });
+  assert.equal(cleanRes.status, 200);
+  assert.deepEqual((await cleanRes.json()).unmatched, []);
+});

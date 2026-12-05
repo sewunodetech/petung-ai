@@ -45,3 +45,16 @@ test("cleanTranscript preserves short double-orders while still dropping Whisper
   assert.equal(cleanTranscript("Nasi 2, rendang 1. Nasi 2, rendang 1."), "Nasi 2, rendang 1.");
   assert.equal(cleanTranscript("nasi dua rendang satu nasi dua rendang satu"), "nasi dua rendang satu");
 });
+
+test("non-food chatter like permisi/sorry is ignored while unknown foods like coklat stay unmatched", () => {
+  const politeOnly = parseOrderText("Permisi bu, sorry ya, nasi 2 rendang 1, makasih", SEED_MENU);
+  assert.deepEqual(politeOnly.items.map((i) => [i.menuId, i.qty]), [
+    ["nasi", 2],
+    ["rendang", 1],
+  ]);
+  assert.deepEqual(politeOnly.unmatched, []);
+
+  const withUnknownFood = parseOrderText("Permisi sorry, nasi 2 sama coklat 1, maaf ya", SEED_MENU);
+  assert.deepEqual(withUnknownFood.items.map((i) => [i.menuId, i.qty]), [["nasi", 2]]);
+  assert.deepEqual(withUnknownFood.unmatched, ["coklat"]);
+});

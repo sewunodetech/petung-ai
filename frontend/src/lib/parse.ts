@@ -1,4 +1,5 @@
 import type { LineItem, MenuItem, ParsedOrder } from "./api/types";
+import { filterUnmatchedFoodItems, NON_FOOD_CHATTER } from "./unmatched";
 
 const NUM_WORDS: Record<string, number> = {
   setengah: 0.5, stengah: 0.5,
@@ -17,15 +18,7 @@ const NUM_WORDS: Record<string, number> = {
   selusin: 12,
 };
 
-const STOP = new Set([
-  "dan", "sama", "terus", "lalu", "pakai", "pake", "ya", "mas", "mbak", "bu", "pak", "bang", "kak", "om", "tante",
-  "tolong", "minta", "pesan", "pesen", "beli", "order",
-  "porsi", "bungkus", "piring", "gelas", "biji", "buah", "potong", "botol", "mangkok", "mangkuk", "cup",
-  "jual", "laku", "lagi", "tambah", "nambah", "ekstra", "extra",
-  "makan", "sini", "dibungkus", "bawa", "pulang", "aja", "saja", "nggih", "yang", "untuk", "buat",
-  "karyawan", "konsumsi", "staf", "staff", "pegawai", "anak", "catat", "tadi", "habis", "ada", "x", "kali", "dong",
-  "deh", "nih", "nya", "yaa", "oke", "ok", "mau", "jadi", "total", "semua", "itu", "ini",
-]);
+const STOP = NON_FOOD_CHATTER;
 
 const STAFF_HINTS = ["karyawan", "konsumsi", "pegawai", "staf", "staff", "makan anak"];
 
@@ -176,5 +169,10 @@ export function parseOrderText(text: string, menu: MenuItem[]): ParsedOrder {
     const m = menu.find((x) => x.id === id)!;
     return { menuId: m.id, name: m.name, qty: qty.get(id)!, price: m.price };
   });
-  return { kind, items, unmatched, total: Math.round(items.reduce((sum, item) => sum + item.qty * item.price, 0)) };
+  return {
+    kind,
+    items,
+    unmatched: filterUnmatchedFoodItems(unmatched),
+    total: Math.round(items.reduce((sum, item) => sum + item.qty * item.price, 0)),
+  };
 }
