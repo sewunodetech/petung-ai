@@ -183,6 +183,8 @@ a.btn { text-decoration: none; }
 .rincian:first-child { border-top: 0; }
 .kpi .label { font-size: 13px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .kpi .value { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin-top: 6px; }
+.kpi-operasional { background: var(--ops-soft); }
+.kpi-operasional .label, .kpi-operasional .value { color: var(--ops-text); }
 .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
 .split { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
