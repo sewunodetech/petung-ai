@@ -181,9 +181,11 @@ export default function Kasir() {
           {voice.error && <div className="small" style={{ color: "var(--red)" }}>{voice.error}</div>}
           <form className="type-row" onSubmit={(e) => { e.preventDefault(); handleText(typed); setTyped(""); }}>
             <input className="field" placeholder="Atau ketik pesanan…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Ketik pesanan" />
-            <button className="btn btn-ghost" type="submit">Proses</button>
-            <button className="btn btn-soft" type="button" onClick={() => handleText(EXAMPLE)}>Contoh</button>
+            <button className="btn btn-soft" type="submit" disabled={!typed.trim() || parsing}>Proses</button>
           </form>
+          <button className="example-pill" type="button" onClick={() => handleText(EXAMPLE)}>
+            Coba contoh: “Nasi 2, rendang 1, es teh 1”
+          </button>
         </section>
 
         {menu.length > 6 && (
@@ -238,80 +240,89 @@ export default function Kasir() {
       </div>
 
       {sheet && <button className="scrim" type="button" onClick={() => setSheet(false)} aria-label="Tutup detail pesanan" />}
-      <aside className={`paybar ${sheet ? "open" : ""}`} aria-label="Pesanan">
-        <button type="button" className="paybar-head" onClick={() => setSheet((v) => !v)} aria-expanded={sheet}>
-          <span className="grip" aria-hidden />
-          <span className="row between" style={{ width: "100%" }}>
-            <span className="stack" style={{ gap: 0, textAlign: "left" }}>
-              <span className="small muted">{count ? `${count} item · lihat pesanan` : "Belum ada pesanan"}</span>
-              <span className="total">{rupiah(total)}</span>
+      {count > 0 || sheet ? (
+        <aside className={`paybar ${sheet ? "open" : ""}`} aria-label="Pesanan">
+          <button type="button" className="paybar-head" onClick={() => setSheet((v) => !v)} aria-expanded={sheet}>
+            <span className="grip" aria-hidden />
+            <span className="row between" style={{ width: "100%" }}>
+              <span className="stack" style={{ gap: 0, textAlign: "left" }}>
+                <span className="small muted">{count ? `${count} item · lihat pesanan` : "Belum ada pesanan"}</span>
+                <span className="total">{rupiah(total)}</span>
+              </span>
+              <span className="small bold" style={{ color: "var(--brand-text)" }}>{sheet ? "Tutup" : "Detail"}</span>
             </span>
-            <span className="small bold" style={{ color: "var(--brand-text)" }}>{sheet ? "Tutup" : "Detail"}</span>
-          </span>
-        </button>
-        {sheet && (
-          <div className="paybar-body stack">
-            <div className="row between">
-              <div className="section-title" style={{ margin: 0 }}>Pesanan</div>
-              <div className="row" style={{ gap: 6 }}>
-                <button className="btn btn-soft compact-btn" type="button" onClick={() => setAddingCustom((v) => !v)}>+ Item bebas</button>
-                {cart.length > 0 && <button className="btn btn-ghost compact-btn" type="button" onClick={() => { setCart([]); setHeard(""); setUnmatched([]); setCashPaid(""); setSheet(false); }}>Kosongkan</button>}
-              </div>
-            </div>
-            {addingCustom && (
-              <form className="card stack" style={{ padding: 12, gap: 8, background: "#fafafa" }} onSubmit={addCustomItem}>
-                <div className="row" style={{ gap: 8 }}>
-                  <input className="field" placeholder="Nama item (mis. Sambal ekstra)" value={customName} onChange={(e) => setCustomName(e.target.value)} />
-                  <input className="field" style={{ width: 110, flex: "none" }} inputMode="numeric" placeholder="Harga" value={customPrice} onChange={(e) => setCustomPrice(e.target.value)} />
-                </div>
-                <div className="row" style={{ gap: 8 }}>
-                  <button className="btn btn-primary compact-btn" style={{ flex: 1 }} type="submit">Tambahkan</button>
-                  <button className="btn btn-ghost compact-btn" type="button" onClick={() => setAddingCustom(false)}>Batal</button>
-                </div>
-              </form>
-            )}
-            <OrderLines items={cart} onChange={setCart} />
-            <div className="seg" role="radiogroup" aria-label="Metode bayar">
-              {(["tunai", "qris"] as const).map((p) => (
-                <button key={p} type="button" role="radio" aria-checked={pay === p} className={pay === p ? "on" : ""} style={{ flex: 1 }} onClick={() => setPay(p)}>
-                  {p === "tunai" ? "Tunai" : "QRIS"}
-                </button>
-              ))}
-            </div>
-            {pay === "tunai" && total > 0 && (
-              <div className="stack" style={{ gap: 6 }}>
-                <div className="row between small">
-                  <span className="muted bold">Hitung kembalian (opsional)</span>
-                  {change !== null && (
-                    <strong style={{ color: change >= 0 ? "var(--green)" : "var(--amber)" }}>
-                      {change >= 0 ? `Kembalian ${rupiah(change)}` : `Kurang ${rupiah(-change)}`}
-                    </strong>
-                  )}
-                </div>
-                <div className="chip-row">
-                  {cashSuggestions(total).map((amt) => (
-                    <button key={amt} type="button" className={`chip ${paidNumber === amt ? "on" : ""}`} onClick={() => setCashPaid(String(amt))}>
-                      {amt === total ? "Uang pas" : rupiah(amt)}
-                    </button>
-                  ))}
-                  <input
-                    className="field"
-                    style={{ width: 110, minHeight: 36, padding: "6px 10px", fontSize: 13 }}
-                    inputMode="numeric"
-                    placeholder="Nominal lain"
-                    aria-label="Uang diterima"
-                    value={cashPaid}
-                    onChange={(e) => setCashPaid(e.target.value)}
-                  />
+          </button>
+          {sheet && (
+            <div className="paybar-body stack">
+              <div className="row between">
+                <div className="section-title" style={{ margin: 0 }}>Pesanan</div>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className="btn btn-soft compact-btn" type="button" onClick={() => setAddingCustom((v) => !v)}>+ Item bebas</button>
+                  {cart.length > 0 && <button className="btn btn-ghost compact-btn" type="button" onClick={() => { setCart([]); setHeard(""); setUnmatched([]); setCashPaid(""); setSheet(false); }}>Kosongkan</button>}
                 </div>
               </div>
-            )}
-          </div>
-        )}
-        <button className="btn btn-primary btn-block" disabled={!cart.length || saving || parsing} onClick={() => (sheet ? checkout() : setSheet(true))}>
-          {saving ? "Menyimpan…" : sheet ? `Bayar ${rupiah(total)} · ${pay === "tunai" ? "Tunai" : "QRIS"}` : "Review & Bayar"}
-        </button>
-      </aside>
+              {addingCustom && (
+                <form className="card stack" style={{ padding: 12, gap: 8, background: "#fafafa" }} onSubmit={addCustomItem}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <input className="field" placeholder="Nama item (mis. Sambal ekstra)" value={customName} onChange={(e) => setCustomName(e.target.value)} />
+                    <input className="field" style={{ width: 110, flex: "none" }} inputMode="numeric" placeholder="Harga" value={customPrice} onChange={(e) => setCustomPrice(e.target.value)} />
+                  </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn btn-primary compact-btn" style={{ flex: 1 }} type="submit">Tambahkan</button>
+                    <button className="btn btn-ghost compact-btn" type="button" onClick={() => setAddingCustom(false)}>Batal</button>
+                  </div>
+                </form>
+              )}
+              <OrderLines items={cart} onChange={setCart} />
+              <div className="seg" role="radiogroup" aria-label="Metode bayar">
+                {(["tunai", "qris"] as const).map((p) => (
+                  <button key={p} type="button" role="radio" aria-checked={pay === p} className={pay === p ? "on" : ""} style={{ flex: 1 }} onClick={() => setPay(p)}>
+                    {p === "tunai" ? "Tunai" : "QRIS"}
+                  </button>
+                ))}
+              </div>
+              {pay === "tunai" && total > 0 && (
+                <div className="stack" style={{ gap: 6 }}>
+                  <div className="row between small">
+                    <span className="muted bold">Hitung kembalian (opsional)</span>
+                    {change !== null && (
+                      <strong style={{ color: change >= 0 ? "var(--green)" : "var(--amber)" }}>
+                        {change >= 0 ? `Kembalian ${rupiah(change)}` : `Kurang ${rupiah(-change)}`}
+                      </strong>
+                    )}
+                  </div>
+                  <div className="chip-row">
+                    {cashSuggestions(total).map((amt) => (
+                      <button key={amt} type="button" className={`chip ${paidNumber === amt ? "on" : ""}`} onClick={() => setCashPaid(String(amt))}>
+                        {amt === total ? "Uang pas" : rupiah(amt)}
+                      </button>
+                    ))}
+                    <input
+                      className="field"
+                      style={{ width: 110, minHeight: 36, padding: "6px 10px", fontSize: 13 }}
+                      inputMode="numeric"
+                      placeholder="Nominal lain"
+                      aria-label="Uang diterima"
+                      value={cashPaid}
+                      onChange={(e) => setCashPaid(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <button className="btn btn-primary btn-block" disabled={!cart.length || saving || parsing} onClick={() => (sheet ? checkout() : setSheet(true))}>
+            {saving ? "Menyimpan…" : sheet ? `Bayar ${rupiah(total)} · ${pay === "tunai" ? "Tunai" : "QRIS"}` : "Review & Bayar"}
+          </button>
+        </aside>
+      ) : (
+        <aside className="paybar paybar-mini" aria-label="Pesanan">
+          <span className="small muted">Pilih menu atau ucapkan pesanan</span>
+          <button type="button" className="btn btn-soft compact-btn" onClick={() => { setAddingCustom(true); setSheet(true); }}>
+            + Item bebas
+          </button>
+        </aside>
+      )}
       {toast.node}
     </div>
   );

@@ -34,6 +34,27 @@ export function businessInterval(businessDate: string, profile: BusinessHours) {
   return { start, end };
 }
 
+/**
+ * Contiguous 24-hour reporting window for a business date so early/overtime
+ * sales never fall into a dead zone and match the daily dashboard bucket:
+ * - Daytime hours (e.g. 07:00–21:00): full calendar day 00:00–24:00.
+ * - Overnight hours (e.g. 18:00–02:00): openingTime to next day's openingTime.
+ */
+export function businessDayWindow(businessDate: string, profile: BusinessHours) {
+  if (minutes(profile.closingTime) > minutes(profile.openingTime)) {
+    const start = localDate(businessDate);
+    const end = localDate(businessDate);
+    end.setDate(end.getDate() + 1);
+    return { start, end };
+  }
+  const start = localDate(businessDate);
+  start.setMinutes(minutes(profile.openingTime));
+  const end = localDate(businessDate);
+  end.setDate(end.getDate() + 1);
+  end.setMinutes(minutes(profile.openingTime));
+  return { start, end };
+}
+
 /** Business date is the local date of the most recent configured opening. */
 export function businessDateForInstant(now: Date, profile: BusinessHours) {
   const today = localDateKey(now);

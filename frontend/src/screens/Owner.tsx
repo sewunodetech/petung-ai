@@ -13,7 +13,7 @@ import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { LoadMore, usePaged } from "@/components/LoadMore";
 import { VoiceReviewCard } from "@/components/VoiceReviewCard";
-import { businessDateForInstant, businessInterval, needsVoiceReview } from "@/lib/closing";
+import { businessDateForInstant, businessDayWindow, needsVoiceReview } from "@/lib/closing";
 import { getActiveCatalog, getStoreProfile, hydrateCatalogFromServer, subscribeStore } from "@/lib/store";
 import { parseOrderText } from "@/lib/parse";
 import { isPureChatter } from "@/lib/unmatched";
@@ -69,7 +69,7 @@ export default function Owner() {
     try {
       const profile = getStoreProfile();
       const date = businessDateForInstant(new Date(), profile);
-      const interval = businessInterval(date, profile);
+      const interval = businessDayWindow(date, profile);
       const all = await api.listTransactions({ from: interval.start.toISOString(), to: interval.end.toISOString() });
       setList(all.filter((t) => (t.type === "sale" || t.type === "staff_meal") && t.reviewStatus !== "discarded" && !(profile.onboardingComplete && t.isDemo)));
     } catch (cause) {

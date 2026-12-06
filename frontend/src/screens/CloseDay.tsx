@@ -6,7 +6,7 @@ import { VoiceReviewCard } from "@/components/VoiceReviewCard";
 import { useToast } from "@/components/Toast";
 import { api, type MenuItem, type Transaction } from "@/lib/api";
 import {
-  buildCloseSnapshot, businessDateForInstant, businessInterval, confirmClose, countsInSummary, ensureCloseDraft, getCloseDrafts, getCloseSnapshots,
+  buildCloseSnapshot, businessDateForInstant, businessDayWindow, businessInterval, confirmClose, countsInSummary, ensureCloseDraft, getCloseDrafts, getCloseSnapshots,
   needsVoiceReview, type CloseDraft, type CloseSnapshot,
 } from "@/lib/closing";
 import { rupiah, tanggal } from "@/lib/format";
@@ -43,7 +43,7 @@ export default function CloseDay() {
       setProfile(nextProfile);
       setCatalog(getCatalog());
       setDraft(nextDraft);
-      const interval = businessInterval(nextDraft.businessDate, nextProfile);
+      const interval = businessDayWindow(nextDraft.businessDate, nextProfile);
       const all = await api.listTransactions({ from: interval.start.toISOString(), to: interval.end.toISOString() });
       setTransactions(all.filter((tx) => !(nextProfile.onboardingComplete && tx.isDemo)));
       setSnapshot(existingSnap);

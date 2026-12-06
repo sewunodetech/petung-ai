@@ -109,10 +109,15 @@ a.btn { text-decoration: none; }
 .bubble::before { content: ""; position: absolute; top: -7px; left: 50%; width: 14px; height: 14px; background: var(--card); transform: translateX(-50%) rotate(45deg); border-radius: 3px; }
 .bubble.ghost { color: var(--muted); font-weight: 500; font-size: 16px; }
 .bubble .interim { color: var(--muted); }
-.type-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; width: 100%; }
+.type-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%; }
 .type-row .field { background: var(--card); border-color: transparent; }
-.type-row .btn { padding: 10px 14px; min-height: 44px; background: var(--card); }
+.type-row .btn { padding: 10px 16px; min-height: 44px; background: var(--card); }
 .type-row .btn-soft { background: var(--brand); color: #fff; }
+.example-pill {
+  border: 0; background: rgba(255, 255, 255, 0.72); color: var(--brand-text);
+  font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 999px;
+  cursor: pointer; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .transcript .interim { color: var(--muted); }
 
 .menu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -190,6 +195,11 @@ a.btn { text-decoration: none; }
   padding: 6px 16px 12px; display: grid; gap: 10px;
 }
 .paybar.open { max-height: calc(100vh - 140px); overflow-y: auto; animation: rise .22s ease-out; }
+.paybar-mini {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 14px; border-radius: 18px 18px 0 0;
+}
+.paybar-mini .compact-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; flex: none; }
 .paybar-head { border: 0; background: none; padding: 0; display: grid; justify-items: center; gap: 6px; text-align: left; }
 .paybar .total { font-size: 22px; }
 .grip { width: 40px; height: 4px; border-radius: 4px; background: var(--line); }

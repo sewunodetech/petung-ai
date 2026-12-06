@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { businessDateForInstant, businessInterval, latestClosedBusinessDate } from "../src/lib/business-time.ts";
+import { businessDateForInstant, businessDayWindow, businessInterval, latestClosedBusinessDate } from "../src/lib/business-time.ts";
 import { buildClosingWhatsAppRecap, summarizeClosingDay } from "../src/lib/closing.ts";
 import { buildWhatsAppUrl, formatWhatsAppPhone } from "../src/lib/store.ts";
 import type { Transaction } from "../src/lib/api/types.ts";
@@ -13,6 +13,10 @@ test("ordinary hours keep pre-opening catch-up on the previous business date", (
   assert.equal(businessDateForInstant(at(2026, 12, 6, 8), hours), "2026-12-06");
   assert.equal(latestClosedBusinessDate(at(2026, 12, 6, 8), hours), "2026-12-05");
   assert.equal(businessInterval("2026-12-05", hours).end.getTime(), at(2026, 12, 5, 21).getTime());
+  // Daytime businessDayWindow spans full 00:00–24:00 so early/overtime sales match /dashboard "Hari ini"
+  const dayWin = businessDayWindow("2026-12-06", hours);
+  assert.equal(dayWin.start.getTime(), at(2026, 12, 6, 0).getTime());
+  assert.equal(dayWin.end.getTime(), at(2026, 12, 7, 0).getTime());
 });
 
 test("overnight hours use the opening date through and after midnight", () => {
@@ -22,6 +26,9 @@ test("overnight hours use the opening date through and after midnight", () => {
   assert.equal(businessDateForInstant(at(2026, 12, 6, 19), hours), "2026-12-06");
   assert.equal(latestClosedBusinessDate(at(2026, 12, 6, 19), hours), "2026-12-05");
   assert.equal(businessInterval("2026-12-05", hours).end.getTime(), at(2026, 12, 6, 2).getTime());
+  const nightWin = businessDayWindow("2026-12-05", hours);
+  assert.equal(nightWin.start.getTime(), at(2026, 12, 5, 18).getTime());
+  assert.equal(nightWin.end.getTime(), at(2026, 12, 6, 18).getTime());
 });
 
 test("summarizeClosingDay aggregates revenue, payment split, expenses, pending voice, and top items", () => {
@@ -53,6 +60,11 @@ test("summarizeClosingDay aggregates revenue, payment split, expenses, pending v
       total: 5000,
     },
     {
+      id: "t-early", type: "sale", at: at(2026, 12, 5, 6, 15).toISOString(), createdAt: at(2026, 12, 5, 6, 15).toISOString(), source: "kasir", paymentMethod: "tunai",
+      items: [{ menuId: "es-teh", name: "Es Teh", qty: 1, price: 4000 }],
+      total: 4000,
+    },
+    {
       id: "t-demo", type: "sale", at: at(2026, 12, 5, 12, 0).toISOString(), createdAt: at(2026, 12, 5, 12, 0).toISOString(), source: "manual", isDemo: true,
       items: [{ menuId: "nasi", name: "Nasi Putih", qty: 10, price: 5000 }],
       total: 50000,
@@ -60,18 +72,18 @@ test("summarizeClosingDay aggregates revenue, payment split, expenses, pending v
   ];
 
   const summary = summarizeClosingDay(txs, "2026-12-05", profile);
-  assert.equal(summary.revenue, 77000);
-  assert.equal(summary.saleCount, 2);
+  assert.equal(summary.revenue, 81000);
+  assert.equal(summary.saleCount, 3);
   assert.equal(summary.belanjaModal, 20000);
   assert.equal(summary.operasional, 5000);
-  assert.equal(summary.profit, 52000);
-  assert.equal(summary.tunai, 51000);
+  assert.equal(summary.profit, 56000);
+  assert.equal(summary.tunai, 55000);
   assert.equal(summary.qris, 26000);
   assert.equal(summary.otherPayment, 0);
   assert.equal(summary.pendingReviewCount, 1);
   assert.deepEqual(summary.topItems.map((i) => [i.name, i.qty]), [
     ["Nasi Putih", 5],
-    ["Es Teh", 4],
+    ["Es Teh", 5],
     ["Rendang", 2],
   ]);
 

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import {
   buildClosingWhatsAppRecap,
-  businessInterval,
+  businessDayWindow,
   dismissCloseOverlay,
   ensureCloseDraft,
   isCloseOverlayDismissed,
@@ -28,7 +28,7 @@ export function CloseScheduler() {
 
   const loadSummary = useCallback(async (businessDate: string) => {
     const profile = getStoreProfile();
-    const { start, end } = businessInterval(businessDate, profile);
+    const { start, end } = businessDayWindow(businessDate, profile);
     setLoading(true);
     setError("");
     try {

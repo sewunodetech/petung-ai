@@ -3,9 +3,9 @@
 import type { MenuItem, Transaction } from "./api";
 import { getStoreProfile, type StoreProfile } from "./store";
 import { rupiah } from "./format";
-import { businessDateForInstant, businessInterval, latestClosedBusinessDate } from "./business-time";
+import { businessDateForInstant, businessDayWindow, businessInterval, latestClosedBusinessDate } from "./business-time";
 
-export { businessDateForInstant, businessInterval, latestClosedBusinessDate, localDateKey } from "./business-time";
+export { businessDateForInstant, businessDayWindow, businessInterval, latestClosedBusinessDate, localDateKey } from "./business-time";
 
 const DRAFTS_KEY = "petung.close.drafts.v1";
 const SNAPSHOTS_KEY = "petung.close.snapshots.v1";
@@ -115,7 +115,7 @@ export function isRealStoreTransaction(tx: Transaction, profile: StoreProfile) {
 }
 
 export function transactionsForBusinessDate(all: Transaction[], businessDate: string, profile: StoreProfile) {
-  const { start, end } = businessInterval(businessDate, profile);
+  const { start, end } = businessDayWindow(businessDate, profile);
   return all.filter((tx) => {
     const at = new Date(tx.at);
     return at >= start && at < end && isRealStoreTransaction(tx, profile);
