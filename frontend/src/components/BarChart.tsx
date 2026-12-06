@@ -3,8 +3,8 @@ import { shortRupiah } from "@/lib/format";
 
 export const SERIES = [
   { key: "revenue", label: "Pendapatan", color: "#f04556" },
-  { key: "belanjaModal", label: "Belanja modal", color: "#8e8e96" },
-  { key: "operasional", label: "Operasional", color: "#c9c9cf" },
+  { key: "belanjaModal", label: "Belanja modal", color: "var(--modal)" },
+  { key: "operasional", label: "Operasional", color: "var(--ops)" },
   { key: "profit", label: "Laba", color: "#2f7d4f" },
 ] as const;
 
@@ -35,7 +35,7 @@ export function BarChart({ data }: { data: SummaryBucket[] }) {
               const v = d[s.key];
               const top = y(Math.max(v, 0)), bottom = y(Math.min(v, 0));
               return (
-                <rect key={s.key} x={gx + si * barW} y={top} width={barW - 2} height={Math.max(1, bottom - top)} rx="2" fill={s.color}>
+                <rect key={s.key} x={gx + si * barW} y={top} width={barW - 2} height={Math.max(1, bottom - top)} rx="2" style={{ fill: s.color }}>
                   <title>{`${d.label} · ${s.label}: Rp${v.toLocaleString("id-ID")}`}</title>
                 </rect>
               );

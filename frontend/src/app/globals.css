@@ -14,6 +14,12 @@
   --amber-soft: #fdf2dc;
   --blue: #2c5d9a;
   --blue-soft: #e3ecf8;
+  --ops: #3b82f6;
+  --ops-soft: #dbeafe;
+  --ops-text: #1d4ed8;
+  --modal: #8e8e96;
+  --modal-soft: #f0f0f2;
+  --modal-text: #55555c;
   --red: #b42318;
   --radius: 20px;
   --shadow: 0 1px 2px rgba(17, 17, 17, 0.04), 0 8px 24px rgba(17, 17, 17, 0.06);
@@ -145,7 +151,8 @@ a.btn { text-decoration: none; }
 .tag-sale { background: var(--green-soft); color: var(--green); }
 .tag-staff { background: var(--amber-soft); color: var(--amber); }
 .tag-modal { background: var(--blue-soft); color: var(--blue); }
-.tag-ops { background: #f1e6f5; color: #7a3d8f; }
+.tag-ops { background: var(--ops-soft); color: var(--ops-text); }
+.tag-bahan { background: var(--modal-soft); color: var(--modal-text); }
 .tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .line-tag { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .tag-check { background: #fff3cd; color: #8a5a00; }

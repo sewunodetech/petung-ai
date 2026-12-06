@@ -187,7 +187,7 @@ export default function Struk() {
               tag={(i) => {
                 const c = res.items[i].category;
                 return (<>
-                  <button type="button" className={`tag tag-btn ${c === "belanja_modal" ? "tag-modal" : "tag-ops"}`}
+                  <button type="button" className={`tag tag-btn ${c === "belanja_modal" ? "tag-bahan" : "tag-ops"}`}
                     aria-label={`Kategori ${res.items[i].name}: ${categoryLabel(c)}, ketuk untuk ganti`}
                     onClick={() => setRes({ ...res, items: res.items.map((it, k) => k === i ? { ...it, category: c === "belanja_modal" ? "operasional" : "belanja_modal" } : it) })}>
                     {categoryLabel(c)} ⇄
@@ -198,7 +198,7 @@ export default function Struk() {
             <button type="button" className="btn btn-ghost compact-btn" onClick={addItem}>+ Tambah barang</button>
             {(["belanja_modal", "operasional"] as const).map((c) => (
               <div key={c} className="row between small">
-                <span><span className={`tag ${c === "belanja_modal" ? "tag-modal" : "tag-ops"}`}>{categoryLabel(c)}</span> subtotal</span>
+                <span><span className={`tag ${c === "belanja_modal" ? "tag-bahan" : "tag-ops"}`}>{categoryLabel(c)}</span> subtotal</span>
                 <span className="bold">{rupiah(sumItems(res.items.filter((it) => it.category === c)))}</span>
               </div>
             ))}
@@ -234,7 +234,7 @@ export default function Struk() {
           <div key={t.id} className="line" style={{ gridTemplateColumns: "1fr auto auto" }}>
             <div style={{ minWidth: 0 }}>
               <div className="row" style={{ gap: 6 }}>
-                <span className={`tag ${t.type === "belanja_modal" ? "tag-modal" : "tag-ops"}`}>{t.type === "belanja_modal" ? "Bahan" : "Operasional"}</span>
+                <span className={`tag ${t.type === "belanja_modal" ? "tag-bahan" : "tag-ops"}`}>{t.type === "belanja_modal" ? "Bahan" : "Operasional"}</span>
                 <span className="small muted">{new Date(t.at).toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" })}</span>
               </div>
               <div className="small" style={{ marginTop: 4 }}>{t.note || t.items.map((i) => i.name).join(", ")}</div>
