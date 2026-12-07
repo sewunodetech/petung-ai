@@ -8,6 +8,7 @@ import { ApiError, fields } from "./http";
 import { timeKey, txFields, txTypes, validateTransaction } from "./validation";
 
 const columns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary, catalog";
+const listColumns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary";
 const idPattern = /^[a-f0-9]{32}$/;
 
 // Local SQLite uses a synchronous driver. Serialize writes so a waiting lock
@@ -126,26 +127,26 @@ export async function listTransactions(params: URLSearchParams) {
     args.push(...kinds);
   }
   const db = await database();
-  // Check size in SQL before materializing item arrays in server memory.
+  // Batch size guard + row fetch into a single read pipeline (1 HTTP round-trip instead of 4)
+  // and omit the large menu snapshot (`catalog`) which list views never display.
   const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
-  const transaction = await db.transaction("read");
-  try {
-    const selection = `FROM transactions${where} ORDER BY at_utc DESC, created_at DESC, id`;
-    const bounded = limit === undefined ? selection : selection + " LIMIT ?";
-    const boundedArgs = limit === undefined ? args : [...args, limit];
-    const stats = await transaction.execute({
+  const selection = `FROM transactions${where} ORDER BY at_utc DESC, created_at DESC, id`;
+  const bounded = limit === undefined ? selection : selection + " LIMIT ?";
+  const boundedArgs = limit === undefined ? args : [...args, limit];
+  const [stats, result] = await db.batch([
+    {
       sql: `SELECT count(*) AS count, coalesce(sum(length(CAST(items AS BLOB)) + length(CAST(note AS BLOB)) + length(CAST(transcript AS BLOB)) + 256), 0) AS bytes FROM (SELECT items,note,transcript ${bounded})`,
       args: boundedArgs,
-    });
-    if (Number(stats.rows[0].count) > 5000 || Number(stats.rows[0].bytes) > 2 * 1024 * 1024) {
-      throw new ApiError(400, "hasil terlalu banyak; gunakan filter from/to yang lebih sempit");
-    }
-    const result = await transaction.execute({ sql: `SELECT ${columns} ${selection} LIMIT ?`, args: [...args, limit ?? 5000] });
-    await transaction.commit();
-    return result.rows.map(decode);
-  } finally {
-    transaction.close();
+    },
+    {
+      sql: `SELECT ${listColumns} ${selection} LIMIT ?`,
+      args: [...args, limit ?? 5000],
+    },
+  ], "read");
+  if (Number(stats.rows[0].count) > 5000 || Number(stats.rows[0].bytes) > 2 * 1024 * 1024) {
+    throw new ApiError(400, "hasil terlalu banyak; gunakan filter from/to yang lebih sempit");
   }
+  return result.rows.map(decode);
 }
 
 export async function summarize(range: SummaryRange, now = new Date()): Promise<Summary> {

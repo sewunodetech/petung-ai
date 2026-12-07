@@ -15,6 +15,35 @@ async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
 
 const req = <T>(path: string, init?: RequestInit) => fetchJSON<T>(`${BASE}${path}`, init);
 
+// Lightweight native in-memory GET cache + in-flight deduplication (browser only).
+// Invalidated immediately on any write so tab switches feel instant without stale mutations.
+const readCache = new Map<string, { value: unknown; expiresAt: number }>();
+const inflight = new Map<string, Promise<unknown>>();
+
+function cachedGet<T>(path: string, ttlMs: number): Promise<T> {
+  if (typeof window === "undefined") return req<T>(path);
+  const now = Date.now();
+  const hit = readCache.get(path);
+  if (hit && hit.expiresAt > now) return Promise.resolve(hit.value as T);
+  const existing = inflight.get(path);
+  if (existing) return existing as Promise<T>;
+  const pending = req<T>(path).then((value) => {
+    readCache.set(path, { value, expiresAt: Date.now() + ttlMs });
+    return value;
+  }).finally(() => {
+    inflight.delete(path);
+  });
+  inflight.set(path, pending);
+  return pending;
+}
+
+function invalidateReads(prefix?: string) {
+  if (!prefix) { readCache.clear(); return; }
+  for (const key of readCache.keys()) {
+    if (key.startsWith(prefix)) readCache.delete(key);
+  }
+}
+
 const json = (body: unknown, method = "POST"): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -49,8 +78,12 @@ function audioName(type: string) {
 }
 
 export const liveApi: PetungApi = {
-  getMenu: (options) => req(`/v1/menu${qs({ includeArchived: options?.includeArchived ? "1" : undefined })}`),
-  saveMenu: (items) => req("/v1/menu", json({ items }, "PUT")),
+  getMenu: (options) => cachedGet(`/v1/menu${qs({ includeArchived: options?.includeArchived ? "1" : undefined })}`, 30_000),
+  saveMenu: async (items) => {
+    const res = await req<ReturnType<PetungApi["saveMenu"]> extends Promise<infer U> ? U : never>("/v1/menu", json({ items }, "PUT"));
+    invalidateReads("/v1/menu");
+    return res;
+  },
   transcribe: async (audio, options) => {
     if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
     const started = Date.now();
@@ -150,9 +183,20 @@ export const liveApi: PetungApi = {
     await req("/v1/owner/batches/summarize", json(input)), input.batchId, input.catalog,
   ),
   parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
-  listTransactions: (p = {}) => req(`/v1/transactions${qs({ from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`),
-  createTransaction: (tx) => req("/v1/transactions", json(tx)),
-  updateTransaction: (id, patch) => req(`/v1/transactions/${id}`, json(patch, "PATCH")),
-  deleteTransaction: (id) => req(`/v1/transactions/${id}`, { method: "DELETE" }),
-  getSummary: (range) => req(`/v1/summary${qs({ range })}`),
+  listTransactions: (p = {}) => cachedGet(`/v1/transactions${qs({ from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`, 10_000),
+  createTransaction: async (tx) => {
+    const res = await req<ReturnType<PetungApi["createTransaction"]> extends Promise<infer U> ? U : never>("/v1/transactions", json(tx));
+    invalidateReads();
+    return res;
+  },
+  updateTransaction: async (id, patch) => {
+    const res = await req<ReturnType<PetungApi["updateTransaction"]> extends Promise<infer U> ? U : never>(`/v1/transactions/${id}`, json(patch, "PATCH"));
+    invalidateReads();
+    return res;
+  },
+  deleteTransaction: async (id) => {
+    await req(`/v1/transactions/${id}`, { method: "DELETE" });
+    invalidateReads();
+  },
+  getSummary: (range) => cachedGet(`/v1/summary${qs({ range })}`, 15_000),
 };

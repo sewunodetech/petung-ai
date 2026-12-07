@@ -49,7 +49,6 @@ export default function Dashboard() {
   const toast = useToast();
 
   const load = useCallback(async (targetRange: SummaryRange) => {
-    setData(null);
     setError("");
     try {
       const s = await api.getSummary(targetRange);

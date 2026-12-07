@@ -32,6 +32,9 @@ async function openDatabase() {
   const db = createClient({ url, authToken: localTest ? undefined : authToken, timeout: 5000 });
   try {
     if (localTest) await db.executeMultiple("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+    // Fast path for already-initialized remote databases: skip 7+ DDL/migration round-trips on cold start.
+    const ready = await db.execute("SELECT 1 FROM migrations WHERE name='schema_ready_v1'").catch(() => null);
+    if (ready && ready.rows.length > 0) return db;
     await db.batch([
       `CREATE TABLE IF NOT EXISTS transactions (
         id TEXT PRIMARY KEY,
@@ -69,6 +72,7 @@ async function openDatabase() {
     await migrateCreatedAt(db);
     await migrateVoiceMetadata(db);
     await migrateMenuStatus(db);
+    await db.execute("INSERT INTO migrations(name) VALUES ('schema_ready_v1') ON CONFLICT(name) DO NOTHING");
     return db;
   } catch (error) {
     db.close();
