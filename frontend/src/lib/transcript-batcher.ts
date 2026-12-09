@@ -108,6 +108,7 @@ export class TranscriptBatcher {
   private generation = 0;
   private maxGeneration = 0;
   private armedAt = 0;
+  private held = false;
   private disposed = false;
 
   constructor(options: BatcherOptions) {
@@ -161,6 +162,20 @@ export class TranscriptBatcher {
     this.schedule();
   }
 
+  /**
+   * Pauses quiet auto-flush while upstream STT uploads are still in flight so
+   * a slow upload cannot split one customer's order into two separate batches.
+   */
+  setHeld(held: boolean) {
+    if (this.disposed || this.held === held) return;
+    this.held = held;
+    if (held) {
+      this.cancelQuietTimer();
+    } else if (this.fragments.length > 0 && this.timer === null) {
+      this.schedule();
+    }
+  }
+
   flush(reason = "manual") {
     if (this.disposed || this.fragments.length === 0) {
       if (!this.disposed) this.debug(`flush(${reason}) skipped: empty buffer`);
@@ -209,6 +224,7 @@ export class TranscriptBatcher {
 
   private schedule() {
     this.cancelQuietTimer();
+    if (this.held) return;
     const delay = this.adaptive && this.fragments.length > 0
       ? adaptiveQuietMs(this.fragments.join(" "), this.quietMs)
       : this.quietMs;

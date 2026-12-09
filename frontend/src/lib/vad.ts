@@ -9,6 +9,10 @@ export interface VadOptions {
   minSpeechMs?: number;
   /** Force-cut very long utterances so uploads stay small. */
   maxUtteranceMs?: number;
+  /** After this duration, cut on the first brief micro-pause to avoid splitting words mid-syllable. */
+  softMaxUtteranceMs?: number;
+  /** Brief pause duration (ms) that triggers a clean soft-cut once past softMaxUtteranceMs. */
+  softHangoverMs?: number;
   /** Adapt threshold dynamically to ambient warung noise floor. */
   adaptive?: boolean;
   /** Multiplier above ambient noise floor for adaptive threshold (higher = stricter in loud music). */
@@ -27,6 +31,8 @@ export const VAD_DEFAULTS = {
   hangoverMs: 1200,
   minSpeechMs: 250,
   maxUtteranceMs: 25_000,
+  softMaxUtteranceMs: 18_000,
+  softHangoverMs: 300,
   adaptive: false,
   floorMultiplier: 2.5,
   maxThreshold: 0.1,
@@ -54,7 +60,11 @@ export class VadSegmenter {
   private activeMinLevel = Infinity;
 
   constructor(options: VadOptions = {}) {
-    this.o = { ...VAD_DEFAULTS, ...options };
+    const merged = { ...VAD_DEFAULTS, ...options };
+    if (options.maxUtteranceMs !== undefined && options.softMaxUtteranceMs === undefined) {
+      merged.softMaxUtteranceMs = Math.round(options.maxUtteranceMs * 0.72);
+    }
+    this.o = merged;
   }
 
   get speaking() { return this.inSpeech; }
@@ -92,6 +102,9 @@ export class VadSegmenter {
       this.lastVoiceAt = at;
     }
     if (at - this.startedAt >= this.o.maxUtteranceMs) return this.end(at, true);
+    if (at - this.startedAt >= this.o.softMaxUtteranceMs && at - this.lastVoiceAt >= this.o.softHangoverMs) {
+      return this.end(at, false);
+    }
     if (at - this.lastVoiceAt >= this.o.hangoverMs) return this.end(at, false);
     return null;
   }

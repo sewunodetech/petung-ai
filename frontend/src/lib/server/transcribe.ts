@@ -1,5 +1,6 @@
 import "server-only";
 import { redactPii } from "../redact";
+import { ApiError, readBytes } from "./http";
 
 type Env = Record<string, string | undefined>;
 export type TranscribeProvider = "groq" | "server";
@@ -162,79 +163,109 @@ function upstreamFailure(provider: TranscribeProvider, res: Response, detail: st
   return json({ error: `Transkripsi gagal (${provider} ${res.status})${detail ? `: ${detail.slice(0, 200)}` : ""}`, provider }, 502, headers);
 }
 
-export async function handleTranscribe(req: Request, env: Env = process.env, fetcher: typeof fetch = fetch) {
-  const { provider, fallback, serverUrl } = resolveProvider(env);
-  let form: FormData;
-  try { form = await req.formData(); } catch { return json({ error: "Kirim multipart/form-data dengan field audio." }, 400); }
-  const audio = form.get("audio");
-  if (!(audio instanceof Blob) || !audio.size) return json({ error: "Field audio wajib diisi." }, 400);
-  if (audio.size > MAX_AUDIO) return json({ error: "Audio maksimal 8 MiB." }, 413);
-  const rawPrompt = form.get("prompt");
-  const customPrompt = typeof rawPrompt === "string" ? rawPrompt.replace(/[\r\n\t]+/g, " ").trim().slice(0, 600) : "";
-  const name = audio instanceof File && audio.name ? audio.name : "audio.webm";
-  const started = Date.now();
-  const callGroq = () => {
-    const upstream = new FormData();
-    upstream.append("file", audio, name);
-    upstream.append("model", GROQ_MODEL);
-    upstream.append("language", "id");
-    upstream.append("response_format", "verbose_json");
-    upstream.append("temperature", "0");
-    upstream.append("prompt", customPrompt || GROQ_PROMPT);
-    return fetcher(GROQ_URL, {
-      method: "POST", body: upstream, headers: { Authorization: `Bearer ${env.GROQ_API_KEY!.trim()}` },
-      signal: AbortSignal.timeout(60_000),
-    });
-  };
-  const callServer = () => {
-    const body = new FormData();
-    body.append("audio", audio, name);
-    if (customPrompt) body.append("prompt", customPrompt);
-    return fetcher(serverUrl, { method: "POST", body, signal: AbortSignal.timeout(120_000) });
-  };
+let activeTranscribes = 0;
 
-  let usedProvider: TranscribeProvider = provider;
-  let usedFallback = fallback;
-  let res: Response;
+export async function handleTranscribe(req: Request, env: Env = process.env, fetcher: typeof fetch = fetch) {
+  if (activeTranscribes >= 16) {
+    return json({ error: "Antrean transkripsi penuh, coba lagi sebentar." }, 503, { "Retry-After": "2" });
+  }
+  const origin = req.headers.get("origin");
+  if (origin) {
+    let reqOrigin = "";
+    try { reqOrigin = new URL(req.url).origin; } catch {}
+    if (reqOrigin && origin !== reqOrigin) {
+      return json({ error: "Origin tidak diizinkan." }, 403);
+    }
+  }
+  const secFetchSite = req.headers.get("sec-fetch-site");
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "same-site" && secFetchSite !== "none") {
+    return json({ error: "Permintaan lintas situs tidak diizinkan." }, 403);
+  }
+  activeTranscribes++;
   try {
-    if (provider === "groq") {
-      try {
-        res = await callGroq();
-        if (!res.ok && serverUrl && (res.status === 429 || res.status >= 500)) {
-          await res.body?.cancel().catch(() => undefined);
+    const { provider, fallback, serverUrl } = resolveProvider(env);
+    let form: FormData;
+    try {
+      const bytes = await readBytes(req.body, MAX_AUDIO + 64 * 1024);
+      form = await new Response(bytes, { headers: { "Content-Type": req.headers.get("Content-Type") ?? "" } }).formData();
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 413) {
+        return json({ error: "Audio maksimal 8 MiB." }, 413);
+      }
+      return json({ error: "Kirim multipart/form-data dengan field audio." }, 400);
+    }
+    const audio = form.get("audio");
+    if (!(audio instanceof Blob) || !audio.size) return json({ error: "Field audio wajib diisi." }, 400);
+    if (audio.size > MAX_AUDIO) return json({ error: "Audio maksimal 8 MiB." }, 413);
+    const rawPrompt = form.get("prompt");
+    const customPrompt = typeof rawPrompt === "string" ? rawPrompt.replace(/[\r\n\t]+/g, " ").trim().slice(0, 600) : "";
+    const name = audio instanceof File && audio.name ? audio.name : "audio.webm";
+    const started = Date.now();
+    const callGroq = () => {
+      const upstream = new FormData();
+      upstream.append("file", audio, name);
+      upstream.append("model", GROQ_MODEL);
+      upstream.append("language", "id");
+      upstream.append("response_format", "verbose_json");
+      upstream.append("temperature", "0");
+      upstream.append("prompt", customPrompt || GROQ_PROMPT);
+      return fetcher(GROQ_URL, {
+        method: "POST", body: upstream, headers: { Authorization: `Bearer ${env.GROQ_API_KEY!.trim()}` },
+        signal: AbortSignal.timeout(60_000),
+      });
+    };
+    const callServer = () => {
+      const body = new FormData();
+      body.append("audio", audio, name);
+      if (customPrompt) body.append("prompt", customPrompt);
+      return fetcher(serverUrl, { method: "POST", body, signal: AbortSignal.timeout(120_000) });
+    };
+
+    let usedProvider: TranscribeProvider = provider;
+    let usedFallback = fallback;
+    let res: Response;
+    try {
+      if (provider === "groq") {
+        try {
+          res = await callGroq();
+          if (!res.ok && serverUrl && (res.status === 429 || res.status >= 500)) {
+            await res.body?.cancel().catch(() => undefined);
+            usedProvider = "server";
+            usedFallback = true;
+            res = await callServer();
+          }
+        } catch (groqError) {
+          if (!serverUrl) throw groqError;
           usedProvider = "server";
           usedFallback = true;
           res = await callServer();
         }
-      } catch (groqError) {
-        if (!serverUrl) throw groqError;
-        usedProvider = "server";
-        usedFallback = true;
+      } else {
+        if (!serverUrl) return json({ error: "Server transkripsi belum dikonfigurasi. Pakai ketik manual.", provider }, 503);
         res = await callServer();
       }
-    } else {
-      if (!serverUrl) return json({ error: "Server transkripsi belum dikonfigurasi. Pakai ketik manual.", provider }, 503);
-      res = await callServer();
+    } catch (cause) {
+      return json({ error: `Transkripsi tidak terhubung (${usedProvider}): ${(cause as Error).message}`, provider: usedProvider }, 502, { "X-Transcribe-Provider": usedProvider });
     }
-  } catch (cause) {
-    return json({ error: `Transkripsi tidak terhubung (${usedProvider}): ${(cause as Error).message}`, provider: usedProvider }, 502, { "X-Transcribe-Provider": usedProvider });
+    if (!res.ok) return upstreamFailure(usedProvider, res, await res.text().catch(() => ""));
+    const data = await res.json().catch(() => null) as { text?: unknown; segments?: WhisperSegment[] } | null;
+    const raw = typeof data?.text === "string" ? data.text.trim() : "";
+    const segStats = Array.isArray(data?.segments) && data.segments.length ? filterVerboseSegments(data.segments) : null;
+    const sourceText = segStats ? segStats.text : raw;
+    const text = cleanTranscript(redactPii(sourceText));
+    return json({
+      text,
+      ...(raw && !text ? { dropped: redactPii(raw).slice(0, 200) } : {}),
+      ...(segStats?.lowConfidence ? { lowConfidence: true } : {}),
+      ...(segStats?.avgLogprob !== undefined ? { avgLogprob: segStats.avgLogprob } : {}),
+      ...(segStats?.noSpeechProb !== undefined ? { noSpeechProb: segStats.noSpeechProb } : {}),
+      ...(segStats?.droppedSegments ? { droppedSegments: segStats.droppedSegments } : {}),
+      language: "id-ID",
+      provider: usedProvider,
+      fallback: usedFallback,
+      upstreamMs: Date.now() - started,
+    }, 200, { "X-Transcribe-Provider": usedProvider });
+  } finally {
+    activeTranscribes--;
   }
-  if (!res.ok) return upstreamFailure(usedProvider, res, await res.text().catch(() => ""));
-  const data = await res.json().catch(() => null) as { text?: unknown; segments?: WhisperSegment[] } | null;
-  const raw = typeof data?.text === "string" ? data.text.trim() : "";
-  const segStats = Array.isArray(data?.segments) && data.segments.length ? filterVerboseSegments(data.segments) : null;
-  const sourceText = segStats ? segStats.text : raw;
-  const text = cleanTranscript(redactPii(sourceText));
-  return json({
-    text,
-    ...(raw && !text ? { dropped: redactPii(raw).slice(0, 200) } : {}),
-    ...(segStats?.lowConfidence ? { lowConfidence: true } : {}),
-    ...(segStats?.avgLogprob !== undefined ? { avgLogprob: segStats.avgLogprob } : {}),
-    ...(segStats?.noSpeechProb !== undefined ? { noSpeechProb: segStats.noSpeechProb } : {}),
-    ...(segStats?.droppedSegments ? { droppedSegments: segStats.droppedSegments } : {}),
-    language: "id-ID",
-    provider: usedProvider,
-    fallback: usedFallback,
-    upstreamMs: Date.now() - started,
-  }, 200, { "X-Transcribe-Provider": usedProvider });
 }

@@ -222,3 +222,29 @@ test("adaptive quiet window speeds up on closing cues, holds on connectors, and 
   clock.advance(QUIET_HOLD_MS - QUIET_MS);
   assert.deepEqual(batches, ["nasi rendang satu bayar qris", "nasi putih satu sama"]);
 });
+
+test("setHeld pauses quiet auto-flush while STT uploads are in flight and resumes cleanly", () => {
+  const clock = new Clock();
+  const batches: string[] = [];
+  const batcher = new TranscriptBatcher({
+    onBatch: (b) => batches.push(b.transcript),
+    quietMs: QUIET_MS,
+    now: () => clock.now,
+    setTimer: clock.set,
+    clearTimer: clock.clear,
+  });
+
+  batcher.addFinal("nasi putih dua");
+  // Second audio clip is still uploading -> hold auto-flush
+  batcher.setHeld(true);
+  clock.advance(QUIET_MS * 3);
+  assert.equal(batches.length, 0, "must not split order while STT upload is in flight");
+
+  // Second clip arrives and queue becomes idle
+  batcher.addFinal("sama rendang satu");
+  batcher.setHeld(false);
+  clock.advance(QUIET_MS - 1);
+  assert.equal(batches.length, 0);
+  clock.advance(1);
+  assert.deepEqual(batches, ["nasi putih dua sama rendang satu"]);
+});

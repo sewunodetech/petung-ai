@@ -253,6 +253,21 @@ test("transcribe route: groq by default, server fallback without key, 429 passth
 
   res = await handleTranscribe(new Request("http://x", { method: "POST", body: new FormData() }), {} as Record<string, string>, fetcher(okJson("")));
   assert.equal(res.status, 400);
+
+  // Cross-origin & cross-site requests are rejected before reading the audio stream.
+  const crossOriginReq = new Request("https://petung.example/api/v1/transcribe", {
+    method: "POST",
+    headers: { Origin: "https://evil.example" },
+    body: new FormData(),
+  });
+  assert.equal((await handleTranscribe(crossOriginReq, {} as Record<string, string>, fetcher(okJson("")))).status, 403);
+
+  const crossSiteReq = new Request("https://petung.example/api/v1/transcribe", {
+    method: "POST",
+    headers: { "Sec-Fetch-Site": "cross-site" },
+    body: new FormData(),
+  });
+  assert.equal((await handleTranscribe(crossSiteReq, {} as Record<string, string>, fetcher(okJson("")))).status, 403);
 });
 
 test("database menu drives LLM context, cached parsing, and fresh checkout prices", async () => {

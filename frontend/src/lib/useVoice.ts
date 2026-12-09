@@ -170,6 +170,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
     let switchedToBrowser = false;
     updateVadDebug({ engine: "vad", utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null });
     const queue = new UtteranceQueue({
+      maxAttempts: 3,
       transcribe: (audio) => {
         const hint = buildWhisperPrompt(getActiveCatalog());
         return api.transcribe(audio, hint ? { hint } : undefined);
@@ -212,6 +213,22 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
         setError(message);
       },
     });
+    let finishing = false;
+    const finishVad = async () => {
+      if (finishing) return;
+      finishing = true;
+      wantRef.current = false;
+      if (session === sessionRef.current) {
+        setStatus("stopped");
+        setListening(false);
+      }
+      await recorder.stop();
+      await queue.drain();
+      queue.close();
+      if (vadRef.current === recorder) vadRef.current = null;
+      if (finishVadRef.current === finishVad) finishVadRef.current = null;
+      notifyStopped(session);
+    };
     const recorder = new VadRecorder({
       noisyMode,
       onDebug: recordVoiceDebug,
@@ -220,6 +237,9 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       onUtterance: (audio) => {
         updateVadDebug({ utterances: ++utterances });
         void queue.push(audio);
+        // Single-shot mode (Kasir): auto-stop mic after one complete utterance so background
+        // chatter doesn't keep merging into the active cart while processing finishes.
+        if (!continuous) void finishVad();
       },
     });
     vadRef.current = recorder;
@@ -240,15 +260,8 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       return;
     }
     setStatus("listening");
-    finishVadRef.current = async () => {
-      await recorder.stop();
-      await queue.drain();
-      queue.close();
-      if (vadRef.current === recorder) vadRef.current = null;
-      finishVadRef.current = null;
-      notifyStopped(session);
-    };
-  }, [noisyMode, notifyStopped, startBrowser]);
+    finishVadRef.current = finishVad;
+  }, [continuous, noisyMode, notifyStopped, startBrowser]);
 
   const start = useCallback(async () => {
     if (wantRef.current) return;

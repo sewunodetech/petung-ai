@@ -4,7 +4,7 @@ import { rms, VadSegmenter, type VadEvent } from "../src/lib/vad.ts";
 import { UtteranceQueue } from "../src/lib/utterance-queue.ts";
 import { QUIET_MS, TranscriptBatcher } from "../src/lib/transcript-batcher.ts";
 import { liveApi, transcribeUrl } from "../src/lib/api/live.ts";
-import { pickRecorderMime } from "../src/lib/vad-recorder.ts";
+import { encodeWavBytes, pickRecorderMime } from "../src/lib/vad-recorder.ts";
 
 const FRAME = 50;
 
@@ -277,4 +277,72 @@ test("adaptive VAD recovers from loud continuous music after a forced cut instea
   t = feed(vad, t, 600, 0.2, events);
   feed(vad, t, 1400, 0.045, events);
   assert.equal(events.filter((e) => e.type === "utterance-end").length, 2);
+});
+
+test("VAD soft-cuts on a brief pause after softMaxUtteranceMs before hard-cutting mid-word", () => {
+  const vad = new VadSegmenter({ threshold: 0.02, hangoverMs: 1200, maxUtteranceMs: 10_000, softMaxUtteranceMs: 7_000, softHangoverMs: 300 });
+  const events: VadEvent[] = [];
+  // 7.2s continuous speech, then a 350ms natural breath pause -> soft-cut (forced=false)
+  let t = feed(vad, 0, 7200, 0.08, events);
+  feed(vad, t, 350, 0.002, events);
+  const ends = events.filter((e): e is Extract<VadEvent, { type: "utterance-end" }> => e.type === "utterance-end");
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].forced, false);
+});
+
+test("encodeWavBytes writes a valid 16-bit mono PCM WAV header and clamped samples", () => {
+  const wav = encodeWavBytes([new Float32Array([0, 0.5, -0.5, 1.5, -1.5])], 16000);
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  assert.equal(Buffer.from(wav.subarray(0, 4)).toString("ascii"), "RIFF");
+  assert.equal(Buffer.from(wav.subarray(8, 12)).toString("ascii"), "WAVE");
+  assert.equal(view.getUint16(22, true), 1); // mono
+  assert.equal(view.getUint32(24, true), 16000); // sampleRate
+  assert.equal(view.getUint16(34, true), 16); // bitsPerSample
+  assert.equal(view.getUint32(40, true), 10); // 5 samples * 2 bytes
+  assert.equal(wav.byteLength, 54);
+});
+
+test("UtteranceQueue dedupes by recording time, not response arrival time, and supports exponential backoff", async () => {
+  let clock = 0;
+  const resolvers: Array<() => void> = [];
+  const texts: string[] = [];
+  const queue = new UtteranceQueue({
+    concurrency: 3,
+    transcribe: () => new Promise((resolve) => {
+      resolvers.push(() => resolve({ text: "es teh satu", provider: "groq" }));
+    }),
+    onText: (t) => texts.push(t),
+    onError: () => assert.fail("no error"),
+    now: () => clock,
+  });
+  const blob = () => new Blob([new Uint8Array(4)], { type: "audio/wav" });
+  void queue.push(blob()); // recorded at t=0
+  clock = 3_000;
+  void queue.push(blob()); // recorded 3s later -> different customer
+  await new Promise((r) => setTimeout(r, 0));
+  // Both responses arrive at the exact same instant (clock=5000)
+  clock = 5_000;
+  resolvers[0]();
+  resolvers[1]();
+  await queue.drain();
+  assert.deepEqual(texts, ["es teh satu", "es teh satu"]);
+
+  // Exponential backoff with maxAttempts=3
+  const waits: number[] = [];
+  let tries = 0;
+  const retryQueue = new UtteranceQueue({
+    maxAttempts: 3,
+    retryDelayMs: 500,
+    transcribe: async () => {
+      tries++;
+      if (tries < 3) throw new Error("network blip");
+      return { text: "rendang dua", provider: "groq" };
+    },
+    onText: (t) => texts.push(t),
+    onError: () => assert.fail("should succeed on 3rd attempt"),
+    wait: async (ms) => { waits.push(ms); },
+  });
+  await retryQueue.push(blob());
+  assert.deepEqual(waits, [500, 1000]);
+  assert.equal(texts[2], "rendang dua");
 });

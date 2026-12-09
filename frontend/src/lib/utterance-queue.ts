@@ -19,6 +19,8 @@ interface QueueOptions {
   concurrency?: number;
   now?: () => number;
   retryDelayMs?: number;
+  /** Maximum attempts per utterance (default 2). */
+  maxAttempts?: number;
   /** A result identical to the previous one within this window is treated as a re-send. */
   duplicateWindowMs?: number;
   wait?: (ms: number) => Promise<void>;
@@ -48,6 +50,7 @@ export class UtteranceQueue {
   push(audio: Blob) {
     if (this.closed) return this.delivered;
     const n = ++this.seq;
+    const recordedAt = (this.o.now ?? Date.now)();
     this.pending++;
     this.o.onPending?.(this.pending);
     const outcome = this.slot().then(async () => {
@@ -55,7 +58,7 @@ export class UtteranceQueue {
     });
     this.delivered = this.delivered.then(async () => {
       const done = await outcome;
-      if (done && !this.closed) this.deliver(n, done);
+      if (done && !this.closed) this.deliver(n, done, recordedAt);
       this.pending--;
       this.o.onPending?.(this.pending);
     });
@@ -67,20 +70,19 @@ export class UtteranceQueue {
 
   close() { this.closed = true; }
 
-  private deliver(n: number, done: NonNullable<Outcome>) {
-    const now = (this.o.now ?? Date.now)();
+  private deliver(n: number, done: NonNullable<Outcome>, recordedAt: number) {
     const key = done.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     if (this.deliveredIds.has(n)) {
       this.o.onDebug?.(`utterance #${n} dropped: already delivered`);
       return;
     }
     this.deliveredIds.add(n);
-    if (key && key === this.lastText && now - this.lastTextAt < (this.o.duplicateWindowMs ?? 1200)) {
+    if (key && key === this.lastText && recordedAt - this.lastTextAt < (this.o.duplicateWindowMs ?? 1200)) {
       this.o.onDebug?.(`utterance #${n} dropped: same text as previous "${done.text.slice(0, 40)}"`);
       return;
     }
     this.lastText = key;
-    this.lastTextAt = now;
+    this.lastTextAt = recordedAt;
     this.o.onDebug?.(`utterance #${n} delivered`);
     this.o.onText(done.text, done.result);
   }
@@ -103,7 +105,8 @@ export class UtteranceQueue {
     const wait = this.o.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const started = now();
     let lastError = "";
-    for (let attempt = 1; attempt <= 2; attempt++) {
+    const maxAttempts = Math.max(1, this.o.maxAttempts ?? 2);
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (this.closed) return null;
       try {
         this.o.onDebug?.(`upload #${n} try ${attempt} ${Math.round(audio.size / 1024)}KB`);
@@ -121,13 +124,14 @@ export class UtteranceQueue {
           return null;
         }
         this.o.onDebug?.(`upload #${n} failed${error.status ? ` ${error.status}` : ""}: ${lastError}`);
-        if (attempt === 1) {
+        if (attempt < maxAttempts) {
           if (error.status === 429) {
             const delay = error.retryAfterMs ?? 2000;
             this.o.onNotice?.(`Transkripsi dibatasi sementara, mencoba lagi dalam ${Math.ceil(delay / 1000)} detik…`);
             await wait(delay);
           } else {
-            await wait(this.o.retryDelayMs ?? 800);
+            const baseDelay = this.o.retryDelayMs ?? 800;
+            await wait(baseDelay * attempt);
           }
         }
       }

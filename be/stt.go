@@ -99,7 +99,16 @@ func (s *transcriber) transcribe(ctx context.Context, input, dir, prompt string)
 		text, err = s.sidecar(ctx, wav, prompt)
 	} else {
 		out := &cappedBuffer{max: 64 << 10}
-		args := []string{"-m", s.c.WhisperModel, "-l", s.c.Language, "-t", strconv.Itoa(s.c.Threads), "-nt", "-np", "-f", wav}
+		args := []string{
+			"-m", s.c.WhisperModel,
+			"-l", s.c.Language,
+			"-t", strconv.Itoa(s.c.Threads),
+			"-nt", "-np",
+			"-nth", "0.6",
+			"-lpt", "-1.0",
+			"-et", "2.4",
+			"-f", wav,
+		}
 		if s.c.AdaptiveContext {
 			args = append(args, "-ac", strconv.Itoa(audioContext(info.Size())))
 		}
@@ -203,6 +212,9 @@ func (s *transcriber) sidecar(ctx context.Context, wav, prompt string) (string, 
 				return err
 			}
 			if err = mw.WriteField("language", s.c.Language); err != nil {
+				return err
+			}
+			if err = mw.WriteField("temperature", "0.0"); err != nil {
 				return err
 			}
 			if prompt != "" {

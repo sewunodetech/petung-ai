@@ -352,6 +352,9 @@ export default function Owner() {
     onSpeechActivity: () => batcherRef.current?.activity(),
     onStopped: () => batcherRef.current?.stop(),
   });
+  useEffect(() => {
+    batcherRef.current?.setHeld(voice.processing > 0);
+  }, [voice.processing]);
   clearVoiceRef.current = voice.clearTranscript;
   const toggle = () => { if (voice.listening) voice.stop(); else void voice.start(); };
   const toggleNoisyMode = () => {
@@ -535,9 +538,11 @@ export default function Owner() {
             <div className="row between owner-live-bar">
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="small muted">
-                  {flushDeadline !== null
-                    ? `Mencatat otomatis dalam ${Math.max(1, Math.ceil((flushDeadline - countdownNow) / 1000))}d…`
-                    : "Menyimak ucapan…"}
+                  {voice.processing > 0
+                    ? "Mengolah suara…"
+                    : flushDeadline !== null
+                      ? `Mencatat otomatis dalam ${Math.max(1, Math.ceil((flushDeadline - countdownNow) / 1000))}d…`
+                      : "Menyimak ucapan…"}
                 </div>
                 {voice.transcript.trim() && (
                   <div className="small bold" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
