@@ -146,7 +146,21 @@ export interface StoreProfileDTO {
   updatedAt: string;
 }
 
+/** A warung (store). "default" is the single store the PWA uses until multi-tenant lands. */
+export interface Store {
+  id: string;
+  name: string;
+  city: string;
+  openingTime: string;
+  closingTime: string;
+  createdAt: string;
+}
+export type StoreInput = Omit<Store, "id" | "createdAt">;
+export const DEFAULT_STORE_ID = "default";
+
 export interface TransactionFilters {
+  /** warung to read; omitted or "default" = the PWA's store */
+  storeId?: string;
   from?: string;
   to?: string;
   type?: TxType;
@@ -159,6 +173,9 @@ export interface PetungApi {
   saveMenu(items: MenuItem[]): Promise<MenuItem[]>;
   /** Store profile shared across devices/hosts; null when never saved on the server. */
   getProfile(): Promise<StoreProfileDTO | null>;
+  listStores(): Promise<Store[]>;
+  createStore(input: StoreInput): Promise<Store>;
+  updateStore(id: string, input: StoreInput): Promise<Store>;
   saveProfile(profile: Omit<StoreProfileDTO, "updatedAt">): Promise<StoreProfileDTO>;
   transcribe(audio: Blob, options?: { hint?: string }): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;

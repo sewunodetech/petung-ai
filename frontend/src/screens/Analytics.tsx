@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { storeSeed, useActiveStoreId } from "@/lib/active-store";
 import { api, type Transaction } from "@/lib/api";
 import { rupiah, shortRupiah, jam } from "@/lib/format";
 import {
-  addDays, analyze, autoGrain, delta, demoTransactions, previousPeriod, startOfDay,
+  addDays, analyze, autoGrain, delta, demoOptionsFor, demoTransactions, previousPeriod, startOfDay,
   type Grain, type Period,
 } from "@/lib/analytics";
 import { PaymentDonut } from "@/components/charts/PaymentDonut";
@@ -42,7 +43,8 @@ export default function Analytics() {
   const [mode, setMode] = useState<Mode>("auto");
   const [real, setReal] = useState<Transaction[] | null>(null);
   const [error, setError] = useState("");
-  const demo = useMemo(() => demoTransactions(), []);
+  const storeId = useActiveStoreId();
+  const demo = useMemo(() => demoTransactions(new Date(), 120, demoOptionsFor(storeSeed(storeId ?? "default"))), [storeId]);
 
   const period: Period = useMemo(() => {
     if (preset !== "custom") return presetPeriod(Number(preset));
@@ -56,11 +58,13 @@ export default function Analytics() {
   useEffect(() => {
     let alive = true;
     setError("");
-    api.listTransactions({ from: prev.from.toISOString(), to: period.to.toISOString(), limit: 5000 })
+    if (!storeId) return;
+    setReal(null);
+    api.listTransactions({ storeId, from: prev.from.toISOString(), to: period.to.toISOString(), limit: 5000 })
       .then((list) => { if (alive) setReal(list.filter((t) => !t.isDemo)); })
       .catch((e: Error) => { if (alive) { setReal([]); setError(e.message || "Gagal memuat transaksi"); } });
     return () => { alive = false; };
-  }, [prev.from, period.to]);
+  }, [prev.from, period.to, storeId]);
 
   // deep links from the web dashboard: ?range=7|30|90 or ?from=YYYY-MM-DD&to=YYYY-MM-DD, plus #section
   useEffect(() => {

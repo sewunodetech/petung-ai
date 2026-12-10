@@ -1,6 +1,6 @@
 import { appendDevLog } from "../dev-log";
 import { validateOwnerBatchResult } from "../voice-batches";
-import type { PetungApi } from "./types";
+import type { PetungApi, Store } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 
@@ -85,6 +85,9 @@ export const liveApi: PetungApi = {
     return res;
   },
   getProfile: () => req("/v1/settings/profile"),
+  listStores: () => cachedGet("/v1/stores", 30_000),
+  createStore: async (input) => { const r = await req<Store>("/v1/stores", json(input)); invalidateReads("/v1/stores"); return r; },
+  updateStore: async (id, input) => { const r = await req<Store>(`/v1/stores/${encodeURIComponent(id)}`, json(input, "PATCH")); invalidateReads("/v1/stores"); return r; },
   saveProfile: (profile) => req("/v1/settings/profile", json(profile, "PUT")),
   transcribe: async (audio, options) => {
     if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
@@ -185,7 +188,7 @@ export const liveApi: PetungApi = {
     await req("/v1/owner/batches/summarize", json(input)), input.batchId, input.catalog,
   ),
   parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
-  listTransactions: (p = {}) => cachedGet(`/v1/transactions${qs({ from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`, 10_000),
+  listTransactions: (p = {}) => cachedGet(`/v1/transactions${qs({ storeId: p.storeId && p.storeId !== "default" ? p.storeId : undefined, from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`, 10_000),
   createTransaction: async (tx) => {
     const res = await req<ReturnType<PetungApi["createTransaction"]> extends Promise<infer U> ? U : never>("/v1/transactions", json(tx));
     invalidateReads();

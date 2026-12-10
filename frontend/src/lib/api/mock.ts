@@ -3,6 +3,28 @@ import { parseOrderText } from "../parse";
 import { sumItems } from "../format";
 import { countsInSummary } from "../closing";
 import { getActiveCatalog, getCatalog, getStoreProfile, saveCatalog, saveStoreProfile } from "../store";
+import { DEFAULT_STORE_ID, type Store, type StoreInput } from "./types";
+
+const STORES_KEY = "petung.mock.stores.v1";
+/* Demo warung for the dashboard switcher. The default one is the PWA store (its profile wins). */
+const DEMO_STORES: Store[] = [
+  { id: DEFAULT_STORE_ID, name: "Nasi Padang Sederhana", city: "Jakarta Selatan", openingTime: "07:00", closingTime: "21:00", createdAt: "2025-01-01T00:00:00.000Z" },
+  { id: "w-bu-tini", name: "Warung Bu Tini", city: "Yogyakarta", openingTime: "06:00", closingTime: "15:00", createdAt: "2025-03-01T00:00:00.000Z" },
+  { id: "w-kopi-senja", name: "Kedai Kopi Senja", city: "Bandung", openingTime: "10:00", closingTime: "23:00", createdAt: "2025-06-01T00:00:00.000Z" },
+];
+function mockStores(): Store[] {
+  let list = DEMO_STORES;
+  try { const raw = localStorage.getItem(STORES_KEY); if (raw) list = JSON.parse(raw); } catch {}
+  const prof = getStoreProfile();
+  return list.map((s) => (s.id === DEFAULT_STORE_ID && prof.name ? { ...s, name: prof.name, openingTime: prof.openingTime, closingTime: prof.closingTime } : s));
+}
+function saveMockStores(list: Store[]) { localStorage.setItem(STORES_KEY, JSON.stringify(list)); }
+function checkStore(i: StoreInput): StoreInput {
+  const name = i.name?.trim();
+  if (!name || name.length > 100) throw new Error("Nama warung wajib diisi (maks. 100 karakter)");
+  if (!/^\d{2}:\d{2}$/.test(i.openingTime) || !/^\d{2}:\d{2}$/.test(i.closingTime)) throw new Error("Jam harus HH:MM");
+  return { name, city: (i.city ?? "").trim().slice(0, 80), openingTime: i.openingTime, closingTime: i.closingTime };
+}
 import { validateOwnerBatchResult } from "../voice-batches";
 import { guessReceiptCategory } from "../receipt";
 import type {
@@ -182,6 +204,26 @@ export const mockApi: PetungApi = {
     saveCatalog(items);
     return items;
   },
+  async listStores() {
+    await wait(60, 120);
+    return mockStores();
+  },
+  async createStore(input) {
+    await wait(100, 200);
+    const store = { ...checkStore(input), id: `w${Date.now().toString(36)}`, createdAt: new Date().toISOString() };
+    saveMockStores([...mockStores(), store]);
+    return store;
+  },
+  async updateStore(id, input) {
+    await wait(100, 200);
+    const all = mockStores();
+    const cur = all.find((s) => s.id === id);
+    if (!cur) throw new Error("warung tidak ditemukan");
+    const next = { ...cur, ...checkStore(input) };
+    if (id === DEFAULT_STORE_ID) saveStoreProfile({ ...getStoreProfile(), name: next.name, openingTime: next.openingTime, closingTime: next.closingTime });
+    saveMockStores(all.map((s) => (s.id === id ? next : s)));
+    return next;
+  },
   async getProfile() {
     const p = getStoreProfile();
     return p.onboardingComplete ? { ...p, whatsappNumber: p.whatsappNumber ?? "", updatedAt: p.completedAt ?? "" } : null;
@@ -220,6 +262,8 @@ export const mockApi: PetungApi = {
   },
   async listTransactions(p = {}) {
     await wait(100, 250);
+    // only the default warung has recorded data until transactions carry store_id
+    if (p.storeId && p.storeId !== DEFAULT_STORE_ID) return [];
     return load()
       .filter((t) => (!p.type || t.type === p.type) && (!p.types || p.types.includes(t.type)) && (!p.from || Date.parse(t.at) >= Date.parse(p.from)) && (!p.to || Date.parse(t.at) < Date.parse(p.to)))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))

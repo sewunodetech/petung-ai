@@ -91,6 +91,22 @@ Key-value pengaturan bersama antar perangkat/host (PWA dan host dashboard memili
 
 `store_profile` berisi `name` (wajib, maksimal 100 karakter), `openingTime`/`closingTime` (`HH:MM`), `whatsappNumber` (maksimal 30 karakter), `onboardingComplete` (boolean), dan `updatedAt`. Endpoint `GET /api/v1/settings/profile` mengembalikan objek tersebut atau `null`; `PUT` memvalidasi dan menimpanya. Client menyimpan salinan di localStorage `petung.store.profile.v1` lalu menyinkronkan melalui `hydrateProfileFromServer` (server menang bila ada; bila server kosong, profil lokal yang sudah onboarding diunggah).
 
+### `stores` (direncanakan, belum aktif)
+
+Model multi-warung disiapkan di [frontend/src/lib/server/migrations/stores-v1.ts](frontend/src/lib/server/migrations/stores-v1.ts) (`migrateStoresV1`, penanda `stores_v1`). Migrasi ini **belum dipanggil** oleh `openDatabase()` dan belum pernah dijalankan di database nyata; jalankan secara sengaja setelah auth dan akses per pengguna tersedia.
+
+| Kolom | Tipe SQLite | Arti dan aturan |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | ID warung. `default` = warung tunggal yang dipakai PWA. Warung baru memakai `w` + 15 karakter heksadesimal. |
+| `name` | `TEXT` | Nama warung, SQL CHECK 1–100 karakter. |
+| `city` | `TEXT` | Kota opsional (maks. 80 karakter, divalidasi aplikasi), `DEFAULT ''`. |
+| `opening_time` / `closing_time` | `TEXT` | Jam `HH:MM`, default `07:00`/`21:00`. |
+| `created_at` | `TEXT` | Waktu pembuatan ISO 8601 UTC. |
+
+Migrasi juga menambahkan `store_id TEXT NOT NULL DEFAULT 'default'` ke `transactions` dan `menu_items` beserta indeks `transactions_store_at(store_id, at_utc)` dan `menu_items_store(store_id, position)`, serta mengisi baris `default` dari `settings.store_profile`. Data lama otomatis menjadi milik warung `default`, sehingga PWA tidak berubah.
+
+API: `GET /api/v1/stores` membaca tabel `stores`; selama tabel belum ada, mengembalikan satu warung `default` dari profil toko. `POST /api/v1/stores` dan `PATCH /api/v1/stores/:id` memvalidasi `name`, `city`, `openingTime`, `closingTime` dan mengembalikan 409 bila migrasi belum dijalankan. `GET /api/v1/transactions?storeId=<id>` untuk warung selain `default` mengembalikan `[]` sampai kolom `store_id` aktif. Dashboard web menyimpan warung aktif di localStorage `petung.web.activeStore.v1` (host dashboard saja); PWA tidak memakainya dan selalu membaca `default`. Mode mock menyimpan daftar warung contoh di `petung.mock.stores.v1`.
+
 ### `migrations`
 
 | Kolom | Tipe SQLite | Arti |

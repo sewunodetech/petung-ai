@@ -143,18 +143,30 @@ function pick<T>(r: () => number, list: [T, number][]): T {
 }
 
 /** Deterministic ~120 days of sales, nota belanja and operasional ending at `now`. */
-export function demoTransactions(now = new Date(), days = 120): Transaction[] {
-  const r = rng(20251206);
+export interface DemoOptions { seed?: number; scale?: number; qris?: number }
+
+/** Per-warung demo variety: seed picks the dataset, scale the traffic, qris the cashless share. */
+export function demoOptionsFor(seed: number): DemoOptions {
+  if (seed === 20251206) return { seed };
+  const r = rng(seed);
+  return { seed, scale: 0.45 + r() * 0.9, qris: -0.15 + r() * 0.4 };
+}
+
+export function demoTransactions(now = new Date(), days = 120, opts: DemoOptions = {}): Transaction[] {
+  const r = rng(opts.seed ?? 20251206);
+  const scale = opts.scale ?? 1;
+  const qrisBias = opts.qris ?? 0;
   const out: Transaction[] = [];
   let n = 0;
-  const id = () => `demo${(n++).toString(16).padStart(8, "0")}`;
+  const tag = (opts.seed ?? 20251206).toString(36).slice(-3);
+  const id = () => `demo${tag}${(n++).toString(16).padStart(8, "0")}`;
   const hours = HOUR_WEIGHT.map((w, i) => [7 + i, w] as [number, number]);
   for (let d = days; d >= 0; d--) {
     const day = startOfDay(addDays(now, -d));
     const dow = day.getDay();
     const weekend = dow === 0 || dow === 6;
     const growth = 1 + (days - d) / days * 0.18; // gentle upward trend after adopting Petung
-    let orders = Math.round(((weekend ? 52 : 40) + r() * 14) * growth);
+    let orders = Math.round(((weekend ? 52 : 40) + r() * 14) * growth * scale);
     if (dow === 5) orders = Math.round(orders * 0.85); // Jumat siang lebih sepi
     for (let i = 0; i < orders; i++) {
       const at = new Date(day);
@@ -170,7 +182,7 @@ export function demoTransactions(now = new Date(), days = 120): Transaction[] {
       out.push({
         id: id(), createdAt: at.toISOString(), type: "sale", at: at.toISOString(), items, total,
         source: src < 0.52 ? "voice" : src < 0.95 ? "kasir" : "manual",
-        paymentMethod: r() < 0.38 + (days - d) / days * 0.12 ? "qris" : "tunai",
+        paymentMethod: r() < 0.38 + qrisBias + (days - d) / days * 0.12 ? "qris" : "tunai",
         isDemo: true,
       });
     }
