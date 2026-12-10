@@ -1,10 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
-import { BottomNav } from "@/components/BottomNav";
 import { SwRegister } from "@/components/SwRegister";
-import { OnboardingGate } from "@/components/OnboardingGate";
-import { CloseScheduler } from "@/components/CloseScheduler";
 
 const font = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -33,13 +30,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="id" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: launchStateScript }} /></head>
       <body className={font.className}>
-        <div className="app-frame">
-          <main className="shell">{children}</main>
-          <BottomNav />
-        </div>
+        {children}
         <SwRegister />
-        <CloseScheduler />
-        <OnboardingGate />
       </body>
     </html>
   );
