@@ -1,17 +1,9 @@
-import { AnalyticsLazy } from "@/components/Lazy";
+import dynamic from "next/dynamic";
 
-export const metadata = { title: "Analitik · Petung AI" };
+export const metadata = { title: "Dashboard · Petung AI" };
 
-export default function AnalitikPage() {
-  return (
-    <>
-      <header className="web-head">
-        <div>
-          <h1>Analitik Warung</h1>
-          <p className="muted">Omzet, menu laris, jam ramai, dan cara bayar</p>
-        </div>
-      </header>
-      <AnalyticsLazy />
-    </>
-  );
+const WebDashboard = dynamic(() => import("@/screens/WebDashboard"));
+
+export default function DashboardHome() {
+  return <WebDashboard />;
 }
