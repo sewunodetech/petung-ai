@@ -115,13 +115,19 @@
 .wd-top b { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .wd-top small { color: var(--brand-text); font-size: 13px; width: 56px; }
 
+/* payment donut card: stack chart over legend */
+.wd-pay .donut { flex-direction: column; align-items: stretch; }
+.wd-pay .donut svg { align-self: center; }
+
 /* detail page (reuses the old Analytics view) */
 .wd-main > .wd-head + .ana { margin-top: 0; }
 
 @media (min-width: 1100px) {
   .wd-rev { grid-column: span 8; }
   .wd-biz { grid-column: span 4; }
-  .wd-act, .wd-top { grid-column: span 6; }
+  .wd-act { grid-column: span 5; }
+  .wd-pay { grid-column: span 3; }
+  .wd-top { grid-column: span 4; }
 }
 @media (min-width: 1200px) {
   .wd .ana { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -6,6 +6,7 @@ import {
   addDays, analyze, autoGrain, delta, demoTransactions, previousPeriod, startOfDay,
   type Grain, type Period,
 } from "@/lib/analytics";
+import { PaymentDonut } from "@/components/charts/PaymentDonut";
 import { localDateKey } from "@/lib/business-time";
 
 type Preset = "7" | "30" | "90" | "custom";
@@ -75,7 +76,6 @@ export default function Analytics() {
   const peak = hours.reduce((a, b) => (b.c > a.c ? b : a), hours[0]);
   const top = cur.topMenu.slice(0, 8);
   const maxMenu = Math.max(1, ...top.map((m) => m.revenue));
-  const payTotal = cur.payment.tunai + cur.payment.qris + cur.payment.other || 1;
   const srcTotal = Object.values(cur.sources).reduce((s, n) => s + n, 0) || 1;
   const recent = source.filter((t) => Date.parse(t.at) < period.to.getTime()).slice(0, 12);
   const days = Math.max(1, Math.round((period.to.getTime() - period.from.getTime()) / 86_400_000));
@@ -190,16 +190,7 @@ export default function Analytics() {
 
       <section id="bayar" className="card">
         <h2 className="section-title">Cara bayar</h2>
-        <div className="ana-stack">
-          <span className="pay-tunai" style={{ width: `${(cur.payment.tunai / payTotal) * 100}%` }} />
-          <span className="pay-qris" style={{ width: `${(cur.payment.qris / payTotal) * 100}%` }} />
-          <span className="pay-other" style={{ width: `${(cur.payment.other / payTotal) * 100}%` }} />
-        </div>
-        <ul className="ana-legend">
-          <li><i className="pay-tunai" />Tunai <b>{rupiah(cur.payment.tunai)}</b> <span className="muted">{Math.round((cur.payment.tunai / payTotal) * 100)}%</span></li>
-          <li><i className="pay-qris" />QRIS <b>{rupiah(cur.payment.qris)}</b> <span className="muted">{Math.round((cur.payment.qris / payTotal) * 100)}%</span></li>
-          {cur.payment.other > 0 && <li><i className="pay-other" />Belum dicatat <b>{rupiah(cur.payment.other)}</b></li>}
-        </ul>
+        <PaymentDonut payment={cur.payment} />
       </section>
 
       <section id="sumber" className="card">

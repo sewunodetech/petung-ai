@@ -5,6 +5,7 @@ import { rupiah, shortRupiah, jam } from "@/lib/format";
 import { addDays, analyze, countable, delta, demoTransactions, inPeriod, startOfDay, type Period } from "@/lib/analytics";
 import { Icon, type IconName } from "@/components/web/icons";
 import { appUrl } from "@/lib/hosts";
+import { PaymentDonut } from "@/components/charts/PaymentDonut";
 
 const MIN_REAL_SALES = 30;
 const DAY_LABEL = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
@@ -195,6 +196,11 @@ export default function WebDashboard() {
           })}
           {recent.length === 0 && <li className="muted">Belum ada transaksi.</li>}
         </ul>
+      </section>
+
+      <section id="cara-bayar" className="wd-card wd-pay" aria-labelledby="pay-h">
+        <div className="wd-card-head"><h2 id="pay-h">Cara Bayar</h2></div>
+        <PaymentDonut payment={w.payment} size={170} />
       </section>
 
       <section id="menu-teratas" className="wd-card wd-top" aria-labelledby="top-h">
