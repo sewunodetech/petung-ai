@@ -1,5 +1,5 @@
 /* Petung AI service worker: small app-shell cache, no heavy precache. */
-const VERSION = "petung-v3";
+const VERSION = "petung-v4";
 const SHELL = ["/", "/owner", "/struk", "/dashboard", "/settings", "/close", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/logo.svg"];
 
 self.addEventListener("install", (e) => {
@@ -19,6 +19,8 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // never cache API calls to another origin
+  // web dashboard + marketing pages live outside the PWA: never serve or cache them here
+  if (/^\/(analitik|landing)(\/|$)/.test(url.pathname) || url.pathname === "/dashboard/analitik") return;
 
   // hashed static assets: cache-first
   if (url.pathname.startsWith("/_next/static/") || /\.(png|svg|webp|avif|woff2)$/.test(url.pathname)) {
