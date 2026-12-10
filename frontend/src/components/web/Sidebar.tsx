@@ -52,6 +52,7 @@ export function Sidebar() {
         </button>
       </div>
       <div className="wd-side-body">
+        <div className="wd-side-scroll">
         <p className="wd-side-label">Toko</p>
         <div className="wd-pop-wrap" ref={storeMenu.ref}>
           <button className="wd-select" aria-haspopup="menu" aria-expanded={storeMenu.open} onClick={storeMenu.toggle}>
@@ -85,6 +86,7 @@ export function Sidebar() {
             </Link>
           ))}
         </nav>
+        </div>
         <div className="wd-user wd-pop-wrap" ref={userMenu.ref}>
           <span className="wd-avatar" aria-hidden>{initial}<i /></span>
           <div><b>{store.name}</b><small>Pemilik</small></div>
