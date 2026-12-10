@@ -85,6 +85,8 @@ export function ensureCloseDraft(now = new Date(), forceEarly = false) {
   const next: CloseDraft = index >= 0
     ? { ...drafts[index], ready: drafts[index].ready || ready, readyAt: end.toISOString() }
     : { businessDate, ready, readyAt: end.toISOString(), updatedAt: now.toISOString(), stock: {} };
+  // only write + notify on a real change: listeners (CloseScheduler) call this again on every emit
+  if (index >= 0 && drafts[index].ready === next.ready && drafts[index].readyAt === next.readyAt) return drafts[index];
   if (index >= 0) drafts[index] = next; else drafts.push(next);
   localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
   emit();
