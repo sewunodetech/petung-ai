@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { dashboardUrl } from "@/lib/hosts";
 import type { Metadata } from "next";
 import s from "./landing.module.css";
 
@@ -52,7 +53,7 @@ export default function Landing() {
           <p className={s.lead}>Petung mencatat jualan warung makan dari suaramu. Tidak ada buku catatan yang lupa diisi saat jam makan siang. Malamnya, omzet dan laba hari ini sudah jelas.</p>
           <div className={s.ctaRow}>
             <Link className={s.cta} href="/">Coba gratis sekarang</Link>
-            <Link className={s.ghost} href="/analitik">Lihat contoh laporan</Link>
+            <a className={s.ghost} href={dashboardUrl("/")}>Lihat contoh laporan</a>
           </div>
           <p className={s.note}>Tanpa daftar, tanpa alat kasir. Cukup HP.</p>
         </div>
@@ -93,7 +94,7 @@ export default function Landing() {
             <li>Jam ramai, untuk atur kapan lauk harus sudah siap</li>
             <li>Tunai vs QRIS, supaya setoran cocok</li>
           </ul>
-          <Link className={s.ghost} href="/analitik">Buka dashboard contoh →</Link>
+          <a className={s.ghost} href={dashboardUrl("/")}>Buka dashboard contoh →</a>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/landing/dashboard-preview.png" alt="Tampilan dashboard analitik Petung: omzet, transaksi, rata-rata per nota, dan grafik omzet harian" width={1280} height={900} loading="lazy" />
