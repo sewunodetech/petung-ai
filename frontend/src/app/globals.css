@@ -493,7 +493,7 @@ a.btn { text-decoration: none; }
 .ana-table .num { text-align: right; white-space: nowrap; }
 .ana-items { max-width: 260px; }
 @media (min-width: 900px) {
-  .ana { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ana { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ana-demo, .ana-filters, .ana-kpis, .ana-wide { grid-column: 1 / -1; }
   .ana-filters { grid-template-columns: 1fr auto; align-items: center; }
   .ana-dates { grid-column: 1 / -1; max-width: 420px; }
@@ -501,3 +501,4 @@ a.btn { text-decoration: none; }
   .ana-kpi-main { grid-column: auto; }
   .ana-bars { height: 240px; }
 }
+.ana-table td:first-child { white-space: nowrap; }
