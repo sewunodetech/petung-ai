@@ -7,6 +7,7 @@ const items = [
   { href: "/owner", label: "Catat", d: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4" },
   { href: "/struk", label: "Struk", d: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" },
   { href: "/dashboard", label: "Laporan", d: "M5 20V10M12 20V4M19 20v-7" },
+  { href: "/dashboard/analitik", label: "Analitik", d: "M4 19h16M5 15l4-5 4 3 6-8" },
 ];
 
 export function BottomNav() {
