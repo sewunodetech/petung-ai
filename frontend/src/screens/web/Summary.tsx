@@ -81,8 +81,7 @@ export default function Summary() {
         ))}
       </section>
 
-      <div className="wd-two">
-        <section className="wd-card" aria-labelledby="pl-h">
+      <section className="wd-card wd-pl" aria-labelledby="pl-h">
           <div className="wd-card-head"><h2 id="pl-h">Laba rugi</h2><Link className="wd-link" href={`/detail?${range}`}>Analitik lengkap →</Link></div>
           <table className="wd-table compact pl">
             <tbody>
@@ -95,12 +94,11 @@ export default function Summary() {
             <dt>Rata-rata nota</dt><dd>{rupiah(cur.avgTicket)}</dd>
             <dt>Belanja dari foto nota</dt><dd>{rupiah(cur.receiptExpense)}</dd>
           </dl>
-        </section>
-        <section className="wd-card wd-pay" aria-labelledby="pay2-h">
+      </section>
+      <section className="wd-card wd-pay" aria-labelledby="pay2-h">
           <div className="wd-card-head"><h2 id="pay2-h">Cara bayar</h2></div>
           <PaymentDonut payment={cur.payment} size={170} />
-        </section>
-      </div>
+      </section>
     </>
   );
 }

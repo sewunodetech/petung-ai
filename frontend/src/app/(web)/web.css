@@ -128,7 +128,7 @@
   .wd-rev { grid-column: span 8; }
   .wd-biz { grid-column: span 4; }
   .wd-act { grid-column: span 5; }
-  .wd-pay { grid-column: span 3; }
+  .wd-grid > .wd-pay { grid-column: span 3; }
   .wd-top { grid-column: span 4; }
 }
 @media (min-width: 1200px) {
@@ -293,3 +293,8 @@ button.wd-icon-btn { cursor: pointer; font: inherit; }
 .wd-modal { width: min(440px, 100%); display: grid; gap: 12px; max-height: calc(100dvh - 32px); overflow-y: auto; }
 .wd-head-store { color: var(--wd-muted); }
 .wd-select-text b, .wd-select-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Ringkasan: Laba rugi spans the full content row */
+.wd-pl { width: 100%; display: grid; gap: 14px; }
+.wd-pl .wd-dl { grid-template-columns: repeat(3, auto 1fr); }
+@media (max-width: 900px) { .wd-pl .wd-dl { grid-template-columns: auto 1fr; } }
+.wd-main > * { grid-column: 1 / -1; min-width: 0; }
