@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
 import { rupiah, shortRupiah, jam } from "@/lib/format";
 import { addDays, analyze, countable, delta, inPeriod, startOfDay, type Period } from "@/lib/analytics";
 import { Icon, type IconName } from "@/components/web/icons";
@@ -56,11 +57,18 @@ function PeriodSelect({ value, onChange }: { value: number; onChange: (v: number
   );
 }
 
+function useStoreName(id: string) {
+  const [name, setName] = useState("");
+  useEffect(() => { let on = true; api.listStores().then((l) => on && setName(l.find((x) => x.id === id)?.name ?? "")).catch(() => undefined); return () => { on = false; }; }, [id]);
+  return name;
+}
+
 export default function WebDashboard() {
-  const { loading, isDemo, txs: src, real } = useWebData();
+  const { loading, isDemo, txs: src, real, storeId } = useWebData();
   const [week, setWeek] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
   const bell = usePopover();
+  const storeName = useStoreName(storeId);
 
   const today = startOfDay(new Date());
   const pToday = { from: today, to: addDays(today, 1) };
@@ -111,7 +119,7 @@ export default function WebDashboard() {
   return (
     <div className="wd-grid">
       <header className="wd-card wd-head">
-        <div><h1>Dashboard</h1><p>Selamat datang kembali!</p></div>
+        <div><h1>Dashboard</h1><p>Selamat datang kembali! <span className="wd-head-store">· {storeName}</span></p></div>
         <div className="wd-head-actions">
           <div className="wd-pop-wrap" ref={bell.ref}>
             <button className="wd-icon-btn" onClick={bell.toggle} aria-haspopup="dialog" aria-expanded={bell.open} aria-label={`Notifikasi: ${pending} catatan menunggu`}>
@@ -135,7 +143,7 @@ export default function WebDashboard() {
         </div>
       </header>
 
-      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b> — angka simulasi warung nasi padang. Mulai catat penjualan, nanti terisi data warungmu.</p>}
+      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b> — angka simulasi untuk warung ini. Mulai catat penjualan, nanti terisi data warungmu.</p>}
 
       <section id="ringkasan" className="wd-kpis">
         {kpis.map((k) => (

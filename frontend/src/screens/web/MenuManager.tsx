@@ -23,7 +23,7 @@ export default function MenuManager() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
-  const { txs, isDemo } = useWebData();
+  const { txs, isDemo, storeId } = useWebData();
 
   const load = () => {
     setLoadErr("");
@@ -101,6 +101,7 @@ export default function MenuManager() {
         <button className="wd-btn primary" onClick={() => open()}><Icon name="plus" size={18} />Tambah menu</button>
       </header>
       {loadErr && <p className="wd-demo" role="alert">Gagal memuat menu dari server: {loadErr}. <button className="wd-link" onClick={load}>Coba lagi</button></p>}
+      {storeId !== "default" && <p className="wd-demo" role="note"><b>Menu bersama</b> — sampai multi-warung lengkap, semua warung memakai katalog warung utama. Perubahan di sini berlaku untuk warung utama dan aplikasi kasir.</p>}
       {msg && <p className="wd-msg" role="status">{msg}</p>}
 
       <section className="wd-card wd-filters" aria-label="Filter menu">

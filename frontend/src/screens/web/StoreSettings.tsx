@@ -5,8 +5,48 @@ import { api } from "@/lib/api";
 import { formatWhatsAppPhone, getStoreProfile, profilePayload, saveStoreProfile, type StoreProfile } from "@/lib/store";
 import { appUrl } from "@/lib/hosts";
 import { Icon } from "@/components/web/icons";
+import { useActiveStoreId } from "@/lib/active-store";
+import { DEFAULT_STORE_ID, type Store } from "@/lib/api";
+import { STORES_CHANGED } from "@/components/web/Sidebar";
 
 export default function StoreSettings() {
+  const id = useActiveStoreId();
+  if (id === null) return <div className="wd-card skeleton" aria-label="Memuat" style={{ minHeight: 300 }} />;
+  return id === DEFAULT_STORE_ID ? <DefaultStoreSettings /> : <OtherStoreSettings key={id} id={id} />;
+}
+
+function OtherStoreSettings({ id }: { id: string }) {
+  const [st, setSt] = useState<Store | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.listStores().then((l) => setSt(l.find((x) => x.id === id) ?? null)).catch((e: Error) => setMsg({ ok: false, text: e.message })); }, [id]);
+  if (!st) return <div className="wd-card skeleton" aria-label="Memuat" style={{ minHeight: 300 }} />;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    try { setSt(await api.updateStore(id, { name: st.name, city: st.city, openingTime: st.openingTime, closingTime: st.closingTime })); window.dispatchEvent(new Event(STORES_CHANGED)); setMsg({ ok: true, text: "Profil warung tersimpan." }); }
+    catch (x) { setMsg({ ok: false, text: `Gagal menyimpan: ${(x as Error).message}` }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <header className="wd-card wd-head"><div><h1>Pengaturan</h1><p>Profil warung <b>{st.name}</b></p></div></header>
+      <form className="wd-card wd-form" onSubmit={submit}>
+        <h2>Profil & jam usaha</h2>
+        <label className="wd-field"><span>Nama warung</span><input required maxLength={100} value={st.name} onChange={(e) => setSt({ ...st, name: e.target.value })} /></label>
+        <label className="wd-field"><span>Kota</span><input maxLength={80} value={st.city} onChange={(e) => setSt({ ...st, city: e.target.value })} /></label>
+        <div className="wd-row2">
+          <label className="wd-field"><span>Jam buka</span><input type="time" required value={st.openingTime} onChange={(e) => setSt({ ...st, openingTime: e.target.value })} /></label>
+          <label className="wd-field"><span>Jam tutup</span><input type="time" required value={st.closingTime} onChange={(e) => setSt({ ...st, closingTime: e.target.value })} /></label>
+        </div>
+        <div className="wd-actions"><button className="wd-btn primary" disabled={busy}>{busy ? "Menyimpan…" : "Simpan"}</button></div>
+        {msg && <p role="status" className={msg.ok ? "wd-msg" : "wd-err"}>{msg.text}</p>}
+        <p className="wd-pop-note">Aplikasi kasir (PWA) masih mencatat ke warung utama. Data, menu, dan WhatsApp per warung menyusul bersama login multi-warung.</p>
+      </form>
+    </>
+  );
+}
+
+function DefaultStoreSettings() {
   const [p, setP] = useState<StoreProfile | null>(null);
   const [state, setState] = useState<{ kind: "" | "ok" | "err" | "info"; text: string }>({ kind: "", text: "" });
   const [busy, setBusy] = useState(false);
@@ -16,7 +56,7 @@ export default function StoreSettings() {
     api.getProfile()
       .then((r) => {
         const local = getStoreProfile();
-        if (r) { const { updatedAt, ...rest } = r; const next = { ...local, ...rest }; saveStoreProfile(next); setP(next); setState({ kind: "info", text: `Terakhir disimpan ${new Date(updatedAt).toLocaleString("id-ID")}` }); }
+        if (r) { const { updatedAt, ...rest } = r; const next = { ...local, ...rest }; saveStoreProfile(next); setP(next); window.dispatchEvent(new Event(STORES_CHANGED)); setState({ kind: "info", text: `Terakhir disimpan ${new Date(updatedAt).toLocaleString("id-ID")}` }); }
         else { setP(local); setState({ kind: "info", text: "Profil belum pernah disimpan ke server. Simpan sekali agar aplikasi dan dashboard sama." }); }
       })
       .catch((e: Error) => { setP(getStoreProfile()); setState({ kind: "err", text: `Gagal memuat dari server: ${e.message}` }); });
@@ -32,7 +72,7 @@ export default function StoreSettings() {
     setBusy(true);
     try {
       await api.saveProfile(profilePayload(next));
-      saveStoreProfile(next); setP(next);
+      saveStoreProfile(next); setP(next); window.dispatchEvent(new Event(STORES_CHANGED));
       setState({ kind: "ok", text: "Tersimpan. Aplikasi kasir memakai profil ini saat dibuka berikutnya." });
     } catch (err) { setState({ kind: "err", text: `Gagal menyimpan: ${(err as Error).message}` }); }
     finally { setBusy(false); }

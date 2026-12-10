@@ -276,3 +276,20 @@ button.wd-icon-btn { cursor: pointer; font: inherit; }
 .wd-pop { z-index: 50; }
 .wd-pop a, .wd-pop button { width: 100%; white-space: nowrap; }
 .wd-user .wd-pop { white-space: normal; }
+
+/* warung switcher */
+.wd-stores { gap: 4px; }
+.wd-stores-list { display: grid; gap: 2px; max-height: 280px; overflow-y: auto; }
+.wd-stores-list button { border: 0; background: none; cursor: pointer; text-align: left; font: inherit; white-space: normal; padding: 8px 10px; }
+.wd-stores-list button:hover { background: #f5f5f7; }
+.wd-stores-list button.on { background: var(--brand-soft); }
+.wd-stores-list button.on svg { color: var(--brand-text); }
+.wd-stores-list .wd-select-text b { font-size: 14px; }
+.wd-stores hr { border: 0; border-top: 1px solid var(--wd-line); margin: 4px 0; }
+.wd-search.sm { min-height: 36px; margin: 2px 2px 4px; flex: none; }
+.wd-pop-add { border: 0; background: none; cursor: pointer; font: inherit; color: var(--brand-text) !important; }
+.wd-pop-add:hover { background: #f5f5f7; }
+.wd-drawer-bg.center { justify-content: center; align-items: center; padding: 16px; }
+.wd-modal { width: min(440px, 100%); display: grid; gap: 12px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.wd-head-store { color: var(--wd-muted); }
+.wd-select-text b, .wd-select-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
