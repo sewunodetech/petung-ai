@@ -1,0 +1,32 @@
+/* ---------- Web dashboard (/analitik), desktop-first ---------- */
+.web { min-height: 100vh; background: #f4f4f6; }
+.web-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: #fff; border-bottom: 1px solid var(--line); }
+.web-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; color: var(--ink); text-decoration: none; }
+.web-brand span { font-weight: 600; color: var(--muted); }
+.web-app { font-size: 14px; font-weight: 700; color: var(--brand-text); text-decoration: none; white-space: nowrap; }
+.web-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1440px; margin: 0 auto; }
+.web-side { position: sticky; top: 57px; align-self: start; height: calc(100vh - 57px); padding: 24px 16px; border-right: 1px solid var(--line); }
+.web-side-label { margin: 0 0 8px 10px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.web-side nav { display: grid; gap: 2px; }
+.web-side a { padding: 8px 10px; border-radius: 10px; color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 700; }
+.web-side a:hover { background: #fff; }
+.web-main { padding: 24px 32px 48px; min-width: 0; }
+.web-head { margin-bottom: 16px; }
+.web-head h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+.web-head p { margin: 4px 0 0; }
+.web .ana section[id] { scroll-margin-top: 72px; }
+@media (min-width: 1200px) {
+  .web .ana { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .web .ana-wide { grid-column: span 2; }
+  .web .ana #transaksi { grid-column: 1 / -1; }
+}
+@media (max-width: 899px) {
+  .web-body { grid-template-columns: minmax(0, 1fr); }
+  .web-side { position: sticky; top: 49px; z-index: 5; height: auto; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); background: #f4f4f6; overflow-x: auto; }
+  .web-side-label { display: none; }
+  .web-side nav { display: flex; gap: 4px; white-space: nowrap; }
+  .web-top { padding: 10px 16px; }
+  .web-brand span { display: none; }
+  .web-main { padding: 16px 16px 40px; }
+  .web-head h1 { font-size: 22px; }
+}

@@ -119,7 +119,7 @@ export default function Analytics() {
         </div>
       </section>
 
-      <section className="ana-kpis">
+      <section id="ringkasan" className="ana-kpis">
         <div className="card ana-kpi ana-kpi-main">
           <span className="ana-kpi-label">Omzet</span>
           <b>{rupiah(cur.revenue)}</b>
@@ -144,7 +144,7 @@ export default function Analytics() {
         </div>
       </section>
 
-      <section className="card ana-wide">
+      <section id="tren" className="card ana-wide">
         <div className="row between"><h2 className="section-title">Omzet {GRAIN_LABEL[g].toLowerCase()}</h2><span className="small muted">periode lalu {shortRupiah(before.revenue)}</span></div>
         <div className="ana-bars" style={{ ["--n" as string]: cur.buckets.length }}>
           {cur.buckets.map((b) => (
@@ -161,7 +161,7 @@ export default function Analytics() {
         <p className="small muted">Tertinggi: {shortRupiah(maxBucket)} · {cur.buckets.length} {g === "day" ? "hari" : g === "week" ? "minggu" : "bulan"}</p>
       </section>
 
-      <section className="card">
+      <section id="menu" className="card">
         <h2 className="section-title">Menu terlaris</h2>
         <ol className="ana-rank">
           {top.map((m, i) => (
@@ -175,7 +175,7 @@ export default function Analytics() {
         </ol>
       </section>
 
-      <section className="card">
+      <section id="jam" className="card">
         <h2 className="section-title">Jam ramai</h2>
         <div className="ana-hours">
           {hours.map((x) => (
@@ -188,7 +188,7 @@ export default function Analytics() {
         {peak?.c ? <p className="small"><b>Paling ramai jam {peak.h}.00–{peak.h + 1}.00</b> · {Math.round(peak.c / days)} transaksi per hari. Siapkan lauk sebelum jam ini.</p> : null}
       </section>
 
-      <section className="card">
+      <section id="bayar" className="card">
         <h2 className="section-title">Cara bayar</h2>
         <div className="ana-stack">
           <span className="pay-tunai" style={{ width: `${(cur.payment.tunai / payTotal) * 100}%` }} />
@@ -202,7 +202,7 @@ export default function Analytics() {
         </ul>
       </section>
 
-      <section className="card">
+      <section id="sumber" className="card">
         <h2 className="section-title">Cara mencatat</h2>
         <ul className="ana-src">
           {(Object.keys(SOURCE_LABEL) as (keyof typeof SOURCE_LABEL)[]).map((k) => (
@@ -215,7 +215,7 @@ export default function Analytics() {
         <p className="small muted">{Math.round((cur.sources.voice / srcTotal) * 100)}% dicatat lewat suara. Foto nota belanja: {rupiah(cur.receiptExpense)}.</p>
       </section>
 
-      <section className="card ana-wide">
+      <section id="transaksi" className="card ana-wide">
         <h2 className="section-title">Transaksi terakhir</h2>
         <div className="ana-table-wrap">
           <table className="ana-table">

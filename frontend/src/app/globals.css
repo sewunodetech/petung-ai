@@ -442,8 +442,7 @@ a.btn { text-decoration: none; }
   .onboarding-screen { align-content: start; gap: 20px; }
 }
 
-/* ---------- Analitik (/dashboard) ---------- */
-.shell:has(.ana-page) { max-width: 1180px; }
+/* ---------- Analitik (web dashboard /analitik) ---------- */
 .ana { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .ana-demo { background: var(--amber-soft); color: #6b4a0f; border: 1px dashed var(--amber); border-radius: 14px; padding: 10px 12px; font-size: 14px; }
 .ana-filters { display: grid; gap: 10px; }
