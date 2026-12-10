@@ -52,7 +52,9 @@ a.btn { text-decoration: none; }
   padding: 16px 16px 104px;
   background: var(--bg);
 }
-/* Wider screens: same phone layout, centered on a plain backdrop */
+/* Wider screens: same phone layout, centered on a plain backdrop.
+   Reserve the scrollbar gutter so short vs long pages don't re-center the shell and nav. */
+html { scrollbar-gutter: stable; }
 @media (min-width: 431px) {
   html, body { background: #f4f4f6; }
   .shell { box-shadow: 0 0 0 1px var(--line); }
@@ -220,7 +222,8 @@ a.btn { text-decoration: none; }
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
   max-width: 430px; margin: 0 auto;
   background: var(--card); border-top: 1px solid var(--line);
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  /* one equal column per item, whatever the item count (was repeat(5) with 4 items -> empty 5th slot) */
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
 }
 .nav a { min-height: 52px; text-decoration: none; color: var(--muted); display: grid; justify-items: center; gap: 2px; font-size: 12px; font-weight: 700; padding: 6px 0; border-radius: 12px; }
