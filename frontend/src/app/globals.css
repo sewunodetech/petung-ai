@@ -515,3 +515,33 @@ html { scrollbar-gutter: stable; }
 .donut-legend i { width: 10px; height: 10px; border-radius: 3px; }
 .donut-legend b { font-variant-numeric: tabular-nums; }
 .donut-legend small { color: var(--muted); width: 34px; text-align: right; }
+
+/* ---------- OmzetChart (shared daily revenue bars) ---------- */
+.oc { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin-top: 14px; font-variant-numeric: tabular-nums; }
+.oc-y { position: relative; min-width: 44px; font-size: 11px; color: var(--muted, #6b6b76); }
+.oc-y span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; }
+.oc-scroll { overflow-x: auto; overflow-y: visible; scrollbar-width: thin; padding-top: 30px; margin-top: -30px; }
+.oc-plot { position: relative; }
+.oc-grid { position: absolute; left: 0; right: 0; border-top: 1px dashed #e4e4ea; pointer-events: none; }
+.oc-col { position: absolute; top: 0; bottom: -26px; border: 0; background: none; padding: 0 0 26px; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; font: inherit; }
+.oc-col:focus-visible { outline: 2px solid rgba(44, 93, 154, .5); outline-offset: -2px; border-radius: 8px; }
+.oc-bar { position: relative; display: block; min-height: 2px; border-radius: 6px 6px 2px 2px; background: #f2828e; transition: background .15s; max-width: 56px; width: 100%; margin: 0 auto; }
+.oc-col:hover .oc-bar, .oc-col.on .oc-bar { background: #ec5565; }
+.oc-col.sel .oc-bar { background: #d42f41; }
+.oc-seg { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0 0 2px 2px; background: repeating-linear-gradient(135deg, rgba(255,255,255,.35) 0 4px, transparent 4px 8px); }
+.oc-val { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: var(--ink, #1c1c22); white-space: nowrap; }
+.oc-x { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted, #6b6b76); white-space: nowrap; }
+.oc-x.hide { visibility: hidden; }
+.oc-x.end { left: auto; right: 2px; transform: none; }
+.oc-x.start { left: 2px; transform: none; }
+.oc-col.sel .oc-x { color: var(--brand-text, #c22a3a); font-weight: 700; }
+.oc-tip { position: absolute; z-index: 3; transform: translate(-50%, -24px); background: #17171c; color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 12px; display: grid; gap: 2px; white-space: nowrap; pointer-events: none; box-shadow: 0 8px 20px rgba(0,0,0,.18); }
+.oc-tip.left { transform: translate(-100%, -24px); }
+.oc-tip.right { transform: translate(0, -24px); }
+.oc-tip.below { transform: translate(-50%, 0); }
+.oc-tip.below.left { transform: translate(-100%, 0); }
+.oc-tip.below.right { transform: translate(0, 0); }
+.oc-tip b { font-size: 12px; }
+.oc-tip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.oc-tip .dot.a { background: #f26a78; }
+.oc-tip .dot.b { background: #fbc3c9; }

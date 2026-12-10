@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { storeSeed, useActiveStoreId } from "@/lib/active-store";
+import { OmzetChart } from "@/components/charts/OmzetChart";
 import { api, type Transaction } from "@/lib/api";
 import { rupiah, shortRupiah, jam } from "@/lib/format";
 import {
@@ -164,18 +165,12 @@ export default function Analytics() {
 
       <section id="tren" className="card ana-wide">
         <div className="row between"><h2 className="section-title">Omzet {GRAIN_LABEL[g].toLowerCase()}</h2><span className="small muted">periode lalu {shortRupiah(before.revenue)}</span></div>
-        <div className="ana-bars" style={{ ["--n" as string]: cur.buckets.length }}>
-          {cur.buckets.map((b) => (
-            <div key={b.key} className="ana-bar" title={`${b.label}: ${rupiah(b.revenue)} · ${b.count} transaksi`}>
-              <span style={{ height: `${(b.revenue / maxBucket) * 100}%` }} />
-            </div>
-          ))}
-        </div>
-        <div className="ana-axis">
-          <span>{cur.buckets[0]?.label}</span>
-          {cur.buckets.length > 2 && <span>{cur.buckets[Math.floor(cur.buckets.length / 2)]?.label}</span>}
-          <span>{cur.buckets[cur.buckets.length - 1]?.label}</span>
-        </div>
+        <OmzetChart ariaLabel={`Omzet ${GRAIN_LABEL[g].toLowerCase()}`} data={cur.buckets.map((b) => ({
+          key: b.key, label: b.label, value: b.revenue, note: `${b.count} transaksi`,
+          title: g === "day" ? b.start.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+            : g === "week" ? `Minggu mulai ${b.start.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}`
+            : b.start.toLocaleDateString("id-ID", { month: "long", year: "numeric" }),
+        }))} />
         <p className="small muted">Tertinggi: {shortRupiah(maxBucket)} · {cur.buckets.length} {g === "day" ? "hari" : g === "week" ? "minggu" : "bulan"}</p>
       </section>
 

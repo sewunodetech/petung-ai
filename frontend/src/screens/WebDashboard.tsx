@@ -9,6 +9,7 @@ import { useWebData, shortId, TYPE_LABEL } from "@/lib/web-data";
 import { localDateKey } from "@/lib/business-time";
 import { usePopover } from "@/components/web/usePopover";
 import { PaymentDonut } from "@/components/charts/PaymentDonut";
+import { OmzetChart } from "@/components/charts/OmzetChart";
 
 const DAY_LABEL = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 
@@ -91,10 +92,6 @@ export default function WebDashboard() {
   if (loading) return <div className="wd-card skeleton" aria-label="Memuat" style={{ minHeight: 400 }} />;
 
   const selDay = sel ?? (week === 0 ? today.getDay() : days.reduce((a, b) => (b.total > a.total ? b : a)).i);
-  const max = Math.max(1, ...days.map((d) => d.total));
-  const step = Math.pow(10, Math.floor(Math.log10(max))) / 2 || 1;
-  const top = Math.ceil(max / step) * step;
-  const ticks = [1, 0.8, 0.6, 0.4, 0.2, 0].map((f) => f * top);
 
   const recent = src.filter((t) => t.type === "sale" && Date.parse(t.at) <= Date.now()).slice(0, 5);
   const topMenu = [...w.topMenu].filter((m) => m.name !== "Nasi Putih").sort((a, b) => b.qty - a.qty).slice(0, 5);
@@ -159,28 +156,10 @@ export default function WebDashboard() {
           <div><h2 id="rev-h">Total Omzet</h2><p>Ringkasan penjualan · {rupiah(w.revenue)} <Pct now={w.revenue} before={wPrev.revenue} /></p></div>
           <div className="wd-head-actions"><PeriodSelect value={week} onChange={(v) => { setWeek(v); setSel(null); }} /><ArrowBtn href={`/detail?${wRange}`} label="Analitik lengkap" /></div>
         </div>
-        <div className="wd-chart">
-          <div className="wd-yaxis">{ticks.map((t) => <span key={t}>{t ? shortRupiah(t) : "0"}</span>)}</div>
-          <div className="wd-plot">
-            {ticks.map((t) => <i key={t} className="wd-gridline" style={{ bottom: `calc(26px + (100% - 26px) * ${t / top})` }} />)}
-            {days.map((d) => {
-              const on = d.i === selDay;
-              return (
-                <button key={d.i} className={`wd-col${on ? " on" : ""}`} onClick={() => setSel(d.i)} aria-pressed={on} aria-label={`${DAY_LABEL[d.i]}: ${rupiah(d.total)}`}>
-                  <span className="wd-bar" style={{ height: `${(d.total / top) * 100}%` }}>
-                    {on && d.total > 0 && (
-                      <>
-                        <span className="wd-tip"><span><i className="dot a" />{rupiah(d.total)}</span><span><i className="dot b" />QRIS {rupiah(d.qris)}</span><span>{d.count} nota</span></span>
-                        <span className="wd-seg" style={{ height: `${(d.qris / d.total) * 100}%` }} />
-                      </>
-                    )}
-                  </span>
-                  <small>{DAY_LABEL[d.i]}</small>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <OmzetChart ariaLabel="Omzet harian minggu ini" selected={selDay} onSelect={setSel} height={300} data={days.map((d) => ({
+          key: d.key, label: DAY_LABEL[d.i], value: d.total, seg: d.qris, note: `${d.count} nota`,
+          title: addDays(wp.from, d.i).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" }),
+        }))} />
         {(() => {
           const d = days[selDay];
           return (
