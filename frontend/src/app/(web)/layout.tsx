@@ -1,5 +1,6 @@
 import Link from "next/link";
 import "./web.css";
+import { appUrl } from "@/lib/hosts";
 
 /* Desktop-first web area, separate from the PWA shell (no bottom nav, not cached by the service worker). */
 const sections = [
@@ -11,8 +12,8 @@ export default function WebLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="web">
       <header className="web-top">
-        <Link href="/landing" className="web-brand"><img src="/logo.svg" alt="" width={28} height={28} />Petung AI <span>Dashboard</span></Link>
-        <a className="web-app" href="/">Buka aplikasi kasir →</a>
+        <Link href="/" className="web-brand"><img src="/logo.svg" alt="" width={28} height={28} />Petung AI <span>Dashboard</span></Link>
+        <a className="web-app" href={appUrl("/")}>Buka aplikasi kasir →</a>
       </header>
       <div className="web-body">
         <aside className="web-side" aria-label="Bagian dashboard">
