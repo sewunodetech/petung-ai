@@ -18,6 +18,14 @@ const P = {
   close: "M6 6l12 12M18 6 6 18",
   dots: "M12 6h.01M12 12h.01M12 18h.01",
   coins: "M8 14a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM18.1 10.4A6 6 0 1 1 10.4 18M7 6h1v4M16.7 13.9l.7.7-2.8 2.8",
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3",
+  plus: "M12 5v14M5 12h14",
+  edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+  store: "M3 9l2-5h14l2 5M3 9h18v11H3zM9 20v-6h6v6",
+  check: "M5 12l5 5 9-10",
+  home: "M3 11l9-7 9 7M5 10v10h14V10",
 } as const;
 
 export type IconName = keyof typeof P;

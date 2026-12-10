@@ -62,6 +62,20 @@ export default function Analytics() {
     return () => { alive = false; };
   }, [prev.from, period.to]);
 
+  // deep links from the web dashboard: ?range=7|30|90 or ?from=YYYY-MM-DD&to=YYYY-MM-DD, plus #section
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const range = q.get("range");
+    const from = q.get("from"), to = q.get("to");
+    if (range === "7" || range === "30" || range === "90") setPreset(range);
+    else if (from && to && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) { setCustom({ from, to }); setPreset("custom"); }
+  }, []);
+  const loaded = real !== null;
+  useEffect(() => {
+    if (!loaded || !window.location.hash) return;
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [loaded]);
+
   const realSales = real ? analyze(real, period, g).count : 0;
   const useDemo = mode === "demo" || (mode === "auto" && real !== null && realSales < MIN_REAL_SALES);
   const source = useDemo ? demo : real ?? [];

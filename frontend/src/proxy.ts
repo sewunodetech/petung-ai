@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { dashboardUrl, isDashboardHost } from "@/lib/hosts";
 
+/* Dashboard-host pages, served from app/(web)/analitik/<slug>. */
+const WEB_PAGES = ["detail", "ringkasan", "transaksi", "menu", "bantuan", "pengaturan"];
+
 /* Host-based split: the dashboard host serves only the web analytics; the PWA host never serves it. */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
@@ -8,9 +11,10 @@ export function proxy(req: NextRequest) {
 
   if (isDashboardHost(host)) {
     if (pathname === "/") return NextResponse.rewrite(new URL(`/analitik${search}`, req.url));
-    if (pathname === "/detail") return NextResponse.rewrite(new URL(`/analitik/detail${search}`, req.url));
+    const slug = pathname.slice(1);
+    if (WEB_PAGES.includes(slug)) return NextResponse.rewrite(new URL(`/analitik/${slug}${search}`, req.url));
     if (pathname === "/analitik") return NextResponse.redirect(new URL(`/${search}`, req.url), 308);
-    if (pathname === "/analitik/detail") return NextResponse.redirect(new URL(`/detail${search}`, req.url), 308);
+    if (pathname.startsWith("/analitik/") && WEB_PAGES.includes(pathname.slice(10))) return NextResponse.redirect(new URL(`/${pathname.slice(10)}${search}`, req.url), 308);
     // no PWA on this host: no manifest, no service worker
     if (pathname === "/manifest.webmanifest" || pathname === "/sw.js") return new NextResponse(null, { status: 404 });
     // PWA pages are not served here (a redirect to the app host would be relativized by `next dev`, so 404 instead)
