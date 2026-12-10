@@ -137,6 +137,15 @@ export interface Summary {
   };
 }
 
+export interface StoreProfileDTO {
+  name: string;
+  openingTime: string;
+  closingTime: string;
+  whatsappNumber: string;
+  onboardingComplete: boolean;
+  updatedAt: string;
+}
+
 export interface TransactionFilters {
   from?: string;
   to?: string;
@@ -148,6 +157,9 @@ export interface TransactionFilters {
 export interface PetungApi {
   getMenu(options?: { includeArchived?: boolean }): Promise<MenuItem[]>;
   saveMenu(items: MenuItem[]): Promise<MenuItem[]>;
+  /** Store profile shared across devices/hosts; null when never saved on the server. */
+  getProfile(): Promise<StoreProfileDTO | null>;
+  saveProfile(profile: Omit<StoreProfileDTO, "updatedAt">): Promise<StoreProfileDTO>;
   transcribe(audio: Blob, options?: { hint?: string }): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
   summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[]; recentTransactions?: RecentContextTx[] }): Promise<OwnerBatchResult>;

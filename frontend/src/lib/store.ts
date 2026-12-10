@@ -1,7 +1,7 @@
 "use client";
 
 import { SEED_MENU } from "./menu";
-import type { MenuItem } from "./api/types";
+import type { MenuItem, StoreProfileDTO } from "./api/types";
 
 const PROFILE_KEY = "petung.store.profile.v1";
 const CATALOG_KEY = "petung.store.catalog.v1";
@@ -81,6 +81,36 @@ export function getActiveCatalog() {
 export function saveCatalog(catalog: MenuItem[]) {
   localStorage.setItem(CATALOG_KEY, JSON.stringify(catalog));
   emit();
+}
+
+let profileHydrated = false;
+
+/**
+ * Pulls the server profile once per session (the PWA and dashboard hosts have
+ * separate localStorage). If the server has none yet, pushes the local one up.
+ */
+export async function hydrateProfileFromServer(
+  fetchProfile: () => Promise<StoreProfileDTO | null>,
+  pushProfile: (p: Omit<StoreProfileDTO, "updatedAt">) => Promise<unknown>,
+) {
+  if (typeof window === "undefined" || profileHydrated) return;
+  profileHydrated = true;
+  try {
+    const remote = await fetchProfile();
+    const local = getStoreProfile();
+    if (remote?.name) {
+      const { updatedAt, ...rest } = remote;
+      saveStoreProfile({ ...local, ...rest, completedAt: local.completedAt ?? updatedAt });
+    } else if (local.onboardingComplete && local.name) {
+      await pushProfile(profilePayload(local));
+    }
+  } catch {
+    profileHydrated = false;
+  }
+}
+
+export function profilePayload(p: StoreProfile): Omit<StoreProfileDTO, "updatedAt"> {
+  return { name: p.name, openingTime: p.openingTime, closingTime: p.closingTime, whatsappNumber: p.whatsappNumber ?? "", onboardingComplete: p.onboardingComplete };
 }
 
 let hydratedFromServer = false;

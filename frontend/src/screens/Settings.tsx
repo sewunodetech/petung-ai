@@ -6,7 +6,7 @@ import { api, type MenuCategory, type MenuItem } from "@/lib/api";
 import { clearDevLogs, getDevLogs, isDevMode, setDevMode, subscribeDevLog, type DevLogEntry } from "@/lib/dev-log";
 import { jam, rupiah } from "@/lib/format";
 import { CATEGORY_LABEL, MENU_PRESETS, type MenuPreset } from "@/lib/menu";
-import { getCatalog, getStoreProfile, hydrateCatalogFromServer, newCatalogId, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
+import { getCatalog, getStoreProfile, hydrateCatalogFromServer, hydrateProfileFromServer, newCatalogId, profilePayload, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
 
 const CATEGORIES = Object.keys(CATEGORY_LABEL) as MenuCategory[];
 const EMPTY_ITEM: Omit<MenuItem, "id"> = { name: "", price: 0, category: "lauk", aliases: [], active: true };
@@ -33,6 +33,7 @@ export default function Settings() {
     void hydrateCatalogFromServer(() => api.getMenu({ includeArchived: true })).then(() => {
       setCatalog(getCatalog());
     });
+    void hydrateProfileFromServer(api.getProfile, api.saveProfile).then(() => setProfile(getStoreProfile()));
     return subscribeDevLog(() => {
       setDevModeState(isDevMode());
       setDevLogs(getDevLogs());
@@ -151,13 +152,16 @@ export default function Settings() {
         <form className="stack" onSubmit={(event) => {
           event.preventDefault();
           if (!profile.name.trim()) return toast.show("Nama toko belum diisi");
-          saveStoreProfile({
+          const next = {
             ...profile,
             name: profile.name.trim(),
             whatsappNumber: (profile.whatsappNumber ?? "").trim(),
             onboardingComplete: true,
-          });
-          toast.show("Pengaturan toko tersimpan");
+          };
+          saveStoreProfile(next);
+          api.saveProfile(profilePayload(next))
+            .then(() => toast.show("Pengaturan toko tersimpan"))
+            .catch(() => toast.show("Tersimpan di perangkat, gagal sinkron ke server"));
         }}>
           <label className="field-label" htmlFor="settings-store-name">Nama toko</label>
           <input id="settings-store-name" className="field" type="text" autoComplete="organization" value={profile.name} onChange={(event) => setProfile({ ...profile, name: event.target.value })} />

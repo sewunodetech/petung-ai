@@ -84,6 +84,8 @@ export const liveApi: PetungApi = {
     invalidateReads("/v1/menu");
     return res;
   },
+  getProfile: () => req("/v1/settings/profile"),
+  saveProfile: (profile) => req("/v1/settings/profile", json(profile, "PUT")),
   transcribe: async (audio, options) => {
     if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
     const started = Date.now();

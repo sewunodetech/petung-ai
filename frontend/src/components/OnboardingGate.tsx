@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { MENU_PRESETS } from "@/lib/menu";
-import { DEFAULT_PROFILE, getStoreProfile, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
+import { DEFAULT_PROFILE, getStoreProfile, profilePayload, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
 
 const TIMING = { splash: 500 } as const;
 
@@ -39,6 +39,7 @@ export function OnboardingGate() {
   const finish = (name: string, applyPreset: boolean) => {
     const next = { ...profile, name, onboardingComplete: true, completedAt: new Date().toISOString() };
     saveStoreProfile(next);
+    void api.saveProfile(profilePayload(next)).catch(() => undefined);
     if (applyPreset) {
       const preset = MENU_PRESETS.find((p) => p.id === presetId);
       if (preset) {

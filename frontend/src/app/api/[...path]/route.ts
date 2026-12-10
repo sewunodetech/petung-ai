@@ -1,4 +1,5 @@
 import { getMenu, replaceMenu } from "@/lib/server/menu";
+import { getProfile, saveProfile } from "@/lib/server/profile";
 import { parseOrder, parseReceipt, summarizeOwnerBatch } from "@/lib/server/ai";
 import { ApiError, errorResponse, fields, json, readJSON } from "@/lib/server/http";
 import { createTransaction, deleteTransaction, listTransactions, patchTransaction, summarize } from "@/lib/server/store";
@@ -35,6 +36,10 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
         return json(await replaceMenu(body.items));
       }
     }
+    if (endpoint === "v1/settings/profile") {
+      if (method === "GET") return json(await getProfile());
+      if (method === "PUT") return json(await saveProfile(await readJSON(request)));
+    }
     if (endpoint === "v1/orders/parse" && method === "POST") return json(await parseOrder(await readJSON(request), request.signal));
     if (endpoint === "v1/owner/batches/summarize" && method === "POST") return json(await summarizeOwnerBatch(await readJSON(request), request.signal));
     if (endpoint === "v1/receipts/parse" && method === "POST") return json(await parseReceipt(request));
@@ -54,7 +59,7 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
       if (range !== "daily" && range !== "weekly") throw new ApiError(400, "range harus daily/weekly");
       return json(await summarize(range));
     }
-    const known = ["healthz", "v1/menu", "v1/orders/parse", "v1/owner/batches/summarize", "v1/receipts/parse", "v1/transactions", "v1/summary"].includes(endpoint) || (path.length === 3 && path[0] === "v1" && path[1] === "transactions");
+    const known = ["healthz", "v1/menu", "v1/settings/profile", "v1/orders/parse", "v1/owner/batches/summarize", "v1/receipts/parse", "v1/transactions", "v1/summary"].includes(endpoint) || (path.length === 3 && path[0] === "v1" && path[1] === "transactions");
     throw new ApiError(known ? 405 : 404, known ? "method tidak diizinkan" : "endpoint tidak ditemukan");
   } catch (error) {
     return errorResponse(error, request.signal);

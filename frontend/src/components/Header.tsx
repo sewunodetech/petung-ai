@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getStoreProfile, subscribeStore } from "@/lib/store";
+import { api } from "@/lib/api";
+import { getStoreProfile, hydrateProfileFromServer, subscribeStore } from "@/lib/store";
 
 export function Header({ title, sub }: { title: string; sub: string }) {
   const [storeName, setStoreName] = useState("Warung");
   useEffect(() => {
     const refresh = () => setStoreName(getStoreProfile().name || "Warung");
     refresh();
+    void hydrateProfileFromServer(api.getProfile, api.saveProfile);
     return subscribeStore(refresh);
   }, []);
   return (

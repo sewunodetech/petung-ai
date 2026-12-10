@@ -2,7 +2,7 @@ import { SEED_MENU } from "../menu";
 import { parseOrderText } from "../parse";
 import { sumItems } from "../format";
 import { countsInSummary } from "../closing";
-import { getActiveCatalog, getCatalog, getStoreProfile, saveCatalog } from "../store";
+import { getActiveCatalog, getCatalog, getStoreProfile, saveCatalog, saveStoreProfile } from "../store";
 import { validateOwnerBatchResult } from "../voice-batches";
 import { guessReceiptCategory } from "../receipt";
 import type {
@@ -181,6 +181,14 @@ export const mockApi: PetungApi = {
     await wait(80, 150);
     saveCatalog(items);
     return items;
+  },
+  async getProfile() {
+    const p = getStoreProfile();
+    return p.onboardingComplete ? { ...p, whatsappNumber: p.whatsappNumber ?? "", updatedAt: p.completedAt ?? "" } : null;
+  },
+  async saveProfile(profile) {
+    saveStoreProfile({ ...getStoreProfile(), ...profile });
+    return { ...profile, updatedAt: new Date().toISOString() };
   },
   async transcribe() {
     await wait(600, 1100);

@@ -79,6 +79,18 @@ Menyimpan menu yang dibaca API dan parser pesanan. Seluruh kolom selain primary 
 
 Seed awal berasal dari `SEED_MENU` di [frontend/src/lib/menu.ts](frontend/src/lib/menu.ts) dan dimasukkan sekali dengan penanda `menu_seed_v1`. Setelah penanda tersimpan, startup mempertahankan perubahan menu yang sudah dibuat di database. `GET /api/v1/menu` mengembalikan menu aktif (tambahkan `?includeArchived=1` untuk seluruh menu), sedangkan `PUT /api/v1/menu` mengganti/menyinkronkan katalog (`1..200` item, boleh `active: false` dan `price >= 0`) dalam transaksi SQL lalu langsung menyegarkan cache. Pembacaan menu memiliki cache 30 detik per instance dan berbagi satu query untuk pemuatan bersamaan. Kasir, Catat, dan Pengaturan menghidrasi katalog dari database; perubahan di Pengaturan otomatis disinkronkan ke `menu_items`. Perubahan langsung di database terlihat pada parsing setelah cache diperbarui, sedangkan validasi checkout dan penggantian item meminta menu terbaru. Kegagalan pemuatan dapat dicoba kembali pada request berikutnya.
 
+### `settings`
+
+Key-value pengaturan bersama antar perangkat/host (PWA dan host dashboard memiliki localStorage terpisah). Tabel dibuat lazily oleh [frontend/src/lib/server/profile.ts](frontend/src/lib/server/profile.ts) dengan `CREATE TABLE IF NOT EXISTS` pada pemakaian pertama per instance, terpisah dari penanda `schema_ready_v1`, sehingga database lama tidak perlu migrasi.
+
+| Kolom | Tipe SQLite | Arti dan aturan |
+| --- | --- | --- |
+| `key` | `TEXT PRIMARY KEY` | Nama pengaturan. Saat ini hanya `store_profile`. |
+| `value` | `TEXT` | Objek JSON valid (SQL CHECK `json_type = 'object'`). |
+| `updated_at` | `TEXT` | Waktu simpan server ISO 8601 UTC. |
+
+`store_profile` berisi `name` (wajib, maksimal 100 karakter), `openingTime`/`closingTime` (`HH:MM`), `whatsappNumber` (maksimal 30 karakter), `onboardingComplete` (boolean), dan `updatedAt`. Endpoint `GET /api/v1/settings/profile` mengembalikan objek tersebut atau `null`; `PUT` memvalidasi dan menimpanya. Client menyimpan salinan di localStorage `petung.store.profile.v1` lalu menyinkronkan melalui `hydrateProfileFromServer` (server menang bila ada; bila server kosong, profil lokal yang sudah onboarding diunggah).
+
 ### `migrations`
 
 | Kolom | Tipe SQLite | Arti |
