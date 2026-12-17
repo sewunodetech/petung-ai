@@ -3,13 +3,27 @@ import { dashboardUrl, isDashboardHost } from "@/lib/hosts";
 
 /* Dashboard-host pages, served from app/(web)/analitik/<slug>. */
 const WEB_PAGES = ["detail", "ringkasan", "transaksi", "menu", "bantuan", "pengaturan"];
+const PUBLIC_PATHS = new Set(["/login", "/landing", "/manifest.webmanifest", "/sw.js", "/silero-worker.js"]);
+
+function isAuthActive() {
+  return Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
+}
 
 /* Host-based split: the dashboard host serves only the web analytics; the PWA host never serves it. */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const isPublic = PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/");
+
+  if (isAuthActive() && !isPublic && !req.cookies.get("petung_session")?.value) {
+    const loginUrl = new URL("/login", req.url);
+    const next = `${pathname}${search}`;
+    if (next && next !== "/") loginUrl.searchParams.set("next", next);
+    return NextResponse.redirect(loginUrl, 307);
+  }
 
   if (isDashboardHost(host)) {
+    if (pathname === "/login") return NextResponse.next();
     if (pathname === "/") return NextResponse.rewrite(new URL(`/analitik${search}`, req.url));
     const slug = pathname.slice(1);
     if (WEB_PAGES.includes(slug)) return NextResponse.rewrite(new URL(`/analitik/${slug}${search}`, req.url));

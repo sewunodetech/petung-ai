@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { api, type MenuCategory, type MenuItem } from "@/lib/api";
+import { fetchAuthMe, logoutAndRedirect, type AuthState } from "@/lib/auth";
 import { clearDevLogs, getDevLogs, isDevMode, setDevMode, subscribeDevLog, type DevLogEntry } from "@/lib/dev-log";
 import { jam, rupiah } from "@/lib/format";
 import { CATEGORY_LABEL, MENU_PRESETS, type MenuPreset } from "@/lib/menu";
@@ -23,6 +24,7 @@ export default function Settings() {
   const [devMode, setDevModeState] = useState(false);
   const [devLogs, setDevLogs] = useState<DevLogEntry[]>([]);
   const [logFilter, setLogFilter] = useState<"all" | "issues" | "transcribe" | "ai">("all");
+  const [auth, setAuth] = useState<AuthState | null>(null);
   const toast = useToast();
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function Settings() {
     setCatalog(getCatalog());
     setDevModeState(isDevMode());
     setDevLogs(getDevLogs());
+    void fetchAuthMe().then(setAuth);
     void hydrateCatalogFromServer(() => api.getMenu({ includeArchived: true })).then(() => {
       setCatalog(getCatalog());
     });
@@ -144,6 +147,37 @@ export default function Settings() {
 
   return (
     <div className="stack settings-page">
+      {auth && (auth.authenticated || auth.authEnabled) && (
+        <section className="card stack">
+          <div className="row between" style={{ gap: 12 }}>
+            <div className="row" style={{ gap: 10, minWidth: 0 }}>
+              {auth.user?.picture ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={auth.user.picture} alt="" width={38} height={38} referrerPolicy="no-referrer" style={{ borderRadius: "50%", flex: "none" }} />
+              ) : (
+                <span aria-hidden style={{ width: 38, height: 38, borderRadius: "50%", display: "grid", placeItems: "center", background: "var(--brand-soft, #eef2ff)", color: "var(--brand-text, #1d4ed8)", fontWeight: 700, flex: "none" }}>
+                  {(auth.user?.name || auth.user?.email || "G").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <div style={{ minWidth: 0 }}>
+                <div className="bold" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {auth.user ? (auth.user.name || auth.user.email) : "Belum login"}
+                </div>
+                <div className="small muted" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {auth.user ? auth.user.email : "Masuk dengan akun Google"}
+                </div>
+              </div>
+            </div>
+            {auth.authenticated ? (
+              <button type="button" className="btn btn-ghost compact-btn" style={{ color: "var(--red)" }} onClick={() => void logoutAndRedirect("/login")}>
+                Keluar
+              </button>
+            ) : (
+              <a href="/login" className="btn btn-soft compact-btn">Masuk</a>
+            )}
+          </div>
+        </section>
+      )}
       <section className="card stack">
         <div>
           <div className="section-title">Profil & jam usaha</div>

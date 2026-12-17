@@ -2,6 +2,7 @@ import { getMenu, replaceMenu } from "@/lib/server/menu";
 import { getProfile, saveProfile } from "@/lib/server/profile";
 import { createStore, listStores, updateStore } from "@/lib/server/stores";
 import { parseOrder, parseReceipt, summarizeOwnerBatch } from "@/lib/server/ai";
+import { requireSession } from "@/lib/server/auth";
 import { ApiError, errorResponse, fields, json, readJSON } from "@/lib/server/http";
 import { saveVoiceBatch, createTransaction, deleteTransaction, listTransactions, patchTransaction, summarize } from "@/lib/server/store";
 
@@ -26,6 +27,7 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
     const method = request.method;
     const params = new URL(request.url).searchParams;
     if (endpoint === "healthz" && method === "GET") return json({ status: "ok", llmConfigured: Boolean(process.env.LLM_URL || process.env.LLM_FALLBACK_URL) });
+    await requireSession(request);
     if (endpoint === "v1/menu") {
       if (method === "GET") {
         const includeArchived = params.get("includeArchived") === "1" || params.get("includeArchived") === "true";

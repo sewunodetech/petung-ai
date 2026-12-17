@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./icons";
 import { usePopover } from "./usePopover";
 import { appUrl } from "@/lib/hosts";
 import { api } from "@/lib/api";
+import { fetchAuthMe, logoutAndRedirect, type AuthState } from "@/lib/auth";
 import { getStoreProfile, hydrateProfileFromServer, subscribeStore } from "@/lib/store";
 import { DEFAULT_STORE_ID, type Store, type StoreInput } from "@/lib/api";
 import { setActiveStoreId, useActiveStoreId } from "@/lib/active-store";
@@ -90,6 +91,8 @@ export function Sidebar() {
   const shown = stores.filter((x) => !q || `${x.name} ${x.city}`.toLowerCase().includes(q.toLowerCase()));
   const pick = (id: string) => { setActiveStoreId(id); invalidateWebData(); setQ(""); close(); };
   const [open, setOpen] = useState(false);
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  useEffect(() => { void fetchAuthMe().then(setAuth); }, []);
   const storeMenu = usePopover();
   const userMenu = usePopover();
   // pages on the dashboard host are served from /analitik/<slug> internally
@@ -156,15 +159,33 @@ export function Sidebar() {
         </nav>
         </div>
         <div className="wd-user wd-pop-wrap" ref={userMenu.ref}>
-          <span className="wd-avatar" aria-hidden>{initial}<i /></span>
-          <div><b>{store.name}</b><small>Pemilik</small></div>
+          {auth?.user?.picture ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img src={auth.user.picture} alt="" width={36} height={36} referrerPolicy="no-referrer" style={{ borderRadius: "50%", flex: "none" }} />
+          ) : (
+            <span className="wd-avatar" aria-hidden>{initialOf(auth?.user?.name || store.name)}<i /></span>
+          )}
+          <div><b>{auth?.user?.name || store.name}</b><small>{auth?.user?.email || "Pemilik"}</small></div>
           <button aria-label="Menu akun" aria-haspopup="menu" aria-expanded={userMenu.open} onClick={userMenu.toggle}><Icon name="dots" size={18} /></button>
           {userMenu.open && (
             <div className="wd-pop up" role="menu">
-              <p className="wd-pop-note">Belum ada akun login; dashboard ini membaca data warung yang sama dengan aplikasi.</p>
+              {!auth?.authenticated && (
+                <p className="wd-pop-note">Login Google aktif otomatis setelah kredensial OAuth diset di server.</p>
+              )}
               <Link role="menuitem" href="/pengaturan" onClick={close}><Icon name="store" size={18} />Profil toko</Link>
               <a role="menuitem" href={appUrl("/")}><Icon name="external" size={18} />Buka aplikasi Petung</a>
               <a role="menuitem" href={appUrl("/landing")}><Icon name="home" size={18} />Halaman utama Petung</a>
+              {auth?.authenticated ? (
+                <>
+                  <hr />
+                  <button type="button" role="menuitem" onClick={() => void logoutAndRedirect("/login")}><Icon name="close" size={18} />Keluar akun</button>
+                </>
+              ) : auth?.authEnabled ? (
+                <>
+                  <hr />
+                  <Link role="menuitem" href="/login" onClick={close}><Icon name="check" size={18} />Masuk dengan Google</Link>
+                </>
+              ) : null}
             </div>
           )}
         </div>

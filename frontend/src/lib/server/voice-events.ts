@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { requireSession } from "./auth";
 import { database } from "./db";
 import { ApiError, errorResponse, fields, json, readJSON } from "./http";
 import { redactPii } from "../redact";
@@ -60,6 +61,7 @@ function payload(body: Record<string, unknown>) {
 
 export async function voiceEvents(req: Request) {
   try {
+    await requireSession(req);
     const url = new URL(req.url);
     const key = req.headers.get("x-voice-key") || "";
     const origin = req.headers.get("origin");

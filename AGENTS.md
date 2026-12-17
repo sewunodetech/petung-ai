@@ -12,6 +12,7 @@
 | Implementasi | Sumber |
 | --- | --- |
 | Inisialisasi database Next.js | [frontend/src/lib/server/db.ts](frontend/src/lib/server/db.ts) |
+| Autentikasi Google & sesi | [frontend/src/lib/server/auth.ts](frontend/src/lib/server/auth.ts) |
 | Transaksi dan ringkasan Next.js | [frontend/src/lib/server/store.ts](frontend/src/lib/server/store.ts) |
 | Menu dari database | [frontend/src/lib/server/menu.ts](frontend/src/lib/server/menu.ts) |
 | Validasi transaksi dan item | [frontend/src/lib/server/validation.ts](frontend/src/lib/server/validation.ts) |
@@ -114,6 +115,32 @@ Key-value pengaturan bersama antar perangkat/host (PWA dan host dashboard memili
 | `updated_at` | `TEXT` | Waktu simpan server ISO 8601 UTC. |
 
 `store_profile` berisi `name` (wajib, maksimal 100 karakter), `openingTime`/`closingTime` (`HH:MM`), `whatsappNumber` (maksimal 30 karakter), `onboardingComplete` (boolean), dan `updatedAt`. Endpoint `GET /api/v1/settings/profile` mengembalikan objek tersebut atau `null`; `PUT` memvalidasi dan menimpanya. Client menyimpan salinan di localStorage `petung.store.profile.v1` lalu menyinkronkan melalui `hydrateProfileFromServer` (server menang bila ada; bila server kosong, profil lokal yang sudah onboarding diunggah).
+
+### `users` dan `sessions`
+
+Menyimpan akun Google dan sesi login server-side untuk Next.js. Kedua tabel serta indeks `sessions_user(user_id)` dan `sessions_expiry(expires_at)` dibuat lazily oleh [frontend/src/lib/server/auth.ts](frontend/src/lib/server/auth.ts) dengan `CREATE TABLE IF NOT EXISTS` pada pemakaian pertama per instance, terpisah dari `schema_ready_v1`, sehingga database lama tidak perlu migrasi dan seluruh data transaksi/menu lama tetap utuh. Go tidak membaca atau menulis tabel ini.
+
+Tabel `users`:
+
+| Kolom | Tipe SQLite | Arti dan aturan |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | ID akun dengan prefiks `google:<sub>` dari subjek OpenID Connect Google. |
+| `email` | `TEXT NOT NULL UNIQUE` | Alamat email Google terverifikasi (huruf kecil). |
+| `name` | `TEXT NOT NULL DEFAULT ''` | Nama tampilan Google (maksimal 120 karakter). |
+| `picture` | `TEXT NOT NULL DEFAULT ''` | URL foto profil HTTPS opsional (maksimal 500 karakter). |
+| `created_at` | `TEXT NOT NULL` | Waktu pertama kali login dalam ISO 8601 UTC. |
+| `last_login_at` | `TEXT NOT NULL` | Waktu login terakhir dalam ISO 8601 UTC. |
+
+Tabel `sessions`:
+
+| Kolom | Tipe SQLite | Arti dan aturan |
+| --- | --- | --- |
+| `token_hash` | `TEXT PRIMARY KEY` | SHA-256 heksadesimal dari token acak 256-bit yang disimpan di cookie `HttpOnly` `petung_session`. |
+| `user_id` | `TEXT NOT NULL` | Referensi logis ke `users.id` (tanpa foreign key SQL). |
+| `expires_at` | `INTEGER NOT NULL` | Waktu kedaluwarsa sesi dalam milidetik Unix (TTL 30 hari). Sesi kedaluwarsa dibersihkan saat login baru atau saat dicek. |
+| `created_at` | `TEXT NOT NULL` | Waktu pembuatan sesi dalam ISO 8601 UTC. |
+
+Autentikasi memakai Google OAuth 2.0 Authorization Code + PKCE (`S256`) melalui `/api/auth/google`, `/api/auth/google/callback`, `/api/auth/me`, dan `/api/auth/logout`, dengan cookie `petung_oauth` (10 menit) dan `petung_session` (30 hari, `HttpOnly`, `SameSite=Lax`, `Secure` di HTTPS). Proteksi aktif otomatis ketika `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` terisi di environment server (`frontend/.env.example`): `proxy.ts` mengalihkan semua halaman selain `/login` dan `/landing` ke `/login`, sedangkan `/api/v1/*` (termasuk `/api/v1/transcribe` dan `/api/v1/voice-events`) memverifikasi sesi ke tabel `sessions` dan mengembalikan `401` bila belum login (`/api/healthz` tetap publik). Environment opsional: `GOOGLE_REDIRECT_URI` (override callback URL), `AUTH_ALLOWED_EMAILS` (daftar email Google yang diizinkan dipisahkan koma), dan `AUTH_COOKIE_DOMAIN` (mis. `.petung.id` untuk berbagi sesi antar host PWA dan dashboard).
 
 ### `stores` (direncanakan, belum aktif)
 
