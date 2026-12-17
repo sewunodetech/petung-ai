@@ -29,7 +29,7 @@ function fixture() {
 test("toggle preloads both files once, shares progress with an early mic and reuses buffers on restart", async t => {
   t.after(releaseSilero);
   const calls = t.mock.method(globalThis, "fetch", async (path: string) =>
-    new Response(readFileSync("public" + path)));
+    new Response(readFileSync("public" + path.split("?")[0])));
   const progress: number[] = [];
   const first = prepareSilero(bytes => progress.push(bytes));
   assert.equal(calls.mock.callCount(), 2);
@@ -97,4 +97,39 @@ test("Silero suppresses loud noise, starts quiet speech and preserves a soft end
   assert.equal(seg.push(0.001, 640, 0.9)?.type, "speech-start");
   for (let i = 1; i <= 9; i++) assert.equal(seg.push(0.001, 640 + i * 32, 0.4), null);
   assert.equal(seg.push(0, 1024, 0)?.type, "utterance-end");
+});
+
+test("Cache Storage serves Silero assets on subsequent visits with zero network calls and shares progress", async t => {
+  t.after(releaseSilero);
+  const store = new Map<string, Response>();
+  const fakeCache = {
+    match: async (url: string) => store.get(url)?.clone(),
+    put: async (url: string, res: Response) => { store.set(url, res); },
+    delete: async (url: string) => store.delete(url),
+  };
+  const origCaches = (globalThis as { caches?: unknown }).caches;
+  (globalThis as { caches?: unknown }).caches = { open: async () => fakeCache };
+  t.after(() => { (globalThis as { caches?: unknown }).caches = origCaches; });
+
+  const calls = t.mock.method(globalThis, "fetch", async (path: string) =>
+    new Response(readFileSync("public" + path.split("?")[0])));
+
+  const firstProgress: number[] = [];
+  const secondProgress: number[] = [];
+  const p1 = prepareSilero(bytes => firstProgress.push(bytes));
+  const p2 = prepareSilero(bytes => secondProgress.push(bytes));
+  const [b1, b2] = await Promise.all([p1, p2]);
+  assert.equal(b1, b2);
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(firstProgress.at(-1), SILERO_BYTES);
+  assert.equal(secondProgress.at(-1), SILERO_BYTES);
+  assert.equal(store.size, 2);
+
+  // Simulate reopening the app (memory cleared, Cache Storage persists).
+  releaseSilero();
+  const cachedProgress: number[] = [];
+  const b3 = await prepareSilero(bytes => cachedProgress.push(bytes));
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(cachedProgress.at(-1), SILERO_BYTES);
+  assert.equal(b3.wasm.byteLength + b3.model.byteLength, SILERO_BYTES);
 });

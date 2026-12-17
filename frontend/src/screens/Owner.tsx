@@ -50,13 +50,13 @@ const SILERO_KEY = "petung.voice.silero.v1";
 export default function Owner() {
   const [forceStaff, setForceStaff] = useState(false);
   const [noisyMode, setNoisyMode] = useState(false);
-  const [silero, setSilero] = useState(false);
+  const [silero, setSilero] = useState(true);
   const [download, setDownload] = useState<number | "ready" | "failed">(0);
   const [retryDownload, setRetryDownload] = useState(0);
   useEffect(() => {
     if (!silero) return;
+    try { if (localStorage.getItem(SILERO_KEY) === "0") return; } catch {}
     let active = true;
-    setDownload(0);
     void prepareSilero(bytes => {
       if (active) setDownload(bytes);
     }).then(
@@ -65,7 +65,6 @@ export default function Owner() {
     );
     return () => {
       active = false;
-      releaseSilero();
     };
   }, [silero, retryDownload]);
   const [list, setList] = useState<Transaction[]>([]);
@@ -118,7 +117,7 @@ export default function Owner() {
     saveVoiceBatches(stored);
     setBatches(stored);
     try { setNoisyMode(localStorage.getItem(NOISY_MODE_KEY) === "1"); } catch {}
-    try { setSilero(localStorage.getItem(SILERO_KEY) === "1"); } catch {}
+    try { setSilero(localStorage.getItem(SILERO_KEY) !== "0"); } catch {}
   }, []);
 
   const processBatch = useCallback(async (batchId: string) => {
@@ -625,12 +624,12 @@ export default function Owner() {
 
           <div className="noise-row">
             <div style={{ flex: 1, minWidth: 0, marginRight: 12 }}>
-              <div className="small bold">Silero VAD · Uji coba</div>
+              <div className="small bold">Silero VAD · Filter suara AI</div>
               <div className="small muted" role="status">
-                {!silero ? "Deteksi suara di perangkat · unduhan awal 14 MB"
+                {!silero ? "Nonaktif · memakai detektor standar"
                   : download === "failed" ? "Unduhan gagal. Detektor standar tetap tersedia."
-                  : typeof download === "number" ? `Mengunduh Silero · ${Math.floor(download * 100 / SILERO_BYTES)}% (${(download / 1e6).toFixed(1)} / ${(SILERO_BYTES / 1e6).toFixed(1)} MB)`
-                  : !voice.listening ? "Silero sudah diunduh · nyalakan mikrofon"
+                  : typeof download === "number" ? `Menyiapkan Silero (sekali unduh) · ${Math.floor(download * 100 / SILERO_BYTES)}% (${(download / 1e6).toFixed(1)} / ${(SILERO_BYTES / 1e6).toFixed(1)} MB)`
+                  : !voice.listening ? "Silero siap di perangkat · nyalakan mikrofon"
                   : voice.engine !== "vad" ? "Silero tidak tersedia di mode ini"
                   : voice.sileroStatus === "active" ? "Silero aktif di perangkat"
                   : voice.sileroStatus === "loading" ? "Memuat Silero · detektor standar aktif"
@@ -642,16 +641,18 @@ export default function Owner() {
               )}
               {silero && download === "failed" && (
                 voice.listening ? <div className="small muted">Matikan mikrofon untuk mencoba lagi.</div>
-                  : <button type="button" className="btn btn-ghost compact-btn" onClick={() => setRetryDownload(n => n + 1)}>Coba unduh lagi</button>
+                  : <button type="button" className="btn btn-ghost compact-btn" onClick={() => { releaseSilero(); setDownload(0); setRetryDownload(n => n + 1); }}>Coba unduh lagi</button>
               )}
             </div>
             <button type="button" role="switch" aria-label="Silero VAD" aria-checked={silero}
               className={`switch ${silero ? "on" : ""}`}
               onClick={() => {
                 if (voice.listening) return showToast("Matikan mikrofon dulu untuk mengganti detektor.");
+                const next = !silero;
+                if (!next) releaseSilero();
                 setDownload(0);
-                setSilero(!silero);
-                try { localStorage.setItem(SILERO_KEY, silero ? "0" : "1"); } catch {}
+                setSilero(next);
+                try { localStorage.setItem(SILERO_KEY, next ? "1" : "0"); } catch {}
               }}
             />
           </div>
