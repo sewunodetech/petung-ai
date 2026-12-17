@@ -1,7 +1,7 @@
 import { Header } from "@/components/Header";
 import CloseDay from "@/screens/CloseDay";
 
-export const metadata = { title: "Tutup Hari · Petung AI" };
+export const metadata = { title: "Tutup Hari · Sebut AI" };
 
 export default function CloseDayPage() {
   return (

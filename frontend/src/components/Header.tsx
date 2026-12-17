@@ -17,7 +17,7 @@ export function Header({ title, sub }: { title: string; sub: string }) {
     <header className="top">
       <div className="top-bar">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="logo" src="/logo.svg" alt="Petung" width={85} height={28} />
+        <img className="logo" src="/logo.svg" alt="Sebut" width={85} height={28} />
         <div className="row" style={{ gap: 6 }}>
           <span className="brand-chip">{storeName}</span>
           <Link className="icon-btn settings-link" href="/settings" aria-label="Buka pengaturan">

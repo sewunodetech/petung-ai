@@ -10,10 +10,10 @@ const font = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Petung AI · Pembukuan Warung",
+  title: "Sebut AI · Pembukuan Warung",
   description: "Pembukuan suara untuk warung makan: kasir suara, catat penjualan, foto struk belanja.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Petung AI", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Sebut AI", statusBarStyle: "default" },
   icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/apple-touch-icon.png" },
 };
 

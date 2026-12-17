@@ -553,7 +553,7 @@ export default function Owner() {
                         ? "Menyimak & merangkum transaksi…"
                         : voice.listening
                           ? `Taruh HP di meja · otomatis simpan saat hening ${QUIET_SECONDS}d.`
-                          : "Taruh HP di meja kasir. Petung dengar obrolan & catat pesanan."}
+                          : "Taruh HP di meja kasir. Sebut dengar obrolan & catat pesanan."}
                 </span>
               </span>
               {voice.status === "listening" && <span className="eq" aria-hidden><i /><i /><i /><i /></span>}

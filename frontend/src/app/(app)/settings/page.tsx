@@ -1,7 +1,7 @@
 import { Header } from "@/components/Header";
 import Settings from "@/screens/Settings";
 
-export const metadata = { title: "Pengaturan · Petung AI" };
+export const metadata = { title: "Pengaturan · Sebut AI" };
 
 export default function SettingsPage() {
   return (

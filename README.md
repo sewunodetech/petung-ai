@@ -2,14 +2,14 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg" />
-  <img src="docs/media/logo-light.svg" alt="Petung AI" width="320" />
+  <img src="docs/media/logo-light.svg" alt="Sebut AI" width="320" />
 </picture>
 
 ### Pembukuan warung cukup diucapkan.
 
 Asisten kasir suara dan pembukuan otomatis untuk warung makan Indonesia.
 
-<a href="https://petung-ai.vercel.app"><img src="https://img.shields.io/badge/Coba_langsung-petung--ai.vercel.app-F04556?style=for-the-badge" alt="Coba langsung" /></a>
+<a href="https://www.sebut.id"><img src="https://img.shields.io/badge/Coba_langsung-sebut.id-F04556?style=for-the-badge" alt="Coba langsung" /></a>
 
 <img src="https://img.shields.io/badge/Next.js-16-111?style=flat-square&logo=nextdotjs" alt="Next.js 16" />
 <img src="https://img.shields.io/badge/React-19-F04556?style=flat-square&logo=react&logoColor=white" alt="React 19" />
@@ -22,7 +22,7 @@ Asisten kasir suara dan pembukuan otomatis untuk warung makan Indonesia.
 ## Video demo
 
 <div align="center">
-<a href="https://www.youtube.com/watch?v=fkwj6wpjk9A"><img src="docs/media/demo-thumbnail.jpg" alt="Tonton video demo Petung AI di YouTube" width="640" /></a>
+<a href="https://www.youtube.com/watch?v=fkwj6wpjk9A"><img src="docs/media/demo-thumbnail.jpg" alt="Tonton video demo Sebut AI di YouTube" width="640" /></a>
 
 <sub>Klik cuplikan untuk menonton video demo lengkap (45 detik).</sub>
 </div>
@@ -31,13 +31,13 @@ Asisten kasir suara dan pembukuan otomatis untuk warung makan Indonesia.
 
 Di warung nasi padang yang ramai saat jam makan siang, tangan pemilik sibuk menyendok rendang, membungkus, dan menerima uang. Pesanan seperti *"nasi rendang dua, telur balado satu, es teh tiga"* jarang sempat dicatat. Nota belanja pasar menumpuk di laci. Di akhir hari, pemilik hanya tahu isi laci uang, bukan laba sebenarnya.
 
-**Petung AI** (dari bahasa Jawa *petung*, "hitungan") membuat pencatatan cukup dengan bicara dan memotret.
+**Sebut AI** (dari bahasa Jawa *petung*, "hitungan") membuat pencatatan cukup dengan bicara dan memotret.
 
 ## Fitur
 
 | | Fitur | Yang dilakukan |
 | --- | --- | --- |
-| 🎙️ | **Kasir Suara** | Ucapkan pesanan, Petung mencocokkan dengan menu, menghitung total, dan mencatat metode bayar tunai atau QRIS. |
+| 🎙️ | **Kasir Suara** | Ucapkan pesanan, Sebut mencocokkan dengan menu, menghitung total, dan mencatat metode bayar tunai atau QRIS. |
 | 🗓️ | **Catat Seharian** | Mikrofon tetap menyala sepanjang hari. Obrolan dipilah otomatis menjadi transaksi untuk ditinjau sebelum disimpan. |
 | 🧾 | **Foto Struk** | Foto nota belanja, item dan tanggal diekstrak lalu dikelompokkan sebagai belanja modal atau operasional, termasuk pajak. |
 | 📊 | **Dashboard** | Omzet, biaya, laba, dan rincian pembayaran harian dalam zona WIB. |
@@ -101,4 +101,4 @@ Dokumentasi lebih lanjut: [frontend/README.md](frontend/README.md), [be/README.m
 
 Dibuat oleh **Tim Altrai**.
 
-<div align="center"><sub>Petung AI · Hitung warung, cukup dengan suara.</sub></div>
+<div align="center"><sub>Sebut AI · Hitung warung, cukup dengan suara.</sub></div>

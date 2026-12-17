@@ -68,9 +68,9 @@ export function OnboardingGate() {
   return (
     <div className={`first-launch is-${stage}`} role={stage === "setup" ? "dialog" : undefined} aria-modal={stage === "setup" ? "true" : undefined} aria-labelledby={stage === "setup" ? "onboarding-title" : undefined}>
       {stage === "splash" ? (
-        <div className="splash-screen" aria-label="Petung sedang dibuka">
+        <div className="splash-screen" aria-label="Sebut sedang dibuka">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="splash-logo" src="/logo.svg" alt="Petung" width={218} height={72} />
+          <img className="splash-logo" src="/logo.svg" alt="Sebut" width={218} height={72} />
           <p>Pembukuan warung, cukup bicara.</p>
         </div>
       ) : (
