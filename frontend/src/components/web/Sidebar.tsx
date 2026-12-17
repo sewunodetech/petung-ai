@@ -11,6 +11,9 @@ import { DEFAULT_STORE_ID, type Store, type StoreInput } from "@/lib/api";
 import { setActiveStoreId, useActiveStoreId } from "@/lib/active-store";
 import { invalidateWebData } from "@/lib/web-data";
 
+/** Hidden until migration stores_v1 runs (the DB cannot store other warung yet). Set to true to show "Tambah warung" again. */
+const SHOW_ADD_WARUNG = false;
+
 const MENU: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Dashboard", icon: "grid" },
   { href: "/ringkasan", label: "Ringkasan", icon: "list" },
@@ -131,7 +134,7 @@ export function Sidebar() {
                 {shown.length === 0 && <p className="wd-pop-note">Tidak ada warung “{q}”.</p>}
               </div>
               <hr />
-              <button className="wd-pop-add" onClick={() => { setCreating(true); storeMenu.setOpen(false); }}><Icon name="plus" size={18} />Tambah warung</button>
+              {SHOW_ADD_WARUNG && <button className="wd-pop-add" onClick={() => { setCreating(true); storeMenu.setOpen(false); }}><Icon name="plus" size={18} />Tambah warung</button>}
               <Link href="/pengaturan" onClick={close}><Icon name="edit" size={18} />Ubah profil warung ini</Link>
             </div>
           )}
