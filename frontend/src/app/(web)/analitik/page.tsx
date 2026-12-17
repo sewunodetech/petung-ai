@@ -1,6 +1,6 @@
 import dynamic from "next/dynamic";
 
-export const metadata = { title: "Dashboard · Petung AI" };
+export const metadata = { title: "Dashboard · Sebut AI" };
 
 const WebDashboard = dynamic(() => import("@/screens/WebDashboard"));
 

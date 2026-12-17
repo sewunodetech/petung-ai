@@ -4,13 +4,13 @@ import type { Metadata } from "next";
 import s from "./landing.module.css";
 
 export const metadata: Metadata = {
-  title: "Petung AI · Catat jualan warung cukup dengan suara",
-  description: "Sebut pesanan, Petung yang mencatat. Laporan omzet, menu laris, dan jam ramai warungmu langsung jadi.",
+  title: "Sebut AI · Catat jualan warung cukup dengan suara",
+  description: "Sebut pesanan, Sebut yang mencatat. Laporan omzet, menu laris, dan jam ramai warungmu langsung jadi.",
 };
 
 const STEPS = [
   { n: "1", t: "Bicara", d: "“Nasi rendang dua, es teh dua, bayar QRIS.” Ucapkan seperti biasa ke pembeli. Tidak perlu ketik." },
-  { n: "2", t: "Tercatat", d: "Petung mencocokkan ucapan ke menu dan harga warungmu, lalu menyimpan transaksinya. Salah dengar? Ketuk untuk koreksi." },
+  { n: "2", t: "Tercatat", d: "Sebut mencocokkan ucapan ke menu dan harga warungmu, lalu menyimpan transaksinya. Salah dengar? Ketuk untuk koreksi." },
   { n: "3", t: "Laporan", d: "Omzet, laba, menu terlaris, dan jam ramai langsung terlihat. Rekap harian bisa dikirim ke WhatsApp." },
 ];
 
@@ -25,11 +25,11 @@ const FEATURES = [
 
 const FAQ = [
   { q: "Perlu beli alat kasir?", a: "Tidak. Cukup HP Android atau iPhone dengan browser. Printer tidak wajib." },
-  { q: "Kalau warung berisik, masih bisa?", a: "Bisa. Petung menyaring suara musik dan kendaraan. Kalau ragu, transaksi ditandai “perlu dicek” dan tidak langsung masuk laporan." },
+  { q: "Kalau warung berisik, masih bisa?", a: "Bisa. Sebut menyaring suara musik dan kendaraan. Kalau ragu, transaksi ditandai “perlu dicek” dan tidak langsung masuk laporan." },
   { q: "Menu saya beda dengan nasi padang.", a: "Menu dan harga diatur sendiri di Pengaturan. Ada contoh menu untuk warung nasi padang, angkringan, dan warung kopi." },
-  { q: "Datanya disimpan di mana?", a: "Di database server Petung, bukan di HP saja, jadi aman kalau HP ganti. Rekaman suara tidak disimpan, hanya teks pesanannya." },
+  { q: "Datanya disimpan di mana?", a: "Di database server Sebut, bukan di HP saja, jadi aman kalau HP ganti. Rekaman suara tidak disimpan, hanya teks pesanannya." },
   { q: "Butuh internet terus?", a: "Untuk mengenali suara, ya. Sinyal 4G biasa sudah cukup; satu ucapan hanya beberapa puluh KB." },
-  { q: "Bisa dipakai lebih dari satu HP?", a: "Bisa. Kasir dan pemilik membuka Petung di HP masing-masing, laporannya sama." },
+  { q: "Bisa dipakai lebih dari satu HP?", a: "Bisa. Kasir dan pemilik membuka Sebut di HP masing-masing, laporannya sama." },
 ];
 
 export default function Landing() {
@@ -37,7 +37,7 @@ export default function Landing() {
     <div className={s.page}>
       <header className={s.nav}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.svg" alt="Petung" width={97} height={32} />
+        <img src="/logo.svg" alt="Sebut" width={97} height={32} />
         <nav>
           <a href="#cara">Cara kerja</a>
           <a href="#harga">Harga</a>
@@ -50,7 +50,7 @@ export default function Landing() {
         <div>
           <span className={s.badge}>Juara 2 Jogja AI Sprint</span>
           <h1>Ngomong pesanan, <em>pembukuan beres.</em></h1>
-          <p className={s.lead}>Petung mencatat jualan warung makan dari suaramu. Tidak ada buku catatan yang lupa diisi saat jam makan siang. Malamnya, omzet dan laba hari ini sudah jelas.</p>
+          <p className={s.lead}>Sebut mencatat jualan warung makan dari suaramu. Tidak ada buku catatan yang lupa diisi saat jam makan siang. Malamnya, omzet dan laba hari ini sudah jelas.</p>
           <div className={s.ctaRow}>
             <Link className={s.cta} href="/">Coba gratis sekarang</Link>
             <a className={s.ghost} href={dashboardUrl("/")}>Lihat contoh laporan</a>
@@ -79,7 +79,7 @@ export default function Landing() {
       </section>
 
       <section className={s.section}>
-        <h2>Yang dikerjakan Petung</h2>
+        <h2>Yang dikerjakan Sebut</h2>
         <div className={s.features}>
           {FEATURES.map((f) => (<div key={f.t}><h3>{f.t}</h3><p>{f.d}</p></div>))}
         </div>
@@ -97,13 +97,13 @@ export default function Landing() {
           <a className={s.ghost} href={dashboardUrl("/")}>Buka dashboard contoh →</a>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/landing/dashboard-preview.png" alt="Tampilan dashboard analitik Petung: omzet, transaksi, rata-rata per nota, dan grafik omzet harian" width={1280} height={900} loading="lazy" />
+        <img src="/landing/dashboard-preview.png" alt="Tampilan dashboard analitik Sebut: omzet, transaksi, rata-rata per nota, dan grafik omzet harian" width={1280} height={900} loading="lazy" />
       </section>
 
       <section className={`${s.section} ${s.case}`}>
         <span className={s.badge}>Studi kasus</span>
         <h2>Diuji di warung nasi padang, Yogyakarta</h2>
-        <p>Petung dibangun dari satu kasus nyata: warung nasi padang dengan 19 menu, antre panjang jam 11–13, dan pemilik yang mencatat di buku setelah warung tutup. Yang kami pelajari di sana langsung masuk ke aplikasi:</p>
+        <p>Sebut dibangun dari satu kasus nyata: warung nasi padang dengan 19 menu, antre panjang jam 11–13, dan pemilik yang mencatat di buku setelah warung tutup. Yang kami pelajari di sana langsung masuk ke aplikasi:</p>
         <div className={s.caseGrid}>
           <div><b>Bahasa pembeli, bukan bahasa menu</b><p>Orang bilang “nasi pop”, “es te”, “tambah kuah”. Kamus logat dari warung ini yang dipakai untuk mengenali pesanan.</p></div>
           <div><b>Jam ramai tidak boleh lambat</b><p>Mode dengar terus, tanpa tekan tombol tiap pesanan. Pesanan yang ragu ditahan untuk dicek, bukan ditebak.</p></div>
@@ -151,10 +151,10 @@ export default function Landing() {
       <section className={s.final}>
         <h2>Besok siang, coba catat lewat suara.</h2>
         <p>Isi nama warung, pilih contoh menu, langsung bisa dipakai. Lima menit.</p>
-        <Link className={s.ctaLight} href="/">Mulai pakai Petung</Link>
+        <Link className={s.ctaLight} href="/">Mulai pakai Sebut</Link>
       </section>
 
-      <footer className={s.footer}>© 2026 Petung AI · Pembukuan suara untuk warung makan</footer>
+      <footer className={s.footer}>© 2026 Sebut AI · Pembukuan suara untuk warung makan</footer>
     </div>
   );
 }

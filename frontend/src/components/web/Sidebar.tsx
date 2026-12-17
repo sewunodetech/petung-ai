@@ -101,7 +101,7 @@ export function Sidebar() {
     <aside className={`wd-card wd-side${open ? " open" : ""}`}>
       <div className="wd-brand">
         <img src="/icon.svg" alt="" width={40} height={40} />
-        <b>Petung AI</b>
+        <b>Sebut AI</b>
         <button className="wd-burger" aria-label={open ? "Tutup menu" : "Buka menu"} aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name={open ? "close" : "menu"} />
         </button>
@@ -163,8 +163,8 @@ export function Sidebar() {
             <div className="wd-pop up" role="menu">
               <p className="wd-pop-note">Belum ada akun login; dashboard ini membaca data warung yang sama dengan aplikasi.</p>
               <Link role="menuitem" href="/pengaturan" onClick={close}><Icon name="store" size={18} />Profil toko</Link>
-              <a role="menuitem" href={appUrl("/")}><Icon name="external" size={18} />Buka aplikasi Petung</a>
-              <a role="menuitem" href={appUrl("/landing")}><Icon name="home" size={18} />Halaman utama Petung</a>
+              <a role="menuitem" href={appUrl("/")}><Icon name="external" size={18} />Buka aplikasi Sebut</a>
+              <a role="menuitem" href={appUrl("/landing")}><Icon name="home" size={18} />Halaman utama Sebut</a>
             </div>
           )}
         </div>

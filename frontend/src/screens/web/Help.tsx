@@ -15,7 +15,7 @@ const FAQ: { id: string; q: string; a: React.ReactNode }[] = [
 export default function Help() {
   return (
     <>
-      <header className="wd-card wd-head"><div><h1>Bantuan</h1><p>Jawaban cepat seputar Petung AI</p></div></header>
+      <header className="wd-card wd-head"><div><h1>Bantuan</h1><p>Jawaban cepat seputar Sebut AI</p></div></header>
       <section className="wd-card wd-faq" aria-label="Pertanyaan umum">
         {FAQ.map((f) => (
           <details key={f.id} id={f.id}>
@@ -26,8 +26,8 @@ export default function Help() {
       </section>
       <section className="wd-card wd-form">
         <h2>Masih butuh bantuan?</h2>
-        <p className="wd-pop-note">Lihat panduan lengkap dan video singkat di halaman utama Petung.</p>
-        <div className="wd-actions"><a className="wd-btn" href={appUrl("/landing")}>Buka halaman Petung</a><a className="wd-btn ghost" href={appUrl("/")}>Buka aplikasi</a></div>
+        <p className="wd-pop-note">Lihat panduan lengkap dan video singkat di halaman utama Sebut.</p>
+        <div className="wd-actions"><a className="wd-btn" href={appUrl("/landing")}>Buka halaman Sebut</a><a className="wd-btn ghost" href={appUrl("/")}>Buka aplikasi</a></div>
       </section>
     </>
   );
