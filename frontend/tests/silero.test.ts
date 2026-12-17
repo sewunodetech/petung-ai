@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SileroStream } from "../src/lib/silero";
 import { VadSegmenter } from "../src/lib/vad";
+import { prepareSilero, releaseSilero, SILERO_BYTES } from "../src/lib/silero-download";
+import { readFileSync } from "node:fs";
 
 function fixture() {
   const output: Array<[number, number | undefined]> = [];
@@ -9,7 +11,7 @@ function fixture() {
   let terminated = false;
   let sent = 0;
   const worker = {
-    postMessage: () => { sent++; },
+    postMessage: (message: unknown) => { if (message instanceof Float32Array) sent++; },
     terminate: () => { terminated = true; },
     onmessage: (_event: { data: unknown }) => {},
   };
@@ -17,11 +19,48 @@ function fixture() {
     (frame, score) => output.push([frame.at, score]),
     status => statuses.push(status),
     () => worker as unknown as Worker,
+    async () => ({ wasm: new Uint8Array(0), model: new Uint8Array(0) }),
   );
   const push = (at: number) => stream.push({ at, level: 0.1, pcm: new Float32Array(512) });
   const reply = (data: unknown) => worker.onmessage({ data });
   return { stream, push, reply, statuses, output, sent: () => sent, terminated: () => terminated };
 }
+
+test("toggle preloads both files once, shares progress with an early mic and reuses buffers on restart", async t => {
+  t.after(releaseSilero);
+  const calls = t.mock.method(globalThis, "fetch", async (path: string) =>
+    new Response(readFileSync("public" + path)));
+  const progress: number[] = [];
+  const first = prepareSilero(bytes => progress.push(bytes));
+  assert.equal(calls.mock.callCount(), 2);
+  const messages: unknown[] = [];
+  const create = () => ({ postMessage: (m: unknown) => messages.push(m), terminate() {} }) as unknown as Worker;
+  const mic = new SileroStream(() => {}, () => {}, create);
+  const buffers = await first;
+  mic.stop();
+  assert.equal(progress.at(-1), SILERO_BYTES);
+  assert.ok(progress[0] > 0 && progress[0] < SILERO_BYTES);
+  const restart = new SileroStream(() => {}, () => {}, create);
+  await first;
+  restart.stop();
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(messages[0], buffers);
+  assert.equal(messages[1], buffers);
+});
+
+test("a truncated download falls back, and releasing the failed download permits retry", async t => {
+  t.after(releaseSilero);
+  const calls = t.mock.method(globalThis, "fetch", async () => new Response("partial"));
+  const download = prepareSilero(() => {});
+  const statuses: string[] = [];
+  const stream = new SileroStream(() => {}, s => statuses.push(s), () => ({ terminate() {} }) as Worker);
+  await assert.rejects(download, /Incomplete/);
+  assert.deepEqual(statuses, ["loading", "fallback"]);
+  stream.stop();
+  releaseSilero();
+  await assert.rejects(prepareSilero(() => {}), /Incomplete/);
+  assert.equal(calls.mock.callCount(), 4);
+});
 
 test("Silero uses energy during load, runs sequentially and drains pending PCM on stop", () => {
   const f = fixture();

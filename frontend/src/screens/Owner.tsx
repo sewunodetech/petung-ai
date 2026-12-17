@@ -6,6 +6,7 @@ import { Empty } from "@/components/Empty";
 import { api, type LineItem, type OwnerBatchResult, type OwnerBatchTransaction, type RecentContextTx, type Transaction } from "@/lib/api";
 import { jam, rupiah, sumItems } from "@/lib/format";
 import { useVoice } from "@/lib/useVoice";
+import { prepareSilero, releaseSilero, SILERO_BYTES } from "@/lib/silero-download";
 import { VoiceDebugOverlay } from "@/components/VoiceDebugOverlay";
 import { appendDevLog } from "@/lib/dev-log";
 import { logVoiceDebug } from "@/lib/voice-debug";
@@ -48,6 +49,23 @@ export default function Owner() {
   const [forceStaff, setForceStaff] = useState(false);
   const [noisyMode, setNoisyMode] = useState(false);
   const [silero, setSilero] = useState(false);
+  const [download, setDownload] = useState<number | "ready" | "failed">(0);
+  const [retryDownload, setRetryDownload] = useState(0);
+  useEffect(() => {
+    if (!silero) return;
+    let active = true;
+    setDownload(0);
+    void prepareSilero(bytes => {
+      if (active) setDownload(bytes);
+    }).then(
+      () => { if (active) setDownload("ready"); },
+      () => { if (active) setDownload("failed"); },
+    );
+    return () => {
+      active = false;
+      releaseSilero();
+    };
+  }, [silero, retryDownload]);
   const [list, setList] = useState<Transaction[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ items: LineItem[]; type: Transaction["type"] } | null>(null);
@@ -582,21 +600,32 @@ export default function Owner() {
           </div>
 
           <div className="noise-row">
-            <div>
+            <div style={{ flex: 1, minWidth: 0, marginRight: 12 }}>
               <div className="small bold">Silero VAD · Uji coba</div>
               <div className="small muted" role="status">
                 {!silero ? "Deteksi suara di perangkat · unduhan awal 14 MB"
-                  : !voice.listening ? "Siap dicoba saat mikrofon aktif"
+                  : download === "failed" ? "Unduhan gagal. Detektor standar tetap tersedia."
+                  : typeof download === "number" ? `Mengunduh Silero · ${Math.floor(download * 100 / SILERO_BYTES)}% (${(download / 1e6).toFixed(1)} / ${(SILERO_BYTES / 1e6).toFixed(1)} MB)`
+                  : !voice.listening ? "Silero sudah diunduh · nyalakan mikrofon"
                   : voice.engine !== "vad" ? "Silero tidak tersedia di mode ini"
                   : voice.sileroStatus === "active" ? "Silero aktif di perangkat"
                   : voice.sileroStatus === "loading" ? "Memuat Silero · detektor standar aktif"
                   : "Silero tidak tersedia · detektor standar aktif"}
               </div>
+              {silero && typeof download === "number" && (
+                <progress aria-label="Unduhan Silero" value={download} max={SILERO_BYTES}
+                  style={{ width: "100%", height: 8, accentColor: "var(--brand)" }} />
+              )}
+              {silero && download === "failed" && (
+                voice.listening ? <div className="small muted">Matikan mikrofon untuk mencoba lagi.</div>
+                  : <button type="button" className="btn btn-ghost compact-btn" onClick={() => setRetryDownload(n => n + 1)}>Coba unduh lagi</button>
+              )}
             </div>
             <button type="button" role="switch" aria-label="Silero VAD" aria-checked={silero}
               className={`switch ${silero ? "on" : ""}`}
               onClick={() => {
                 if (voice.listening) return showToast("Matikan mikrofon dulu untuk mengganti detektor.");
+                setDownload(0);
                 setSilero(!silero);
                 try { localStorage.setItem(SILERO_KEY, silero ? "0" : "1"); } catch {}
               }}

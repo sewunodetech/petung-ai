@@ -1,9 +1,10 @@
 // One outstanding 32 ms frame per worker. Each recording owns its recurrent state.
 import * as ort from "./silero-assets/ort.wasm.bundle.min.mjs";
 
-async function start() {
+async function start({ wasm, model }) {
   ort.env.wasm.numThreads = 1;
-  const session = await ort.InferenceSession.create("/silero-assets/silero_vad_v6.onnx", { executionProviders: ["wasm"] });
+  ort.env.wasm.wasmBinary = wasm;
+  const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
   const sr = new ort.Tensor("int64", [16000n]);
   let state = new ort.Tensor("float32", new Float32Array(256), [2, 1, 128]);
   const samples = new Float32Array(64 + 512);
@@ -22,4 +23,4 @@ async function start() {
   self.postMessage("ready");
 }
 
-start().catch(() => self.postMessage("failed"));
+self.onmessage = ({ data }) => start(data).catch(() => self.postMessage("failed"));

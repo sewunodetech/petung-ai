@@ -1,3 +1,5 @@
+import { prepareSilero } from "./silero-download";
+
 export type SileroStatus = "loading" | "active" | "fallback";
 type Frame = { level: number; pcm: Float32Array; at: number };
 
@@ -11,7 +13,8 @@ export class SileroStream {
   constructor(
     private readonly consume: (frame: Frame, probability?: number) => void,
     private readonly status: (value: SileroStatus) => void,
-    create = () => new Worker("/silero-worker.js", { type: "module" }),
+    create = () => new Worker("/silero-worker.js?v=2", { type: "module" }),
+    load = () => prepareSilero(() => {}),
   ) {
     this.status("loading");
     try {
@@ -29,7 +32,12 @@ export class SileroStream {
         this.consume(this.pending.shift()!, data);
         if (this.pending.length) this.send();
       };
-      this.timer = setTimeout(() => this.fail(), 30_000);
+      void load().then(buffers => {
+        if (this.worker !== worker) return;
+        // Clone instead of transferring so a mic restart can reuse both buffers.
+        worker.postMessage(buffers);
+        this.timer = setTimeout(() => this.fail(), 30_000);
+      }).catch(() => { if (this.worker === worker) this.fail(); });
     } catch {
       this.fail();
     }
