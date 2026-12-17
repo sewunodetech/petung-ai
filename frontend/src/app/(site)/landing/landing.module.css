@@ -5,7 +5,7 @@
 .page p { margin: 0; }
 
 .nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-.nav img { height: 30px; width: auto; }
+.navBrand { font-size: 26px; }
 .nav nav { display: flex; align-items: center; gap: 20px; font-size: 15px; font-weight: 700; }
 .nav nav a { color: var(--muted); text-decoration: none; }
 .nav nav a.navCta { color: #fff; background: var(--brand); padding: 8px 14px; border-radius: 999px; }

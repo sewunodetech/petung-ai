@@ -1,7 +1,7 @@
 import { Header } from "@/components/Header";
 import { DashboardLazy } from "@/components/Lazy";
 
-export const metadata = { title: "Laporan · Petung AI" };
+export const metadata = { title: "Laporan · Sebut AI" };
 
 export default function DashboardPage() {
   return (

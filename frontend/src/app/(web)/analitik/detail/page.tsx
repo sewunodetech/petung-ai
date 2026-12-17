@@ -1,6 +1,6 @@
 import { AnalyticsLazy } from "@/components/Lazy";
 
-export const metadata = { title: "Analitik · Petung AI" };
+export const metadata = { title: "Analitik · Sebut AI" };
 
 export default function AnalitikDetailPage() {
   return (

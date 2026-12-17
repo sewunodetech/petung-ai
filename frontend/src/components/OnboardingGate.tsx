@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { BrandLockup } from "./BrandLockup";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { MENU_PRESETS } from "@/lib/menu";
@@ -68,16 +69,14 @@ export function OnboardingGate() {
   return (
     <div className={`first-launch is-${stage}`} role={stage === "setup" ? "dialog" : undefined} aria-modal={stage === "setup" ? "true" : undefined} aria-labelledby={stage === "setup" ? "onboarding-title" : undefined}>
       {stage === "splash" ? (
-        <div className="splash-screen" aria-label="Petung sedang dibuka">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="splash-logo" src="/logo.svg" alt="Petung" width={218} height={72} />
+        <div className="splash-screen" aria-label="Sebut sedang dibuka">
+          <BrandLockup className="splash-logo" />
           <p>Pembukuan warung, cukup bicara.</p>
         </div>
       ) : (
         <section className="onboarding-screen">
           <div className="onboarding-brand" aria-hidden="true">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.svg" alt="" width={116} height={38} />
+            <BrandLockup />
           </div>
           <div className="onboarding-copy">
             <span className="eyebrow">Penyiapan singkat</span>

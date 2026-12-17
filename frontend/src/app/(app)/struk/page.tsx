@@ -1,7 +1,7 @@
 import { Header } from "@/components/Header";
 import { StrukLazy } from "@/components/Lazy";
 
-export const metadata = { title: "Foto Struk Belanja · Petung AI" };
+export const metadata = { title: "Foto Struk Belanja · Sebut AI" };
 
 export default function StrukPage() {
   return (

@@ -1,5 +1,5 @@
 /* Petung AI service worker: small app-shell cache, no heavy precache. */
-const VERSION = "petung-v4";
+const VERSION = "petung-v5";
 const SHELL = ["/", "/owner", "/struk", "/dashboard", "/settings", "/close", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/logo.svg"];
 
 self.addEventListener("install", (e) => {

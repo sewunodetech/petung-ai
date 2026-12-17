@@ -62,7 +62,10 @@ html { scrollbar-gutter: stable; }
 
 .top { display: grid; gap: 10px; margin-bottom: 16px; }
 .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.top-bar .logo { height: 28px; width: auto; display: block; margin-left: -4px; }
+.brand-lockup { display: inline-flex; align-items: center; gap: .25em; font-size: 28px; line-height: 1; color: #111111; }
+.brand-lockup__icon { width: 1em; height: 1em; display: block; flex: none; }
+.brand-lockup__word { font-size: .78em; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+.top-bar .brand-lockup { margin-left: -4px; }
 .top h1 { font-size: 30px; line-height: 1.1; margin: 0; font-weight: 800; letter-spacing: -0.03em; }
 .top p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
 .brand-chip { font-size: 12px; font-weight: 700; color: var(--brand-text); background: var(--brand-soft); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
@@ -308,12 +311,12 @@ html { scrollbar-gutter: stable; }
   padding: 32px; text-align: center;
 }
 .splash-screen p { margin: 0; color: var(--muted); font-size: 14px; font-weight: 700; }
-.splash-logo { width: min(218px, 68vw); height: auto; display: block; transform-origin: center; animation: splash-settle .4s ease-out both; }
+.splash-logo { font-size: min(64px, 19vw); margin: 0 auto; transform-origin: center; animation: splash-settle .4s ease-out both; }
 .onboarding-screen {
   width: min(100%, 430px); min-height: 100%; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom));
   display: grid; align-content: center; gap: 28px; background: var(--bg); animation: onboarding-enter .3s ease-out both;
 }
-.onboarding-brand img { display: block; width: 116px; height: auto; margin-left: -3px; }
+.onboarding-brand .brand-lockup { font-size: 34px; margin-left: -3px; }
 .onboarding-copy h1 { margin: 6px 0 8px; font-size: 32px; line-height: 1.08; letter-spacing: -.035em; }
 .onboarding-copy p { margin: 0; max-width: 36ch; }
 .onboarding-form { gap: 20px; }
