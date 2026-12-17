@@ -64,6 +64,28 @@ Setiap objek dalam `items` memiliki struktur berikut. Validasi aplikasi membatas
 
 Saat transaksi dibuat atau item diganti, nama dan harga item ber-`menuId` diambil dari menu terbaru (termasuk item yang baru diarsipkan agar transaksi lama/keranjang aktif tetap bisa disimpan). Untuk transaksi dengan snapshot `catalog`, nama/harga berasal dari snapshot tersebut. Setiap menu snapshot memiliki `id` unik (maksimal 100 karakter), `name` (maksimal 200), `price` integer 0–1.000.000.000, kategori menu yang valid, maksimal 50 alias nonkosong (masing-masing maksimal 100 karakter), serta `active: true`; menu nonaktif/terarsip ditolak pada snapshot. Perubahan metadata transaksi mempertahankan item dan harga historis. Server menghitung ulang `total` dengan membulatkan jumlah `qty × price` ke rupiah integer. Ringkasan memakai WIB, rumus `profit = revenue - belanjaModal - operasional`, serta mengembalikan `totals.paymentBreakdown` (`tunai`, `qris`, `other`). `staff_meal` masuk biaya operasional.
 
+### `voice_events`
+
+[voice-events.ts](frontend/src/lib/server/voice-events.ts) membuat tabel dan indeks dengan `IF NOT EXISTS` saat API pertama diakses, termasuk pada database lama dengan `schema_ready_v1`. Tidak ada impor riwayat lama atau perubahan transaksi. Next.js memakai koneksi yang sama melalui `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` di environment server atau `frontend/.env`. CLI Turso di Windows berjalan lewat WSL Ubuntu, bersifat opsional dan terpisah dari token database aplikasi. Go tidak membaca atau menyimpan riwayat.
+
+| Kolom | Tipe SQLite | Arti dan validasi |
+| --- | --- | --- |
+| `seq` | INTEGER PRIMARY KEY AUTOINCREMENT | Kursor halaman, terbaru dahulu. |
+| `device` | TEXT NOT NULL | SHA-256 dari kunci acak browser 256 bit (header `X-Voice-Key` berisi 64 digit heksadesimal kecil). |
+| `id` | TEXT NOT NULL | ID klip atau batch, 8–90 karakter alfanumerik ASCII, tanda hubung atau garis bawah. Unik bersama `device`. |
+| `created_at` | INTEGER NOT NULL | Waktu server dalam milidetik Unix, tetap saat dikoreksi. |
+| `stage` | TEXT NOT NULL | SQL CHECK `stt` untuk klip atau `batch` untuk keputusan pesanan. |
+| `status` | TEXT NOT NULL | SQL CHECK `transcribed`, `filtered`, `ignored`, `failed`, `pending`, `confirmed`, atau `duplicate`. Status saat diproses, bukan status pembayaran terkini. |
+| `payload` | TEXT NOT NULL | SQL CHECK objek JSON. String `raw` sebelum filter dan `transcript` setelah filter atau teks batch (maks. 4000 masing-masing), `summary` (1000), `interpretation` (1500), `reason` (160), `provider` (80), `vad` (24), `cut` (kosong, pause, limit, stop). `latencyMs` dan `durationMs` opsional, integer 0–3600000. `clips` berisi maksimal 100 ID klip berurutan. Teks bebas melewati `redactPii`. |
+| `correction` | TEXT NOT NULL DEFAULT '' | Teks koreksi manusia yang sudah disamarkan, wajib tidak kosong saat PATCH, maksimal 1500 karakter. |
+| `corrected_at` | INTEGER NULL | Waktu server milidetik Unix saat koreksi terakhir. |
+
+Indeks `voice_events_device(device,seq DESC)` dan `voice_events_expiry(created_at)`. Tidak ada foreign key. ID batch terhubung secara logis ke `transactions.batch_id`. Penulisan riwayat berjalan terpisah dari penyimpanan transaksi. POST berulang mempertahankan data awal, kecuali status gagal, diabaikan atau disaring bisa menjadi pending atau confirmed dengan alasan baru saat dipulihkan. PATCH hanya mengubah koreksi. Pemrosesan ulang memakai ID yang sama dan meminta tinjauan sebelum dihitung.
+
+Riwayat opsional di layar Catat, nonaktif secara default. `petung.voice.history.enabled.v1` dan `petung.voice.history.key.v1` di localStorage menyimpan pilihan dan kunci akses browser. Kunci ini memberi akses ke seluruh riwayat perangkat di origin tersebut dan tidak menggantikan autentikasi pengguna. Jangan mencatat header atau menyimpan audio. `/api/v1/voice-events` membatasi akses per kunci. GET memakai `before` eksklusif, 20 entri per halaman. GET dan POST memangkas entri berusia minimal tujuh hari di semua perangkat saat ada akses berikutnya. DELETE menghapus riwayat perangkat tanpa menghapus transaksi. Tidak ada pelatihan otomatis. Data transaksi, antrean dan log debug lokal memiliki siklus penyimpanan tersendiri.
+
+Saat riwayat aktif, klip Hands-Free menyertakan nama model Whisper bila diketahui pada `provider`. Ketika sesi VAD dihentikan, jumlah bunyi singkat yang dibuang dicatat sebagai satu ringkasan `stage=stt`, `status=filtered`, `provider=VAD` tanpa teks ucapan. Pemrosesan ulang dari riwayat dibatasi ke hari usaha aktif. Koreksi teks tetap tersedia untuk hari sebelumnya.
+
 ### `menu_items`
 
 Menyimpan menu yang dibaca API dan parser pesanan. Seluruh kolom selain primary key memiliki constraint SQL `NOT NULL`.

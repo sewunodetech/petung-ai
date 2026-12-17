@@ -11,6 +11,7 @@ export function pickRecorderMime(isSupported: (type: string) => boolean = (t) =>
 }
 
 const PRE_ROLL_MS = 350;
+export const clipInfo = new WeakMap<Blob, { durationMs: number; cut: "pause" | "limit" | "stop" }>();
 
 /** Remove only near-digital silence at clip edges, never pauses between words.
  * Peak below -70 dBFS is far below the VAD threshold, preserving quiet syllables. */
@@ -100,6 +101,7 @@ const DEFAULT_MAX_RESUME_ATTEMPTS = 3;
 
 export interface VadRecorderOptions {
   onSilero?: (status: SileroStatus) => void;
+  onNoiseDiscarded?: () => void;
   onUtterance: (audio: Blob) => void;
   onSpeechStart?: () => void;
   onSpeechEnd?: () => void;
@@ -491,22 +493,25 @@ export class VadRecorder {
     }
     if (event?.type === "utterance-end") {
       this.o.onDebug?.(`utterance end ${event.speechMs}ms speech${event.forced ? " (max length)" : ""}`);
-      this.emitPcmUtterance();
+      this.emitPcmUtterance(event.forced ? "limit" : "pause");
       this.notifySpeechEnd();
     } else if (event?.type === "noise-discarded") {
+      this.o.onNoiseDiscarded?.();
       this.segmentHasSpeech = false;
       this.speechChunks = [];
       this.notifySpeechEnd();
     }
   }
 
-  private emitPcmUtterance() {
+  private emitPcmUtterance(cut: "pause" | "limit" | "stop" = "stop") {
     const chunks = trimSilentFrames(this.speechChunks);
     this.speechChunks = [];
     this.segmentHasSpeech = false;
     if (!chunks.length) return;
     const wav = encodeWavBytes(chunks, this.sampleRate);
-    this.o.onUtterance(new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" }));
+    const audio = new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" });
+    clipInfo.set(audio, { cut, durationMs: Math.round((audio.size - 44) * 500 / this.sampleRate) });
+    this.o.onUtterance(audio);
   }
 
   /** Ends capture; a pending utterance is emitted before resolving. */
@@ -562,8 +567,9 @@ export class VadRecorder {
       this.speechActive = false;
       void this.roll(true, () => {
         if (this.speechGeneration === gen) this.o.onSpeechEnd?.();
-      });
+      }, event.forced);
     } else if (event?.type === "noise-discarded") {
+      this.o.onNoiseDiscarded?.();
       this.segmentHasSpeech = false;
       this.notifySpeechEnd();
       void this.roll(false);
@@ -572,8 +578,8 @@ export class VadRecorder {
     }
   }
 
-  private async roll(keep: boolean, onAfterUtterance?: () => void) {
-    const done = this.endSegment(keep, onAfterUtterance);
+  private async roll(keep: boolean, onAfterUtterance?: () => void, forced = false) {
+    const done = this.endSegment(keep, onAfterUtterance, forced);
     this.pendingSegments.add(done);
     try {
       if (this.running) this.startSegment();
@@ -592,8 +598,9 @@ export class VadRecorder {
     recorder.start();
   }
 
-  private endSegment(keep: boolean, onAfterUtterance?: () => void) {
+  private endSegment(keep: boolean, onAfterUtterance?: () => void, forced = false) {
     const recorder = this.recorder;
+    const durationMs = Math.max(0, Date.now() - this.segmentStart);
     this.recorder = null;
     if (!recorder || recorder.state === "inactive") {
       onAfterUtterance?.();
@@ -603,7 +610,11 @@ export class VadRecorder {
       const chunks: Blob[] = [];
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
       recorder.onstop = () => {
-        if (keep && chunks.length) this.o.onUtterance(new Blob(chunks, { type: recorder.mimeType || this.mime || "audio/webm" }));
+        if (keep && chunks.length) {
+          const audio = new Blob(chunks, { type: recorder.mimeType || this.mime || "audio/webm" });
+          clipInfo.set(audio, { durationMs, cut: forced ? "limit" : onAfterUtterance ? "pause" : "stop" });
+          this.o.onUtterance(audio);
+        }
         onAfterUtterance?.();
         resolve();
       };

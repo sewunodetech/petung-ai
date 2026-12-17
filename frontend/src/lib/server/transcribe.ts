@@ -4,6 +4,7 @@ import { ApiError, readBytes } from "./http";
 
 import type { Env, TranscribeProvider, TranscriptionError, WhisperSegment } from "./transcription/port";
 import { transcribe, transcriptionPlan } from "./transcription/service";
+import { GROQ_MODEL, OPENROUTER_MODEL } from "./transcription/adapters";
 
 export { GROQ_MODEL, GROQ_PROMPT, GROQ_URL } from "./transcription/adapters";
 export { resolveProvider } from "./transcription/service";
@@ -98,6 +99,7 @@ export function filterVerboseSegments(segments: WhisperSegment[]): {
   const noSpeechProbs: number[] = [];
   let droppedSegments = 0;
   let uncertainDrop = false;
+  let uncertainSpeech = false;
 
   for (const seg of segments) {
     const segText = typeof seg.text === "string" ? seg.text.trim() : "";
@@ -106,13 +108,16 @@ export function filterVerboseSegments(segments: WhisperSegment[]): {
     const logprob = typeof seg.avg_logprob === "number" && Number.isFinite(seg.avg_logprob) ? seg.avg_logprob : 0;
     const comp = typeof seg.compression_ratio === "number" && Number.isFinite(seg.compression_ratio) ? seg.compression_ratio : 1;
 
-    // Reject clear music / silence / noise hallucinations & rhythm loops
-    if (noSpeech >= 0.6 || logprob < -1.0 || comp > 2.4 || /[♪♫♬]/.test(segText)) {
+    // Rescue borderline segments only with supporting acoustic evidence.
+    const words = segText.replace(/[♪♫♬]+/g, " ").replace(/\s+/g, " ").trim();
+    const supported = Number.isFinite(seg.avg_logprob) && logprob >= -0.65;
+    if (!words || noSpeech >= 0.85 || (noSpeech >= 0.6 && !supported) || logprob < -1.0 || comp > 2.4) {
       droppedSegments++;
       if (!harmlessClip(segText)) uncertainDrop = true;
       continue;
     }
-    keptTexts.push(segText);
+    if (/[♪♫♬]/.test(segText)) uncertainSpeech = true;
+    keptTexts.push(words);
     if (typeof seg.avg_logprob === "number" && Number.isFinite(seg.avg_logprob)) logprobs.push(logprob);
     if (typeof seg.no_speech_prob === "number" && Number.isFinite(seg.no_speech_prob)) noSpeechProbs.push(noSpeech);
   }
@@ -121,7 +126,7 @@ export function filterVerboseSegments(segments: WhisperSegment[]): {
   const noSpeechProb = noSpeechProbs.length ? Math.round((Math.max(...noSpeechProbs)) * 100) / 100 : undefined;
   // Borderline acoustic confidence (heavy music/noise) flags the result for quick owner check.
   const lowConfidence = Boolean(
-    (uncertainDrop && keptTexts.length > 0)
+    uncertainSpeech || (uncertainDrop && keptTexts.length > 0)
     || (avgLogprob !== undefined && avgLogprob < -0.65)
     || (noSpeechProb !== undefined && noSpeechProb >= 0.42),
   );
@@ -186,11 +191,16 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
     const raw = data.text.trim();
     const segStats = Array.isArray(data?.segments) && data.segments.length ? filterVerboseSegments(data.segments) : null;
     const sourceText = segStats ? segStats.text : raw;
-    const text = cleanTranscript(redactPii(sourceText));
+    const echo = /^menu warung:/i.test(customPrompt) && normalized(sourceText) === normalized(customPrompt);
+    const text = echo ? "" : cleanTranscript(redactPii(sourceText));
     const snippets = [raw, ...(data.segments ?? []).map(s => typeof s.text === "string" ? s.text.trim() : "")].filter(Boolean);
     const ignored = !text && snippets.length > 0 && snippets.every(harmlessClip);
     return json({
       text,
+      ...(form.get("includeRaw") === "1" ? {
+        raw: redactPii(raw).slice(0, 4000),
+        model: usedProvider === "openrouter" ? OPENROUTER_MODEL : usedProvider === "groq" ? GROQ_MODEL : undefined,
+      } : {}),
       ...(ignored ? { ignored: true } : {}),
       ...(raw && !text ? { dropped: redactPii(raw).slice(0, 200) } : {}),
       ...(segStats?.lowConfidence ? { lowConfidence: true } : {}),

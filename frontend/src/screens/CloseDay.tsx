@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { VoiceReviewCard } from "@/components/VoiceReviewCard";
+import { HISTORY_REVIEW } from "@/lib/voice-batches";
 import { useToast } from "@/components/Toast";
 import { api, type MenuItem, type Transaction } from "@/lib/api";
 import {
@@ -75,7 +76,7 @@ export default function CloseDay() {
     try {
       const updated = new Map<string, Transaction>();
       for (const tx of pending) {
-        if (!tx.items.length) continue;
+        if (!tx.items.length || tx.unmatched?.includes(HISTORY_REVIEW)) continue;
         const next = await api.updateTransaction(tx.id, { reviewStatus: "confirmed", unmatched: [] });
         updated.set(next.id, next);
       }
@@ -90,6 +91,11 @@ export default function CloseDay() {
 
   const doConfirm = async () => {
     if (!draft || !profile) return;
+    if (pending.some(tx => tx.unmatched?.includes(HISTORY_REVIEW))) {
+      setConfirming(false);
+      setError("Periksa koreksi riwayat suara satu per satu sebelum menutup hari.");
+      return;
+    }
     try {
       let currentTxs = transactions;
       if (pending.length) {

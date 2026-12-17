@@ -179,7 +179,9 @@ export interface PetungApi {
   createStore(input: StoreInput): Promise<Store>;
   updateStore(id: string, input: StoreInput): Promise<Store>;
   saveProfile(profile: Omit<StoreProfileDTO, "updatedAt">): Promise<StoreProfileDTO>;
-  transcribe(audio: Blob, options?: { hint?: string; signal?: AbortSignal }): Promise<TranscribeResult>;
+  transcribe(audio: Blob, options?: { hint?: string; signal?: AbortSignal; observe?: (result: {
+    raw: string; text: string; provider?: string; latencyMs: number; droppedSegments?: number; lowConfidence?: boolean;
+  }) => void }): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
   summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[]; recentTransactions?: RecentContextTx[] }): Promise<OwnerBatchResult>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;

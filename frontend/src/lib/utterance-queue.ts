@@ -4,10 +4,10 @@
  * a 429 waits for Retry-After before that retry.
  */
 
-export interface UploadResult { text: string; latencyMs: number; attempts: number; provider?: string; lowConfidence?: boolean }
+export interface UploadResult { text: string; latencyMs: number; attempts: number; provider?: string; lowConfidence?: boolean; clipId?: string }
 
 interface QueueOptions {
-  transcribe: (audio: Blob, signal: AbortSignal) => Promise<{ text: string; ignored?: boolean; provider?: string; fallback?: boolean; lowConfidence?: boolean }>;
+  transcribe: (audio: Blob, signal: AbortSignal) => Promise<{ text: string; ignored?: boolean; provider?: string; fallback?: boolean; lowConfidence?: boolean; clipId?: string }>;
   onText: (text: string, result: UploadResult) => void;
   /** Delivered in recording order, only after a clip has no usable result. */
   onMissingClip?: () => void;
@@ -142,7 +142,7 @@ export class UtteranceQueue {
         this.o.onDebug?.(`upload #${n} ok ${latencyMs}ms via ${res.provider ?? "?"}${res.fallback ? " (fallback)" : ""} "${res.text.slice(0, 40)}"`);
         const text = res.text.trim();
         if (!text && res.ignored) return "ignored";
-        return text ? { text, result: { text, latencyMs, attempts: attempt, provider: res.provider, ...(res.lowConfidence ? { lowConfidence: true } : {}) } } : null;
+        return text ? { text, result: { text, latencyMs, attempts: attempt, provider: res.provider, ...(res.clipId ? { clipId: res.clipId } : {}), ...(res.lowConfidence ? { lowConfidence: true } : {}) } } : null;
       } catch (cause) {
         const error = cause as Error & { status?: number; retryAfterMs?: number };
         if (this.closed) return null;

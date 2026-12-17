@@ -8,6 +8,7 @@ interface SessionOptions {
   continuous: boolean;
   noisyMode: boolean;
   onSilero?: VadRecorderOptions["onSilero"];
+  onNoiseDiscarded?: () => void;
   queue: Omit<QueueOptions, "onPending">;
   onHold: (held: boolean) => void;
   onPending: (count: number) => void;
@@ -57,6 +58,7 @@ export class VadSession {
     const recorder = create({
       noisyMode: o.noisyMode,
       onSilero: o.onSilero,
+      onNoiseDiscarded: o.onNoiseDiscarded,
       onDebug: o.queue.onDebug,
       onLevel: o.onLevel,
       onSpeechStart: () => {

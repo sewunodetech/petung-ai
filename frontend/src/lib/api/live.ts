@@ -95,6 +95,7 @@ export const liveApi: PetungApi = {
     const started = Date.now();
     const fd = new FormData();
     fd.append("audio", audio, audioName(audio.type));
+    if (options?.observe) fd.append("includeRaw", "1");
     if (options?.hint?.trim()) fd.append("prompt", options.hint.trim().slice(0, 600));
     let res: Response;
     const controller = options?.signal ? undefined : new AbortController();
@@ -116,6 +117,8 @@ export const liveApi: PetungApi = {
     const latencyMs = Date.now() - started;
     const body = await res.json().catch(() => null).finally(() => clearTimeout(timer)) as {
       text?: unknown;
+      raw?: string;
+      model?: string;
       ignored?: boolean;
       dropped?: string;
       lowConfidence?: boolean;
@@ -142,6 +145,12 @@ export const liveApi: PetungApi = {
         outcome: "Server transkripsi mengembalikan error",
       });
       throw error;
+    }
+    if (options?.observe) {
+      const text = typeof body?.text === "string" ? body.text : "";
+      options.observe({ raw: body?.raw ?? body?.dropped ?? text, text,
+        provider: [body?.provider, body?.model].filter(Boolean).join(" · "),
+        latencyMs, droppedSegments: body?.droppedSegments, lowConfidence: body?.lowConfidence });
     }
     if (typeof body?.text !== "string" || !body.text.trim()) {
       appendDevLog({

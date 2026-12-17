@@ -22,6 +22,9 @@ export function adaptiveQuietMs(transcript: string, baseMs = QUIET_MS): number {
 }
 
 export interface TranscriptBatch {
+  clips?: string[];
+  fromHistory?: boolean;
+  typed?: boolean;
   id: string;
   transcript: string;
   createdAt: string;
@@ -103,6 +106,7 @@ export class TranscriptBatcher {
   private readonly onDeadline: (deadlineMs: number | null) => void;
   private readonly debug: (event: string) => void;
   private fragments: string[] = [];
+  private clips: string[] = [];
   private lowConfidence = false;
   private incomplete = false;
   private timer: Timer | null = null;
@@ -135,11 +139,12 @@ export class TranscriptBatcher {
     this.schedule();
   }
 
-  addFinal(text: string, lowConfidence = false) {
+  addFinal(text: string, lowConfidence = false, clipId?: string) {
     if (this.disposed) return;
     const clean = cleanSpeech(text);
     if (!clean) return;
     this.fragments.push(clean);
+    if (clipId) this.clips.push(clipId);
     if (lowConfidence) this.lowConfidence = true;
     this.armMaxTimer();
     if (this.maxChars && this.bufferedChars() >= this.maxChars) {
@@ -154,11 +159,12 @@ export class TranscriptBatcher {
    * Text recovered from an ended or stalled session (not new speech): buffer it
    * without moving the quiet deadline; arm the timer only if none is running.
    */
-  addRecovered(text: string) {
+  addRecovered(text: string, clipId?: string) {
     if (this.disposed) return;
     const clean = cleanSpeech(text);
     if (!clean) return;
     this.fragments.push(clean);
+    if (clipId) this.clips.push(clipId);
     this.armMaxTimer();
     if (this.maxChars && this.bufferedChars() >= this.maxChars) {
       if (this.held) this.limitReached = true;
@@ -210,11 +216,13 @@ export class TranscriptBatcher {
     this.lowConfidence = false;
     const batch: TranscriptBatch = {
       id: this.makeId(),
+      ...(this.clips.length ? { clips: this.clips.slice(0, 100) } : {}),
       transcript,
       createdAt: new Date(this.now()).toISOString(),
       ...(lowConfidence ? { lowConfidence: true } : {}),
       ...(incomplete ? { incomplete: true } : {}),
     };
+    this.clips = [];
     this.onBatch(batch);
     return batch;
   }
@@ -225,6 +233,7 @@ export class TranscriptBatcher {
 
   dispose() {
     this.disposed = true;
+    this.clips = [];
     this.fragments = [];
     this.lowConfidence = false;
     this.cancelTimers();

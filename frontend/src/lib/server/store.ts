@@ -15,7 +15,7 @@ const idPattern = /^[a-f0-9]{32}$/;
 // Local SQLite uses a synchronous driver. Serialize writes so a waiting lock
 // cannot block the event loop while another request is committing its transaction.
 let pendingWrites: Promise<unknown> = Promise.resolve();
-function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
+export function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
   const result = pendingWrites.then(work);
   pendingWrites = result.catch(() => undefined);
   return result;

@@ -1,4 +1,5 @@
 "use client";
+import { HISTORY_REVIEW } from "@/lib/voice-batches";
 
 import { useEffect, useState } from "react";
 import { api, type LineItem, type MenuItem, type Transaction } from "@/lib/api";
@@ -149,7 +150,7 @@ export function VoiceReviewCard({ transaction, catalog, onSaved }: {
             setItems((current) => [...current, { menuId: menu.id, name: menu.name, price: menu.price, qty: 1 }]);
           }}>+ Pilih menu</button>
           <button className="btn btn-ghost compact-btn" type="button" onClick={() => {
-            const guess = transaction.unmatched?.[0] ?? "";
+              const guess = transaction.unmatched?.find(word => word !== HISTORY_REVIEW) ?? "";
             setItems((current) => [...current, { name: guess, price: 0, qty: 1 }]);
           }}>+ Item bebas</button>
         </div>

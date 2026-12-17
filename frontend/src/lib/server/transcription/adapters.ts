@@ -42,7 +42,12 @@ export function whisperAdapter(provider: keyof typeof whisperEndpoints, key: str
       body.append("language", "id");
       body.append("response_format", "verbose_json");
       body.append("temperature", "0");
-      body.append("prompt", prompt || GROQ_PROMPT);
+      const vocabulary = prompt || GROQ_PROMPT;
+      if (provider === "openrouter") {
+        body.append("provider", JSON.stringify({ options: { groq: { prompt: vocabulary } } }));
+      } else {
+        body.append("prompt", vocabulary);
+      }
       return decode(await fetcher(url, {
         method: "POST", body, redirect: "error", headers: { Authorization: `Bearer ${key}` },
         signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),

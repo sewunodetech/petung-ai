@@ -6,9 +6,10 @@ import type { TranscriptBatch } from "./transcript-batcher";
 const KEY = "petung.voice.batches.v1";
 
 export const INCOMPLETE_SPEECH = "Sebagian ucapan tidak terbaca. Cek menu, jumlah, dan pembayaran.";
+export const HISTORY_REVIEW = "Koreksi riwayat suara";
 
 export function voiceReview(batch: TranscriptBatch, unmatched: string[]) {
-  const warning = batch.incomplete ? INCOMPLETE_SPEECH
+  const warning = batch.fromHistory ? HISTORY_REVIEW : batch.incomplete ? INCOMPLETE_SPEECH
     : batch.lowConfidence && !unmatched.length ? "Suara berisik / cek ulang jumlah" : undefined;
   const reasons = warning ? [warning, ...unmatched].slice(0, 100) : unmatched;
   return reasons.length

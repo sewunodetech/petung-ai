@@ -14,12 +14,14 @@ import { OrderLines, mergeItems } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { LoadMore, usePaged } from "@/components/LoadMore";
 import { VoiceReviewCard } from "@/components/VoiceReviewCard";
+import { VoiceHistory } from "@/components/VoiceHistory";
+import { logVoiceEvent, type VoiceEvent } from "@/lib/voice-events";
 import { businessDateForInstant, businessDayWindow, needsVoiceReview } from "@/lib/closing";
 import { getActiveCatalog, getStoreProfile, hydrateCatalogFromServer, subscribeStore } from "@/lib/store";
 import { parseOrderText } from "@/lib/parse";
 import { isPureChatter } from "@/lib/unmatched";
 import { QUIET_SECONDS, TranscriptBatcher, type TranscriptBatch } from "@/lib/transcript-batcher";
-import { INCOMPLETE_SPEECH, loadVoiceBatches, saveVoiceBatches, voiceReview, type VoiceBatchRecord } from "@/lib/voice-batches";
+import { HISTORY_REVIEW, INCOMPLETE_SPEECH, loadVoiceBatches, saveVoiceBatches, voiceReview, type VoiceBatchRecord } from "@/lib/voice-batches";
 
 const SAMPLES = [
   "nasi dua rendang satu ayam pop satu es teh dua",
@@ -124,8 +126,18 @@ export default function Owner() {
     const batch = batchesRef.current.find((item) => item.id === batchId);
     if (!batch || batch.status === "ready") return;
     processingRef.current.add(batchId);
+    const began = Date.now();
+    let provider = "";
+    let summary = "";
+    let interpretation = "";
+    const record = (status: VoiceEvent["status"], reason: string) => {
+      if (batch.typed) return;
+      logVoiceEvent({ id: batchId, stage: "batch", status, reason, provider, summary, interpretation,
+        transcript: batch.transcript.slice(0, 4000), clips: batch.clips, latencyMs: Date.now() - began });
+    };
     // 0ms pre-filter: skip pure ambient chatter ("permisi", "makasih", "hahaha") without calling LLM.
     if (!batch.incomplete && isPureChatter(batch.transcript)) {
+      record("ignored", "Obrolan atau sapaan");
       logVoiceDebug(`skip pure chatter (${batch.transcript.length} chars)`);
       appendDevLog({
         stage: "ai",
@@ -169,7 +181,7 @@ export default function Owner() {
           batchId,
           text: batch.transcript,
           catalog: activeCatalog,
-          ...(recentTransactions.length ? { recentTransactions } : {}),
+          ...(recentTransactions.length && !batch.fromHistory ? { recentTransactions } : {}),
         });
         logVoiceDebug(`summarize ok ${Date.now() - started}ms, ${result.items.length} items, ${result.unmatched.length} unmatched${result.duplicateOfId ? `, dup=${result.duplicateOfId}` : ""}`);
       } catch (aiError) {
@@ -179,6 +191,12 @@ export default function Owner() {
         usedLocalFallback = true;
       }
       const latencyMs = Date.now() - started;
+      provider = usedLocalFallback ? "parser lokal" : "LLM";
+      summary = result.summary.slice(0, 1000);
+      interpretation = (result.transactions?.length ? result.transactions : [result]).map(tx =>
+        [tx.kind, ...tx.items.map(item => `${item.name} ×${item.qty}`), tx.paymentMethod,
+          ...tx.unmatched.map(word => `? ${word}`)].filter(Boolean).join(" · ")
+      ).join(" / ").slice(0, 1500);
       const aiSnapshot = {
         summary: result.summary,
         kind: result.kind,
@@ -195,13 +213,14 @@ export default function Owner() {
 
       // Cross-batch handover/payment confirmation of a recent order: never double-count; update paymentMethod if newly spoken.
       if (result.duplicateOfId) {
-        if (batch.incomplete) throw new Error(INCOMPLETE_SPEECH);
+        if (batch.incomplete || batch.fromHistory || batch.lowConfidence) throw new Error(INCOMPLETE_SPEECH);
         const target = listRef.current.find((tx) => tx.id === result.duplicateOfId);
         if (target && result.paymentMethod && target.paymentMethod !== result.paymentMethod) {
           const updated = await api.updateTransaction(target.id, { paymentMethod: result.paymentMethod });
           setList((current) => current.map((item) => item.id === updated.id ? updated : item));
           showToast(`Pembayaran dicatat: ${result.paymentMethod === "qris" ? "QRIS" : "Tunai"}`);
         }
+        record("duplicate", "Konfirmasi transaksi sebelumnya");
         appendDevLog({
           stage: "ai",
           screen: "catat",
@@ -233,6 +252,7 @@ export default function Owner() {
       if (!savable.length) {
         if (batch.incomplete) throw new Error(INCOMPLETE_SPEECH);
         if (!result.unmatched.length) {
+          record("ignored", "Tidak dikenali sebagai pesanan");
           appendDevLog({
             stage: "ai",
             screen: "catat",
@@ -290,6 +310,7 @@ export default function Owner() {
       } : item));
 
       const pendingCount = created.filter((tx) => tx.reviewStatus === "pending").length;
+      record(pendingCount ? "pending" : "confirmed", replayed ? "Sudah tersimpan" : batch.fromHistory ? "Koreksi riwayat suara" : "Pesanan tersimpan");
       const totalSaved = created.reduce((sum, tx) => sum + tx.total, 0);
       appendDevLog({
         stage: "ai",
@@ -317,6 +338,7 @@ export default function Owner() {
       }
     } catch (cause) {
       const message = (cause as Error).message || "Gagal memproses batch";
+      record("failed", batch.incomplete ? "Ucapan terputus" : "Belum berhasil dicatat");
       logVoiceDebug(`batch failed: ${message}`);
       showToast(message);
       commitBatches((current) => current.map((item) => item.id === batchId ? {
@@ -365,8 +387,8 @@ export default function Owner() {
     noisyMode,
     silero,
     onFinal: (text, recovered, meta) => recovered
-      ? batcherRef.current?.addRecovered(text)
-      : batcherRef.current?.addFinal(text, meta?.lowConfidence),
+      ? batcherRef.current?.addRecovered(text, meta?.clipId)
+      : batcherRef.current?.addFinal(text, meta?.lowConfidence, meta?.clipId),
     onSpeechActivity: () => batcherRef.current?.activity(),
     onHold: (held) => batcherRef.current?.setHeld(held),
     onMissingClip: () => batcherRef.current?.markMissingClip(),
@@ -403,7 +425,7 @@ export default function Owner() {
     const transcript = typed.trim();
     if (!transcript) return;
     const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `batch-${Date.now().toString(36)}`;
-    enqueueBatch({ id, transcript, createdAt: new Date().toISOString() });
+    enqueueBatch({ id, transcript, createdAt: new Date().toISOString(), typed: true });
     setTyped("");
   };
 
@@ -422,6 +444,8 @@ export default function Owner() {
           reviewStatus: "pending", batchSummary: "Pilih menu manual",
         }],
       });
+      if (!batch.typed) logVoiceEvent({ id: batch.id, stage: "batch", status: "pending", reason: "Pilihan manual",
+        transcript: batch.transcript.slice(0, 4000), clips: batch.clips });
       setList(current => [...transactions.filter(tx => !current.some(item => item.id === tx.id)), ...current]);
       commitBatches(current => current.map(item => item.id === batch.id ? {
         ...item, status: "ready", transactionId: transactions[0].id, error: undefined,
@@ -452,7 +476,7 @@ export default function Owner() {
     let ok = 0;
     try {
       for (const tx of reviews) {
-        if (!tx.items.length) continue;
+        if (!tx.items.length || tx.unmatched?.includes(HISTORY_REVIEW)) continue;
         const next = await api.updateTransaction(tx.id, {
           reviewStatus: "confirmed",
           unmatched: [],
@@ -460,7 +484,7 @@ export default function Owner() {
         setList((current) => current.map((item) => item.id === next.id ? next : item));
         ok++;
       }
-      showToast(`${ok} catatan langsung dikonfirmasi!`);
+      showToast(`${ok} catatan dikonfirmasi.${ok < reviews.length ? " Periksa sisanya satu per satu." : ""}`);
     } catch (cause) {
       showToast((cause as Error).message || "Sebagian gagal dikonfirmasi");
     } finally {
@@ -640,6 +664,20 @@ export default function Owner() {
           )}
         </section>
 
+        <VoiceHistory listening={voice.listening} onReplay={(entry, transcript) => {
+          const profile = getStoreProfile();
+          if (businessDateForInstant(new Date(entry.createdAt), profile) !== businessDateForInstant(new Date(), profile)) {
+            showToast("Teks tersimpan. Hanya pesanan hari usaha ini yang bisa diproses ulang.");
+            return;
+          }
+          if (processingRef.current.has(entry.id) || batchesRef.current.some(b => b.id === entry.id && b.status === "ready")) {
+            showToast("Ucapan sudah dicatat atau sedang diproses.");
+            return;
+          }
+          enqueueBatch({ id: entry.id, transcript, createdAt: new Date(entry.createdAt).toISOString(),
+            clips: entry.clips, fromHistory: true, lowConfidence: true });
+          showToast("Koreksi diproses untuk ditinjau.");
+        }} />
         <section className="card stack owner-type-card">
           <form className="type-row owner-type-row" onSubmit={(event) => { event.preventDefault(); submitTyped(); }}>
             <label className="sr-only" htmlFor="owner-transcript">Ketik ucapan penjualan</label>

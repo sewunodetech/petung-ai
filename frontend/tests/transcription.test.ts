@@ -2,6 +2,44 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { filterVerboseSegments, handleTranscribe, resolveProvider } from "../src/lib/server/transcribe";
 import { OPENROUTER_URL } from "../src/lib/server/transcription/adapters";
+import { buildWhisperPrompt, SEED_MENU } from "../src/lib/menu";
+import { reviewMenuSpeech } from "../src/lib/voice-menu";
+
+test("hands-free suggests unique active dishes while preserving quantities and payment", () => {
+  const corrected = reviewMenuSpeech("Nasi 2 tel uda satu ester dua bayar QRIS", SEED_MENU);
+  assert.equal(corrected.text, "Nasi 2 Telur Dadar satu Es Teh dua bayar QRIS");
+  assert.match(corrected.notice!, /tel uda/);
+  for (const phrase of ["telur balado", "telur", "tel udah", "Bu Ester dua", "telur dadar batal"]) {
+    assert.deepEqual(reviewMenuSpeech(phrase, SEED_MENU), { text: phrase, notice: null });
+  }
+  const egg = SEED_MENU.find(item => item.id === "telur-dadar")!;
+  for (const catalog of [[{ ...egg, active: false }], [egg, { ...egg, id: "other" }],
+    [egg, { ...egg, id: "other", name: "Lain", aliases: ["Tel Uda"] }]]) {
+    assert.equal(reviewMenuSpeech("tel uda", catalog).notice, null);
+  }
+});
+
+test("vocabulary includes active aliases and protects against the model echoing the hint", async () => {
+  const hint = buildWhisperPrompt([...SEED_MENU, { ...SEED_MENU[0], name: "Arsip", active: false }]);
+  assert.match(hint, /telor dadar/i);
+  assert.match(hint, /QRIS/);
+  assert.doesNotMatch(hint, /Arsip/);
+  assert.ok(hint.length <= 580);
+  const body = await request().formData();
+  body.set("prompt", hint);
+  const res = await handleTranscribe(new Request("http://localhost/api/v1/transcribe", { method: "POST", body }), env,
+    async () => Response.json({ text: hint }));
+  assert.equal((await res.json()).text, "");
+});
+
+test("retain plausible speech with noise for review but discard unsupported silence", () => {
+  for (const segment of [{ text: "♪ telur dadar satu" }, { text: "telur dadar satu", no_speech_prob: 0.62, avg_logprob: -0.35 }]) {
+    const result = filterVerboseSegments([segment]);
+    assert.equal(result.text, "telur dadar satu");
+    assert.equal(result.lowConfidence, true);
+  }
+  assert.equal(filterVerboseSegments([{ text: "telur dadar", no_speech_prob: 0.8, avg_logprob: -1.2 }]).text, "");
+});
 
 function request() {
   const body = new FormData();
@@ -21,7 +59,7 @@ test("OpenRouter uses the server key and Whisper multipart contract; confidence 
     assert.equal((body.get("file") as File).name, "clip.wav");
     assert.equal(body.get("model"), "openai/whisper-large-v3-turbo");
     assert.equal(body.get("language"), "id");
-    assert.equal(body.get("prompt"), "rendang es teh");
+    assert.deepEqual(JSON.parse(String(body.get("provider"))), { options: { groq: { prompt: "rendang es teh" } } });
     assert.equal(body.get("response_format"), "verbose_json");
     return Response.json({ text: "musik dua", segments: [
       { text: "musik", no_speech_prob: 0.8 }, { text: "dua", avg_logprob: -0.7 },

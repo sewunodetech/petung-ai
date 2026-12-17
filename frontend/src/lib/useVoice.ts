@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { buildWhisperPrompt } from "./menu";
+import { reviewMenuSpeech } from "./voice-menu";
+import { eventId, historyEnabled, logVoiceEvent } from "./voice-events";
 import { getActiveCatalog } from "./store";
 import { LiveTranscript } from "./transcript-batcher";
 import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState, type SRCtor } from "./continuous-recognition";
 import { recordVoiceDebug, updateVadDebug, voiceDebugEnabled } from "./voice-debug";
-import { canRecordUtterances } from "./vad-recorder";
+import { canRecordUtterances, clipInfo } from "./vad-recorder";
 import { VadSession } from "./vad-session";
 import type { SileroStatus } from "./silero";
 
@@ -33,7 +35,7 @@ interface VoiceOptions {
   /** Optimize mic capture for loud music / busy street warungs (disables AGC, stricter VAD). */
   noisyMode?: boolean;
   silero?: boolean;
-  onFinal: (text: string, recovered?: boolean, meta?: { lowConfidence?: boolean }) => void;
+  onFinal: (text: string, recovered?: boolean, meta?: { lowConfidence?: boolean; clipId?: string }) => void;
   onSpeechActivity?: () => void;
   onHold?: (held: boolean) => void;
   onMissingClip?: () => void;
@@ -104,7 +106,12 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       },
       onFinal: (text, recovered) => {
         if (session !== sessionRef.current) return;
-        finalCb.current(text, recovered);
+        if (continuous && historyEnabled()) {
+          const clipId = eventId();
+          logVoiceEvent({ id: clipId, stage: "stt", status: "transcribed", provider: "Web Speech",
+            raw: text.slice(0, 4000), transcript: text.slice(0, 4000), reason: recovered ? "Teks sementara dipulihkan" : "" });
+          finalCb.current(text, recovered, { clipId });
+        } else finalCb.current(text, recovered);
       },
       onActivity: () => { if (session === sessionRef.current) activityCb.current?.(); },
       onState: (state) => {
@@ -176,6 +183,8 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
   const startVad = useCallback(async (session: number) => {
     const current = () => mountedRef.current && sessionRef.current === session;
     let utterances = 0;
+    let detector = "energy";
+    let discarded = 0;
     let closing: Promise<void> | undefined;
     const finish = (browser?: SRCtor) => {
       if (!browser) wantRef.current = false;
@@ -184,6 +193,10 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       setListening(Boolean(browser));
       closing = capture.stop().then(() => {
         if (!current()) return;
+        if (continuous && discarded && historyEnabled()) logVoiceEvent({
+          id: eventId(), stage: "stt", status: "filtered", provider: "VAD",
+          reason: `${discarded} bunyi singkat disaring sebelum transkripsi selama sesi`,
+        });
         vadRef.current = null;
         finishVadRef.current = null;
         if (browser && wantRef.current) {
@@ -200,7 +213,11 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
     updateVadDebug({ engine: "vad", utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null });
     const capture = new VadSession({
       continuous, noisyMode,
-      onSilero: silero ? (value) => { if (current()) setSileroStatus(value); } : undefined,
+      onNoiseDiscarded: () => { discarded++; },
+      onSilero: silero ? (value) => {
+        detector = value === "active" ? "silero" : "energy";
+        if (current()) setSileroStatus(value);
+      } : undefined,
       onLevel: voiceDebugEnabled() ? (level) => updateVadDebug({ level }) : undefined,
       onClip: () => { if (current()) updateVadDebug({ utterances: ++utterances }); },
       onHold: (held) => { if (current()) holdCb.current?.(held); },
@@ -221,26 +238,43 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
         maxAttempts: 3,
         deadlineMs: continuous ? 20_000 : 120_000,
         onMissingClip: () => { if (current()) missingCb.current?.(); },
-        transcribe: (audio, signal) => {
+        transcribe: async (audio, signal) => {
           const hint = buildWhisperPrompt(getActiveCatalog());
-          return api.transcribe(audio, { hint, signal });
+          if (!continuous || !historyEnabled()) return api.transcribe(audio, { hint, signal });
+          const clipId = eventId();
+          const vad = detector;
+          const result = await api.transcribe(audio, { hint, signal, observe: clip => {
+            logVoiceEvent({
+              id: clipId, stage: "stt", status: clip.text ? "transcribed" : "filtered",
+              raw: clip.raw.slice(0, 4000), transcript: clip.text.slice(0, 4000), provider: clip.provider,
+              vad, latencyMs: clip.latencyMs, ...clipInfo.get(audio),
+              reason: clip.droppedSegments ? `${clip.droppedSegments} segmen disaring` :
+                !clip.text ? (clip.raw ? "Teks disaring" : "Tidak ada teks") : clip.lowConfidence ? "Suara kurang jelas" : "",
+            });
+          } });
+          return { ...result, clipId };
         },
         onDebug: recordVoiceDebug,
         onNotice: (message) => { if (current()) setNotice(message); },
         onProvider: (provider, fallback) => {
           if (current()) updateVadDebug({ provider: fallback ? `${provider} (fallback)` : provider });
         },
-        onText: (text, result) => {
+        onText: (raw, result) => {
           if (!current()) return;
-          setNotice(null);
+          const { text, notice } = continuous ? reviewMenuSpeech(raw, getActiveCatalog()) : { text: raw, notice: null };
+          setNotice(notice);
           updateVadDebug({ lastUpload: `ok (${result.attempts}x)`, lastLatencyMs: result.latencyMs });
           liveRef.current.appendFinal(text);
           setTranscript(liveRef.current.value);
-          finalCb.current(text, false, result.lowConfidence ? { lowConfidence: true } : undefined);
+          finalCb.current(text, false, { clipId: result.clipId, lowConfidence: !!(result.lowConfidence || notice) });
         },
         onError: (message, code) => {
           if (!current()) return;
           updateVadDebug({ lastUpload: "failed" });
+          if (continuous && historyEnabled()) logVoiceEvent({
+            id: eventId(), stage: "stt", status: "failed", vad: detector,
+            reason: code ? `Transkripsi gagal (HTTP ${code})` : "Transkripsi gagal",
+          });
           const browser = getSR();
           const unavailable = (code && code >= 500) || /belum dikonfigurasi|tidak terhubung|failed to fetch|networkerror/i.test(message);
           if (unavailable && browser && wantRef.current && !closing) {

@@ -134,9 +134,19 @@ export const MENU_PRESETS: MenuPreset[] = [
   },
 ];
 
-/** Build a short Whisper vocabulary hint (menu nouns only — no numbers so music cannot trigger prompt echoes). */
+/** Prefer complete names, then spend the remaining hint budget on spoken variants. */
 export function buildWhisperPrompt(items: MenuItem[]): string {
-  const names = items.filter((item) => item.active !== false).map((item) => item.name.trim()).filter(Boolean);
-  if (!names.length) return "";
-  return `Menu warung: ${names.slice(0, 35).join(", ")}.`.slice(0, 580);
+  const active = items.filter(item => item.active !== false && item.name.trim());
+  if (!active.length) return "";
+  const terms = new Set<string>();
+  let hint = "Menu warung: ";
+  for (const value of [...active.map(item => item.name), "bungkus", "QRIS", "tunai", ...active.flatMap(item => item.aliases)]) {
+    const word = value.trim().replace(/\s+/g, " ");
+    if (!word || terms.has(word.toLowerCase())) continue;
+    const next = hint + (terms.size ? ", " : "") + word;
+    if (next.length >= 580) continue;
+    terms.add(word.toLowerCase());
+    hint = next;
+  }
+  return hint + ".";
 }
