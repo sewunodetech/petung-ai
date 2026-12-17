@@ -248,3 +248,36 @@ test("setHeld pauses quiet auto-flush while STT uploads are in flight and resume
   clock.advance(1);
   assert.deepEqual(batches, ["nasi putih dua sama rendang satu"]);
 });
+
+test("a long continuation holds both quiet and maximum deadlines until delivery", () => {
+  const clock = new Clock();
+  const batches: string[] = [];
+  const batcher = new TranscriptBatcher({
+    onBatch: b => batches.push(b.transcript), maxBatchMs: 45_000,
+    now: () => clock.now, setTimer: clock.set, clearTimer: clock.clear,
+  });
+  batcher.addFinal("nasi dua");
+  clock.advance(1000);
+  batcher.setHeld(true);
+  clock.advance(46_000);
+  assert.deepEqual(batches, []);
+  batcher.addFinal("sama ayam satu");
+  batcher.setHeld(false);
+  clock.advance(10_000);
+  assert.deepEqual(batches, ["nasi dua sama ayam satu"]);
+});
+
+test("missing-only clips expire without creating orders or tainting the next customer", () => {
+  const { clock, batcher, batches } = setup();
+  batcher.setHeld(true);
+  batcher.markMissingClip();
+  batcher.setHeld(false);
+  clock.advance(60_000);
+  assert.equal(batches.length, 0);
+  batcher.addFinal("nasi satu");
+  assert.equal(batcher.stop()?.lowConfidence, undefined);
+  batcher.markMissingClip();
+  assert.equal(batcher.stop(), null);
+  batcher.addFinal("es teh satu");
+  assert.equal(batcher.stop()?.incomplete, undefined);
+});

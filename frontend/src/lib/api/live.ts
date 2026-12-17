@@ -1,3 +1,4 @@
+import type { VoiceSaveResult } from "./voice-submission";
 import { appendDevLog } from "../dev-log";
 import { validateOwnerBatchResult } from "../voice-batches";
 import type { PetungApi, Store } from "./types";
@@ -96,9 +97,12 @@ export const liveApi: PetungApi = {
     fd.append("audio", audio, audioName(audio.type));
     if (options?.hint?.trim()) fd.append("prompt", options.hint.trim().slice(0, 600));
     let res: Response;
+    const controller = options?.signal ? undefined : new AbortController();
+    const timer = controller && setTimeout(() => controller.abort(), 120_000);
     try {
-      res = await fetch(`${BASE}/v1/transcribe`, { method: "POST", body: fd, signal: AbortSignal.timeout(120000) });
+      res = await fetch(`${BASE}/v1/transcribe`, { method: "POST", body: fd, signal: options?.signal ?? controller?.signal });
     } catch (cause) {
+      clearTimeout(timer);
       appendDevLog({
         stage: "transcribe",
         status: "error",
@@ -110,8 +114,9 @@ export const liveApi: PetungApi = {
       throw cause;
     }
     const latencyMs = Date.now() - started;
-    const body = await res.json().catch(() => null) as {
+    const body = await res.json().catch(() => null).finally(() => clearTimeout(timer)) as {
       text?: unknown;
+      ignored?: boolean;
       dropped?: string;
       lowConfidence?: boolean;
       avgLogprob?: number;
@@ -125,7 +130,7 @@ export const liveApi: PetungApi = {
     if (!res.ok) {
       const error = new Error(typeof body?.error === "string" ? body.error : `API ${res.status}`) as TranscribeError;
       error.status = res.status;
-      const retryAfter = Number(res.headers.get("retry-after"));
+      const retryAfter = Number(res.headers.get("retry-after") ?? NaN);
       if (Number.isFinite(retryAfter) && retryAfter >= 0) error.retryAfterMs = Math.min(retryAfter, 60) * 1000;
       appendDevLog({
         stage: "transcribe",
@@ -155,6 +160,7 @@ export const liveApi: PetungApi = {
             ? `Dibuang filter halusinasi: "${body.dropped}"`
             : "Suara kosong / tidak terdeteksi",
       });
+      if (body?.ignored === true) return { text: "", ignored: true, language: "id-ID", provider: body.provider };
       throw new Error("Suara tidak terdeteksi.");
     }
     appendDevLog({
@@ -189,6 +195,11 @@ export const liveApi: PetungApi = {
   ),
   parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
   listTransactions: (p = {}) => cachedGet(`/v1/transactions${qs({ storeId: p.storeId && p.storeId !== "default" ? p.storeId : undefined, from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`, 10_000),
+  saveVoiceBatch: async (input) => {
+    const result = await req<VoiceSaveResult>("/v1/owner/batches", json(input));
+    invalidateReads();
+    return result;
+  },
   createTransaction: async (tx) => {
     const res = await req<ReturnType<PetungApi["createTransaction"]> extends Promise<infer U> ? U : never>("/v1/transactions", json(tx));
     invalidateReads();

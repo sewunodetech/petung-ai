@@ -200,10 +200,14 @@ export class ContinuousRecognizer {
     this.detach();
   }
 
+  commitInterim() {
+    if (this.interim) this.promoteInterim();
+  }
+
   clear() {
     this.live.clear();
     this.interim = "";
-    this.recovered = "";
+    // Keep overlap until the browser finalizes a manually committed interim.
     this.emit();
   }
 
@@ -389,9 +393,6 @@ export class ContinuousRecognizer {
       if (this.sr && this.now() - this.lastProgress >= limit) {
         this.stats.watchdogs++;
         this.debug(this.sessionHasResult ? "watchdog: transcript stalled, restarting" : "watchdog: first text timed out, restarting");
-        if (!this.sessionHasResult) {
-          this.o.onError("Mikrofon aktif, tetapi browser belum menghasilkan teks. Periksa koneksi atau coba browser lain.");
-        }
         this.detach();
         this.promoteInterim();
         // Give the aborted engine time to release the microphone; starting at

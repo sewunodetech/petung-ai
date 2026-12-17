@@ -1,3 +1,4 @@
+import { voiceBatchKeys, voiceEntryKey } from "./voice-submission";
 import { SEED_MENU } from "../menu";
 import { parseOrderText } from "../parse";
 import { sumItems } from "../format";
@@ -268,6 +269,18 @@ export const mockApi: PetungApi = {
       .filter((t) => (!p.type || t.type === p.type) && (!p.types || p.types.includes(t.type)) && (!p.from || Date.parse(t.at) >= Date.parse(p.from)) && (!p.to || Date.parse(t.at) < Date.parse(p.to)))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
       .slice(0, p.limit);
+  },
+  async saveVoiceBatch({ batchId, entries, ...shared }) {
+    const all = load();
+    const keys = new Set(voiceBatchKeys(batchId));
+    const existing = all.filter(tx => tx.batchId && keys.has(tx.batchId));
+    if (existing.length) return { transactions: existing, replayed: true };
+    const transactions = entries.map((entry, index): Transaction => ({
+      ...shared, ...entry, source: "voice", batchId: voiceEntryKey(batchId, index),
+      id: uid(), createdAt: new Date().toISOString(), total: sumItems(entry.items),
+    }));
+    localStorage.setItem(KEY, JSON.stringify([...all, ...transactions]));
+    return { transactions, replayed: false };
   },
   async createTransaction(tx: NewTransaction) {
     await wait(150, 300);

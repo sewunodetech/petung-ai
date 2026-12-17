@@ -7,8 +7,8 @@ import { getActiveCatalog } from "./store";
 import { LiveTranscript } from "./transcript-batcher";
 import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState, type SRCtor } from "./continuous-recognition";
 import { recordVoiceDebug, updateVadDebug, voiceDebugEnabled } from "./voice-debug";
-import { canRecordUtterances, VadRecorder } from "./vad-recorder";
-import { UtteranceQueue } from "./utterance-queue";
+import { canRecordUtterances } from "./vad-recorder";
+import { VadSession } from "./vad-session";
 
 function getSR(): SRCtor | null {
   if (typeof window === "undefined") return null;
@@ -33,11 +33,13 @@ interface VoiceOptions {
   noisyMode?: boolean;
   onFinal: (text: string, recovered?: boolean, meta?: { lowConfidence?: boolean }) => void;
   onSpeechActivity?: () => void;
+  onHold?: (held: boolean) => void;
+  onMissingClip?: () => void;
   onStopped?: () => void;
 }
 
 /** Foreground, user-started capture. Web Speech text is kept in memory; audio is not retained. */
-export function useVoice({ continuous = false, browserOnly = false, keepAwake = false, noisyMode = false, onFinal, onSpeechActivity, onStopped }: VoiceOptions) {
+export function useVoice({ continuous = false, browserOnly = false, keepAwake = false, noisyMode = false, onFinal, onSpeechActivity, onHold, onMissingClip, onStopped }: VoiceOptions) {
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState<RecognitionState>("stopped");
   const [busy, setBusy] = useState(false);
@@ -49,7 +51,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
   const [notice, setNotice] = useState<string | null>(null);
   const [wakeLocked, setWakeLocked] = useState(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
-  const vadRef = useRef<VadRecorder | null>(null);
+  const vadRef = useRef<VadSession | null>(null);
   const finishVadRef = useRef<(() => Promise<void>) | null>(null);
   const recognizerRef = useRef<ContinuousRecognizer | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
@@ -59,6 +61,10 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
   const liveRef = useRef(new LiveTranscript());
   const finalCb = useRef(onFinal);
   const activityCb = useRef(onSpeechActivity);
+  const holdCb = useRef(onHold);
+  holdCb.current = onHold;
+  const missingCb = useRef(onMissingClip);
+  missingCb.current = onMissingClip;
   const stoppedCb = useRef(onStopped);
   finalCb.current = onFinal;
   activityCb.current = onSpeechActivity;
@@ -165,106 +171,106 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
 
   const mountedRef = useRef(true);
   const startVad = useCallback(async (session: number) => {
-    const debug = voiceDebugEnabled();
+    const current = () => mountedRef.current && sessionRef.current === session;
     let utterances = 0;
-    let switchedToBrowser = false;
+    let closing: Promise<void> | undefined;
+    const finish = (browser?: SRCtor) => {
+      if (!browser) wantRef.current = false;
+      if (closing) return closing;
+      setStatus(browser ? "recovering" : "stopped");
+      setListening(Boolean(browser));
+      closing = capture.stop().then(() => {
+        if (!current()) return;
+        vadRef.current = null;
+        finishVadRef.current = null;
+        if (browser && wantRef.current) {
+          setEngine("browser");
+          setError(null);
+          setNotice("Beralih ke pengenalan suara browser. Periksa ucapan terakhir.");
+          startBrowser(browser, session);
+        } else {
+          notifyStopped(session);
+        }
+      });
+      return closing;
+    };
     updateVadDebug({ engine: "vad", utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null });
-    const queue = new UtteranceQueue({
-      maxAttempts: 3,
-      transcribe: (audio) => {
-        const hint = buildWhisperPrompt(getActiveCatalog());
-        return api.transcribe(audio, hint ? { hint } : undefined);
-      },
-      onDebug: recordVoiceDebug,
-      onNotice: (message) => { if (session === sessionRef.current) setNotice(message); },
-      onProvider: (provider, fallback) => updateVadDebug({ provider: fallback ? `${provider} (fallback: GROQ_API_KEY kosong)` : provider }),
+    const capture = new VadSession({
+      continuous, noisyMode,
+      onLevel: voiceDebugEnabled() ? (level) => updateVadDebug({ level }) : undefined,
+      onClip: () => { if (current()) updateVadDebug({ utterances: ++utterances }); },
+      onHold: (held) => { if (current()) holdCb.current?.(held); },
       onPending: (pending) => {
-        if (!mountedRef.current) return;
+        if (!current()) return;
         setProcessing(pending);
         updateVadDebug({ pending });
       },
-      onText: (text, result) => {
-        setNotice(null);
-        updateVadDebug({ lastUpload: `ok (${result.attempts}x)`, lastLatencyMs: result.latencyMs });
-        if (!mountedRef.current) return;
-        liveRef.current.appendFinal(text);
-        setTranscript(liveRef.current.value);
-        finalCb.current(text, false, result.lowConfidence ? { lowConfidence: true } : undefined);
+      onRecovering: (active) => { if (current()) setStatus(active ? "recovering" : "listening"); },
+      onFailure: (message) => {
+        if (!current()) return;
+        recordVoiceDebug(message);
+        setError("Mikrofon terputus. Periksa izin mikrofon lalu mulai lagi.");
+        void finish();
       },
-      onError: (message) => {
-        updateVadDebug({ lastUpload: "failed" });
-        if (session !== sessionRef.current) return;
-        // If server STT is unavailable/unconfigured, seamlessly switch to browser Web Speech when supported.
-        const Ctor = getSR();
-        const serverUnavailable = /belum dikonfigurasi|tidak terhubung|503|502/i.test(message);
-        if (serverUnavailable && Ctor && wantRef.current && !switchedToBrowser) {
-          switchedToBrowser = true;
-          recordVoiceDebug("vad server unavailable -> switching to browser SpeechRecognition");
-          void recorder.stop().catch(() => undefined);
-          queue.close();
-          if (vadRef.current === recorder) vadRef.current = null;
-          finishVadRef.current = null;
-          setEngine("browser");
-          setError(null);
-          setNotice("Server transkripsi belum aktif, beralih ke pengenalan suara browser…");
-          startBrowser(Ctor, session);
-          return;
-        }
-        setError(message);
-      },
-    });
-    let finishing = false;
-    const finishVad = async () => {
-      if (finishing) return;
-      finishing = true;
-      wantRef.current = false;
-      if (session === sessionRef.current) {
-        setStatus("stopped");
-        setListening(false);
-      }
-      await recorder.stop();
-      await queue.drain();
-      queue.close();
-      if (vadRef.current === recorder) vadRef.current = null;
-      if (finishVadRef.current === finishVad) finishVadRef.current = null;
-      notifyStopped(session);
-    };
-    const recorder = new VadRecorder({
-      noisyMode,
-      onDebug: recordVoiceDebug,
-      onLevel: debug ? (level) => updateVadDebug({ level }) : undefined,
-      onSpeechStart: () => { if (session === sessionRef.current) activityCb.current?.(); },
-      onUtterance: (audio) => {
-        updateVadDebug({ utterances: ++utterances });
-        void queue.push(audio);
-        // Single-shot mode (Kasir): auto-stop mic after one complete utterance so background
-        // chatter doesn't keep merging into the active cart while processing finishes.
-        if (!continuous) void finishVad();
+      onSingle: () => { if (current()) void finish(); },
+      queue: {
+        maxAttempts: 3,
+        deadlineMs: continuous ? 20_000 : 120_000,
+        onMissingClip: () => { if (current()) missingCb.current?.(); },
+        transcribe: (audio, signal) => {
+          const hint = buildWhisperPrompt(getActiveCatalog());
+          return api.transcribe(audio, { hint, signal });
+        },
+        onDebug: recordVoiceDebug,
+        onNotice: (message) => { if (current()) setNotice(message); },
+        onProvider: (provider, fallback) => {
+          if (current()) updateVadDebug({ provider: fallback ? `${provider} (fallback)` : provider });
+        },
+        onText: (text, result) => {
+          if (!current()) return;
+          setNotice(null);
+          updateVadDebug({ lastUpload: `ok (${result.attempts}x)`, lastLatencyMs: result.latencyMs });
+          liveRef.current.appendFinal(text);
+          setTranscript(liveRef.current.value);
+          finalCb.current(text, false, result.lowConfidence ? { lowConfidence: true } : undefined);
+        },
+        onError: (message, code) => {
+          if (!current()) return;
+          updateVadDebug({ lastUpload: "failed" });
+          const browser = getSR();
+          const unavailable = (code && code >= 500) || /belum dikonfigurasi|tidak terhubung|failed to fetch|networkerror/i.test(message);
+          if (unavailable && browser && wantRef.current && !closing) {
+            setNotice("Transkripsi terganggu. Menyelesaikan rekaman sebelum beralih ke browser…");
+            void finish(browser);
+          } else {
+            setError(message);
+          }
+        },
       },
     });
-    vadRef.current = recorder;
+    vadRef.current = capture;
+    finishVadRef.current = finish;
     try {
-      await recorder.start();
+      await capture.start();
+      if (current() && !closing) setStatus("listening");
     } catch (cause) {
-      vadRef.current = null;
-      await recorder.stop().catch(() => undefined);
+      if (!current() || closing) return;
       recordVoiceDebug(`vad start failed: ${(cause as Error).message}`);
-      if (session !== sessionRef.current) return;
       setError("Mikrofon tidak tersedia atau izinnya ditolak. Pakai ketik manual.");
-      wantRef.current = false;
-      notifyStopped(session);
-      return;
+      await finish();
     }
-    if (session !== sessionRef.current || !wantRef.current) {
-      await recorder.stop();
-      return;
-    }
-    setStatus("listening");
-    finishVadRef.current = finishVad;
   }, [continuous, noisyMode, notifyStopped, startBrowser]);
 
   const start = useCallback(async () => {
     if (wantRef.current) return;
+    // Finish and flush the previous customer's batch before opening another mic.
+    if (finishVadRef.current) {
+      const previous = sessionRef.current;
+      setNotice("Menunggu ucapan terakhir sebelum memulai sesi baru…");
+      await finishVadRef.current();
+      if (!mountedRef.current || previous !== sessionRef.current || wantRef.current) return;
+    }
+    setNotice(null);
     const session = ++sessionRef.current;
     stoppedSessionRef.current = 0;
     clearTranscript();
@@ -319,7 +325,8 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       sessionRef.current++;
       recognizerRef.current?.dispose();
       recognizerRef.current = null;
-      void vadRef.current?.stop();
+      vadRef.current?.dispose();
+      finishVadRef.current = null;
       vadRef.current = null;
       if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
     };
@@ -367,6 +374,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
 
   return {
     listening, status, busy: busy || (!listening && processing > 0), processing, notice, interim, transcript, error, engine, wakeLocked, start, stop, clearTranscript,
+    commitInterim: () => recognizerRef.current?.commitInterim(),
     toggle: () => (listening ? stop() : start()),
   };
 }

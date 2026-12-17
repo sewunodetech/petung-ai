@@ -92,7 +92,7 @@ Isi variabel berikut di `.env.local` (lihat [`frontend/.env.example`](frontend/.
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Koneksi database Turso |
 | `LLM_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_VISION` | Endpoint LLM (OpenAI-compatible) |
 | `LLM_FALLBACK_*` | LLM cadangan, opsional |
-| `TRANSCRIBE_PROVIDER`, `GROQ_API_KEY` | Speech-to-text |
+| `TRANSCRIBE_PROVIDER`, `GROQ_API_KEY`, `TRANSCRIBE_API_KEY` | Transkripsi Groq, OpenRouter, atau Go |
 | `TRANSCRIBE_SERVER_URL` | Service transkripsi Go, opsional |
 
 Dokumentasi lebih lanjut: [frontend/README.md](frontend/README.md), [be/README.md](be/README.md), dan [docs/API.md](docs/API.md).

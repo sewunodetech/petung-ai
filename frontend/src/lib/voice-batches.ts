@@ -5,6 +5,17 @@ import type { TranscriptBatch } from "./transcript-batcher";
 
 const KEY = "petung.voice.batches.v1";
 
+export const INCOMPLETE_SPEECH = "Sebagian ucapan tidak terbaca. Cek menu, jumlah, dan pembayaran.";
+
+export function voiceReview(batch: TranscriptBatch, unmatched: string[]) {
+  const warning = batch.incomplete ? INCOMPLETE_SPEECH
+    : batch.lowConfidence && !unmatched.length ? "Suara berisik / cek ulang jumlah" : undefined;
+  const reasons = warning ? [warning, ...unmatched].slice(0, 100) : unmatched;
+  return reasons.length
+    ? { reviewStatus: "pending" as const, unmatched: reasons }
+    : { reviewStatus: "confirmed" as const, unmatched: undefined };
+}
+
 export type VoiceBatchStatus = "queued" | "summarizing" | "ready" | "ignored" | "failed";
 
 export interface VoiceBatchRecord extends TranscriptBatch {

@@ -18,7 +18,7 @@ import { getActiveCatalog, getStoreProfile, hydrateCatalogFromServer, subscribeS
 import { parseOrderText } from "@/lib/parse";
 import { isPureChatter } from "@/lib/unmatched";
 import { QUIET_SECONDS, TranscriptBatcher, type TranscriptBatch } from "@/lib/transcript-batcher";
-import { loadVoiceBatches, saveVoiceBatches, type VoiceBatchRecord } from "@/lib/voice-batches";
+import { INCOMPLETE_SPEECH, loadVoiceBatches, saveVoiceBatches, voiceReview, type VoiceBatchRecord } from "@/lib/voice-batches";
 
 const SAMPLES = [
   "nasi dua rendang satu ayam pop satu es teh dua",
@@ -104,7 +104,7 @@ export default function Owner() {
     if (!batch || batch.status === "ready") return;
     processingRef.current.add(batchId);
     // 0ms pre-filter: skip pure ambient chatter ("permisi", "makasih", "hahaha") without calling LLM.
-    if (isPureChatter(batch.transcript)) {
+    if (!batch.incomplete && isPureChatter(batch.transcript)) {
       logVoiceDebug(`skip pure chatter (${batch.transcript.length} chars)`);
       appendDevLog({
         stage: "ai",
@@ -174,6 +174,7 @@ export default function Owner() {
 
       // Cross-batch handover/payment confirmation of a recent order: never double-count; update paymentMethod if newly spoken.
       if (result.duplicateOfId) {
+        if (batch.incomplete) throw new Error(INCOMPLETE_SPEECH);
         const target = listRef.current.find((tx) => tx.id === result.duplicateOfId);
         if (target && result.paymentMethod && target.paymentMethod !== result.paymentMethod) {
           const updated = await api.updateTransaction(target.id, { paymentMethod: result.paymentMethod });
@@ -209,6 +210,7 @@ export default function Owner() {
 
       const savable = drafts.filter((draft) => draft.items.length > 0);
       if (!savable.length) {
+        if (batch.incomplete) throw new Error(INCOMPLETE_SPEECH);
         if (!result.unmatched.length) {
           appendDevLog({
             stage: "ai",
@@ -243,27 +245,19 @@ export default function Owner() {
           : `Belum ada di menu: ${result.unmatched.join(", ")}. Pilih menu manual atau coba lagi.`);
       }
 
-      const created: Transaction[] = [];
-      for (let i = 0; i < savable.length; i++) {
-        const entry = savable[i];
-        const type = batch.forcedType || entry.kind;
-        const needsNoiseCheck = Boolean(batch.lowConfidence);
-        const autoConfirmed = entry.unmatched.length === 0 && !needsNoiseCheck;
-        const entryBatchId = savable.length > 1 ? `${batchId}-${i + 1}` : batchId;
-        const reviewUnmatched = entry.unmatched.length
-          ? entry.unmatched
-          : needsNoiseCheck ? ["Suara berisik / cek ulang jumlah"] : undefined;
-        const tx = await api.createTransaction({
-          type, at: batch.createdAt, items: entry.items, source: "voice", transcript: batch.transcript,
-          note: type === "staff_meal" ? "Konsumsi karyawan" : undefined,
-          paymentMethod: entry.paymentMethod,
-          unmatched: autoConfirmed ? undefined : reviewUnmatched,
-          reviewStatus: autoConfirmed ? "confirmed" : "pending",
-          batchId: entryBatchId, batchSummary: entry.summary,
-          catalog: activeCatalog,
-        });
-        created.push(tx);
-      }
+      const { transactions: created, replayed } = await api.saveVoiceBatch({
+        batchId, at: batch.createdAt, transcript: batch.transcript, catalog: activeCatalog,
+        entries: savable.map(entry => {
+          const type = batch.forcedType || entry.kind;
+          return {
+            type, items: entry.items,
+            note: type === "staff_meal" ? "Konsumsi karyawan" : undefined,
+            paymentMethod: entry.paymentMethod,
+            ...voiceReview(batch, entry.unmatched),
+            batchSummary: entry.summary,
+          };
+        }),
+      });
 
       setList((current) => {
         const existing = new Set(current.map((item) => item.id));
@@ -289,14 +283,16 @@ export default function Owner() {
           ? `Tersimpan ${created.length} transaksi (${pendingCount} perlu dicek)`
           : `Otomatis tercatat (${created.length} transaksi, ${rupiah(totalSaved)})`,
       });
-      if (pendingCount === 0) {
+      if (replayed) {
+        showToast("Batch sudah tersimpan. Cek catatan sebelumnya.");
+      } else if (pendingCount === 0) {
         showToast(created.length > 1
           ? `${created.length} transaksi tercatat (${rupiah(totalSaved)})`
           : usedLocalFallback
             ? `Tercatat ${rupiah(totalSaved)} (mode cepat lokal)`
             : `Tercatat ${rupiah(totalSaved)} · ketuk untuk ubah`);
       } else {
-        showToast("Ada item di luar menu · masuk antrean cek");
+        showToast(batch.incomplete ? INCOMPLETE_SPEECH : "Pesanan perlu dicek · masuk antrean cek");
       }
     } catch (cause) {
       const message = (cause as Error).message || "Gagal memproses batch";
@@ -350,11 +346,10 @@ export default function Owner() {
       ? batcherRef.current?.addRecovered(text)
       : batcherRef.current?.addFinal(text, meta?.lowConfidence),
     onSpeechActivity: () => batcherRef.current?.activity(),
+    onHold: (held) => batcherRef.current?.setHeld(held),
+    onMissingClip: () => batcherRef.current?.markMissingClip(),
     onStopped: () => batcherRef.current?.stop(),
   });
-  useEffect(() => {
-    batcherRef.current?.setHeld(voice.processing > 0);
-  }, [voice.processing]);
   clearVoiceRef.current = voice.clearTranscript;
   const toggle = () => { if (voice.listening) voice.stop(); else void voice.start(); };
   const toggleNoisyMode = () => {
@@ -372,11 +367,8 @@ export default function Owner() {
     }
   };
   const flushNow = () => {
-    const flushed = batcherRef.current?.flush("manual");
-    if (!flushed && voice.transcript.trim()) {
-      const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `batch-${Date.now().toString(36)}`;
-      enqueueBatch({ id, transcript: voice.transcript.trim(), createdAt: new Date().toISOString() });
-    }
+    voice.commitInterim();
+    batcherRef.current?.flush("manual");
   };
   const recovering = voice.status === "recovering";
   const connecting = voice.status === "starting";
@@ -396,24 +388,27 @@ export default function Owner() {
   const openManualFromBatch = async (batch: VoiceBatchRecord) => {
     const first = catalog[0];
     if (!first) return showToast("Tambahkan menu di Pengaturan dulu.");
+    if (processingRef.current.has(batch.id)) return;
+    processingRef.current.add(batch.id);
     try {
-      const tx = await api.createTransaction({
-        type: batch.forcedType || "sale",
-        at: batch.createdAt,
-        items: [{ menuId: first.id, name: first.name, qty: 1, price: first.price }],
-        source: "voice",
-        transcript: batch.transcript,
-        unmatched: batch.unmatched?.length ? batch.unmatched : [batch.transcript.slice(0, 120)],
-        reviewStatus: "pending",
-        batchId: batch.id,
-        batchSummary: "Pilih menu manual",
-        catalog,
+      const { transactions, replayed } = await api.saveVoiceBatch({
+        batchId: batch.id, at: batch.createdAt, transcript: batch.transcript, catalog,
+        entries: [{
+          type: batch.forcedType || "sale",
+          items: [{ menuId: first.id, name: first.name, qty: 1, price: first.price }],
+          unmatched: batch.unmatched?.length ? batch.unmatched : [batch.transcript.slice(0, 120)],
+          reviewStatus: "pending", batchSummary: "Pilih menu manual",
+        }],
       });
-      setList((current) => current.some((item) => item.id === tx.id) ? current : [tx, ...current]);
-      commitBatches((current) => current.map((item) => item.id === batch.id ? { ...item, status: "ready", transactionId: tx.id, error: undefined } : item));
-      showToast("Silakan pilih menu di bagian Perlu ditinjau");
+      setList(current => [...transactions.filter(tx => !current.some(item => item.id === tx.id)), ...current]);
+      commitBatches(current => current.map(item => item.id === batch.id ? {
+        ...item, status: "ready", transactionId: transactions[0].id, error: undefined,
+      } : item));
+      showToast(replayed ? "Batch sudah tersimpan. Cek catatan sebelumnya." : "Silakan pilih menu di bagian Perlu ditinjau");
     } catch (cause) {
       showToast((cause as Error).message || "Gagal membuat kartu review");
+    } finally {
+      processingRef.current.delete(batch.id);
     }
   };
 
@@ -545,8 +540,8 @@ export default function Owner() {
                       : "Menyimak ucapan…"}
                 </div>
                 {voice.transcript.trim() && (
-                  <div className="small bold" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    “{voice.transcript.trim()}”
+                  <div className="small bold" style={{ overflowWrap: "anywhere" }}>
+                    “{voice.transcript.length > 160 ? "…" + voice.transcript.slice(-160) : voice.transcript.trim()}”
                   </div>
                 )}
               </div>

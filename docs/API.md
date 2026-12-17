@@ -33,15 +33,19 @@ MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" |
 
 ### `GET /v1/menu` → `MenuItem[]`
 
-### `POST /v1/transcribe` (dedicated Go service)
+### `POST /api/v1/transcribe` (Next.js)
 
-The browser posts each utterance to the Next.js route `POST /api/v1/transcribe`, which forwards it server-side. `TRANSCRIBE_PROVIDER=groq` (default) sends it to Groq `https://api.groq.com/openai/v1/audio/transcriptions` (`whisper-large-v3-turbo`, `language=id`, `response_format=json`, key from server-only `GROQ_API_KEY`). `TRANSCRIBE_PROVIDER=server`, or `groq` without `GROQ_API_KEY`, forwards to the dedicated Go service at `TRANSCRIBE_SERVER_URL` (falls back to `NEXT_PUBLIC_TRANSCRIBE_URL`; `https://` is added if the scheme is missing). The response adds `provider` (`groq`/`server`), `fallback` (true when Groq was wanted but has no key) and `upstreamMs`. Upstream 429/503 are passed through with `Retry-After`; other upstream failures return 502.
+Set `TRANSCRIBE_PROVIDER` to `groq` (server-only `GROQ_API_KEY`), `openrouter` (server-only `TRANSCRIBE_API_KEY`), or `server` (Go). When unset, the first available key wins in that order, then Go. Both hosted adapters send Whisper Large V3 Turbo a multipart file, Indonesian language hint, optional vocabulary prompt and `verbose_json`. The OpenRouter endpoint is fixed to https://openrouter.ai/api/v1/audio/transcriptions. An explicit OpenRouter selection without a key returns 503.
+
+Go uses `TRANSCRIBE_SERVER_URL` (legacy `NEXT_PUBLIC_TRANSCRIBE_URL`) with path `/v1/transcribe` by default. Go also receives requests when explicit Groq has no key, or once on network errors, invalid responses, 429 or 5xx from a hosted adapter if Go is configured. The response includes `provider`, `fallback` and `upstreamMs`. Final upstream 429/503 retain their status and Retry-After. Other upstream errors return 502.
 
 `multipart/form-data`, field `audio` (webm/ogg/wav, Indonesian speech).
 ```json
 { "text": "nasi 2 rendang 1 perkedel 2 kuah gulai 1", "language": "id-ID" }
 ```
-Catat Seharian and Kasir Suara capture with `MediaRecorder` (`audio/webm;codecs=opus`, falling back to `audio/mp4` on iOS Safari, 32 kbps) and cut utterances with a Web Audio voice-activity detector (RMS ≥ 0.02, 1.2 s silence hangover, noise under 250 ms discarded, 25 s maximum). Each utterance is a standalone file posted here as field `audio` (`audio.webm`/`audio.m4a`), up to three uploads in flight with texts delivered in recording order, retried once (after `Retry-After` on 429, with a toast); the mic keeps recording during uploads. Returned `text` is appended to the live transcript (no interim words). The browser Web Speech API is used only when `MediaRecorder`/`getUserMedia`/Web Audio is unavailable. The live client accepts audio up to 8 MiB and waits up to 120 seconds.
+Catat Seharian and Kasir Suara prefer AudioWorklet with mono WAV and a 350 ms pre-roll. Only near-silent outer frames are trimmed before encoding. MediaRecorder is the fallback. VAD waits for 1.2 s of silence, with a 250 ms minimum voiced duration (280 ms in noisy mode). The upload queue keeps recording order with three concurrent slots. Each Hands-Free clip has a 20 s budget including queue time and up to three attempts. Single-shot recordings have 120 s. A partial transcript with rejected segments is flagged for review. Microphone interruptions, upload failures and ambiguous empty transcripts flag the batch for review. The server returns `ignored: true` for clearly identified non-order clips such as a standalone greeting or music tag. Those clips do not mark the batch incomplete. Manual submission waits for pending clips. Partial batches cannot automatically change payment on previous orders. A batch without any text creates no transaction.
+
+Automatic batching waits for speech and uploads to finish. Stop drains the remaining clips before a new session or browser fallback starts. On an interrupted microphone the recorder tries to resume the audio context before signaling capture failure. Hands-Free tries up to two capture restarts, resetting after a minute without restarts.
 
 The Go backend accepts audio uploads up to 8 MiB and 60 seconds by default. It converts audio to 16 kHz mono PCM WAV and serializes conversion/inference. A full queue returns `503` with `Retry-After`.
 
@@ -69,6 +73,12 @@ Liveness only: `{ "status": "ok", "sttMode": "cli" }`. Does not probe the Whispe
 }
 ```
 `kind` is `staff_meal` when the speaker says it is a staff meal ("makan karyawan ..."). Prices come from the stored menu. The Next.js implementation also returns `total`, computed by the server from canonical menu prices and quantities. The LLM receives menu IDs, names, prices, and aliases in the same parsing request.
+
+### `POST /v1/owner/batches`
+
+Save one voice batch atomically. Send a common `batchId` (1–97 UTF-8 bytes), `at`, `transcript`, active `catalog` and 1–10 `entries`. Each entry contains `type` (sale or staff_meal), `items`, `reviewStatus` (pending or confirmed) and optional `note`, `paymentMethod`, `unmatched` and `batchSummary`. The server sets source to voice and computes totals from the shared catalog.
+
+HTTP 201 returns `{ transactions, replayed }` without catalog snapshots. Retry with the same batch ID after a lost response. If the root or a numbered child already exists, the server returns the saved rows with `replayed: true` even if the new parse has a different number of entries. Check older partially saved batches manually.
 
 ### `POST /v1/owner/batches/summarize`
 

@@ -45,6 +45,9 @@ export function rms(samples: ArrayLike<number>) {
   return Math.sqrt(sum / samples.length);
 }
 
+const MAX_INITIAL_FRAME_MS = 100;
+const INITIAL_ADAPTIVE_THRESHOLD = 0.03;
+
 /**
  * Feed one RMS value per analysis frame. Returns the event the frame caused,
  * if any. Pure and clock-injected so segmentation is unit-testable.
@@ -56,6 +59,7 @@ export class VadSegmenter {
   private lastVoiceAt = 0;
   private lastFrameAt: number | null = null;
   private voicedMs = 0;
+  private pendingFirstFrame = false;
   private noiseFloor: number | null = null;
   private activeMinLevel = Infinity;
 
@@ -79,7 +83,9 @@ export class VadSegmenter {
     this.lastFrameAt = at;
     if (this.o.adaptive && !this.inSpeech) {
       if (this.noiseFloor === null) {
-        this.noiseFloor = Math.min(level, 0.04);
+        const initialThreshold = Math.min(this.o.maxThreshold, Math.max(this.o.threshold, INITIAL_ADAPTIVE_THRESHOLD));
+        const initialFloorCap = initialThreshold / Math.max(this.o.floorMultiplier, 1);
+        this.noiseFloor = Math.min(level, initialFloorCap);
       } else if (level < this.effectiveThreshold) {
         this.noiseFloor = this.noiseFloor * 0.9 + level * 0.1;
       } else {
@@ -92,9 +98,14 @@ export class VadSegmenter {
       this.inSpeech = true;
       this.startedAt = at;
       this.lastVoiceAt = at;
-      this.voicedMs = 0;
+      this.voicedMs = dt > 0 ? Math.min(dt, MAX_INITIAL_FRAME_MS) : 0;
+      this.pendingFirstFrame = dt === 0;
       this.activeMinLevel = level;
       return { type: "speech-start", at };
+    }
+    if (this.pendingFirstFrame && dt > 0) {
+      this.voicedMs += Math.min(dt, MAX_INITIAL_FRAME_MS);
+      this.pendingFirstFrame = false;
     }
     if (level < this.activeMinLevel) this.activeMinLevel = level;
     if (voiced) {
@@ -112,6 +123,7 @@ export class VadSegmenter {
   reset() {
     this.inSpeech = false;
     this.voicedMs = 0;
+    this.pendingFirstFrame = false;
     this.lastFrameAt = null;
     this.noiseFloor = null;
     this.activeMinLevel = Infinity;
@@ -121,6 +133,7 @@ export class VadSegmenter {
     this.inSpeech = false;
     const speechMs = this.voicedMs;
     this.voicedMs = 0;
+    this.pendingFirstFrame = false;
     // If continuous loud music forced a max-length cut, lift the noise floor to the
     // quietest frame observed during the forced segment so music stops locking VAD open.
     if (this.o.adaptive && forced && Number.isFinite(this.activeMinLevel)) {

@@ -25,7 +25,8 @@ after(async () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
-  await rm(folder, { recursive: true, force: true });
+  // Windows can briefly keep the SQLite file locked after close().
+  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 beforeEach(() => {
   for (const key of Object.keys(process.env)) if (key.startsWith("LLM") || key === "NEXT_PUBLIC_TRANSCRIBE_URL") delete process.env[key];
@@ -751,4 +752,38 @@ test("server redacts PII before LLM calls, in receipt text output, and in saved 
   assert.equal(saved.transcript, "nasi 2 nomor hp [TELEPON]");
   assert.equal(saved.note, "bon Pak Budi 0812-3456-7890");
   await call("DELETE", `v1/transactions/${saved.id}`);
+});
+
+test("voice batches roll back on second insert and retry safely across changed parses and manual selection", async () => {
+  const db = await database();
+  const catalog = await (await call("GET", "v1/menu")).json();
+  const entry = { type: "sale", items: [{ menuId: "nasi", qty: 1 }], reviewStatus: "confirmed" };
+  const batch = { batchId: "voice-atomic", transcript: "nasi satu lalu nasi dua", at: sale.at, catalog,
+    entries: [entry, { ...entry, items: [{ menuId: "nasi", qty: 2 }] }] };
+  const endpoint = "v1/owner/batches";
+  const count = async () => Number((await db.execute("SELECT count(*) AS n FROM transactions WHERE batch_id LIKE 'voice-atomic%'")).rows[0].n);
+  await db.execute("CREATE TRIGGER fail_voice_second BEFORE INSERT ON transactions WHEN NEW.batch_id = 'voice-atomic-2' BEGIN SELECT RAISE(ABORT, 'test second insert'); END");
+  try {
+    assert.equal((await call("POST", endpoint, batch)).status, 500);
+    assert.equal(await count(), 0);
+  } finally {
+    await db.execute("DROP TRIGGER fail_voice_second");
+  }
+  const results = await Promise.all([call("POST", endpoint, batch), call("POST", endpoint, batch)]);
+  assert.deepEqual(results.map(r => r.status), [201, 201]);
+  const [a, b] = await Promise.all(results.map(r => r.json()));
+  assert.notEqual(a.replayed, b.replayed);
+  assert.deepEqual(a.transactions.map((t: Transaction) => t.id), b.transactions.map((t: Transaction) => t.id));
+  assert.deepEqual(a.transactions.map((t: Transaction) => t.total), [5000, 10000]);
+  for (const reviewStatus of ["confirmed", "pending"]) {
+    const replay = await (await call("POST", endpoint, { ...batch, entries: [{ ...entry, reviewStatus }] })).json();
+    assert.equal(replay.replayed, true);
+    assert.deepEqual(replay.transactions.map((t: Transaction) => t.id), a.transactions.map((t: Transaction) => t.id));
+  }
+  assert.equal(await count(), 2);
+  const legacy = await (await call("POST", "v1/transactions", { ...sale, batchId: "voice-legacy-1" })).json();
+  const old = await (await call("POST", endpoint, { ...batch, batchId: "voice-legacy" })).json();
+  assert.equal(old.replayed, true);
+  assert.deepEqual(old.transactions.map((t: Transaction) => t.id), [legacy.id]);
+  for (const t of [...a.transactions, legacy]) await call("DELETE", "v1/transactions/" + t.id);
 });

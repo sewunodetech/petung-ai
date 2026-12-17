@@ -4,8 +4,9 @@ import type { InValue, Row } from "@libsql/client";
 import type { Summary, SummaryRange, Transaction } from "../api/types";
 import { getMenu } from "./menu";
 import { database } from "./db";
-import { ApiError, fields } from "./http";
-import { timeKey, txFields, txTypes, validateTransaction } from "./validation";
+import { MAX_VOICE_ENTRIES, voiceBatchKeys, voiceEntryKey, type VoiceSaveResult } from "../api/voice-submission";
+import { ApiError, fields, object } from "./http";
+import { text, timeKey, txFields, txTypes, validateTransaction } from "./validation";
 
 const columns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary, catalog";
 const listColumns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary";
@@ -43,13 +44,62 @@ function values(tx: Transaction): InValue[] {
     tx.batchId ?? "", tx.batchSummary ?? "", JSON.stringify(tx.catalog ?? []), timeKey(tx.at)];
 }
 
+const batchTransactionId = (key: string) => createHash("sha256").update(key).digest("hex").slice(0, 32);
+
+// A single write transaction serializes overlapping retries across Next.js instances.
+export async function saveVoiceBatch(body: Record<string, unknown>): Promise<VoiceSaveResult> {
+  fields(body, ["batchId", "at", "transcript", "catalog", "entries"]);
+  const root = text(body.batchId, 97);
+  const entries = body.entries;
+  if (!root.trim() || !Array.isArray(entries) || !entries.length || entries.length > MAX_VOICE_ENTRIES) {
+    throw new ApiError(400, "Batch suara tidak valid");
+  }
+  const prepared = entries.map((raw, index) => {
+    const entry = object(raw);
+    fields(entry, ["type", "items", "note", "paymentMethod", "reviewStatus", "unmatched", "batchSummary"]);
+    if (entry.type !== "sale" && entry.type !== "staff_meal") throw new ApiError(400, "Tipe transaksi suara tidak valid");
+    if (entry.reviewStatus !== "confirmed" && entry.reviewStatus !== "pending") throw new ApiError(400, "Status transaksi suara tidak valid");
+    const batchId = voiceEntryKey(root, index);
+    const tx = validateTransaction({
+      ...entry, batchId, source: "voice", at: body.at, transcript: body.transcript,
+      catalog: body.catalog ?? [],
+    }, []);
+    return { ...tx, id: batchTransactionId(batchId), createdAt: new Date().toISOString() };
+  });
+
+  return serializeWrite(async () => {
+    const db = await database();
+    const write = await db.transaction("write");
+    try {
+      const ids = voiceBatchKeys(root).map(batchTransactionId);
+      const existing = await write.execute({
+        sql: `SELECT ${listColumns} FROM transactions WHERE id IN (${ids.map(() => "?").join(",")}) ORDER BY length(batch_id), batch_id`,
+        args: ids,
+      });
+      if (existing.rows.length) {
+        await write.commit();
+        return { transactions: existing.rows.map(decode), replayed: true };
+      }
+      const statements = prepared.map(tx => {
+        const args = values(tx);
+        return { sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${args.map(() => "?").join(",")})`, args };
+      });
+      await write.batch(statements);
+      await write.commit();
+      return { transactions: prepared.map(({ catalog: _, ...tx }) => tx), replayed: false };
+    } finally {
+      write.close();
+    }
+  });
+}
+
 export async function createTransaction(body: Record<string, unknown>) {
   return serializeWrite(async () => {
     const menu = await getMenu({ fresh: true, includeArchived: true });
     const validated = validateTransaction(body, menu);
     const tx: Transaction = {
       ...validated,
-      id: validated.batchId ? createHash("sha256").update(validated.batchId).digest("hex").slice(0, 32) : randomBytes(16).toString("hex"),
+      id: validated.batchId ? batchTransactionId(validated.batchId) : randomBytes(16).toString("hex"),
       createdAt: new Date().toISOString(),
     };
     const db = await database();

@@ -648,3 +648,17 @@ test("after a flush and a session restart, cumulative finals still start fresh w
   // "ayam" was its own utterance; the new session's cumulative finals collapse to "ayam pop satu".
   assert.equal(s.batches[1].transcript, "ayam ayam pop satu");
 });
+
+test("manual commit of an interim is not repeated by the browser's final event", () => {
+  const s = robust();
+  s.rec.start();
+  s.sr().interim("nasi dua");
+  s.rec.commitInterim();
+  assert.equal(s.live, "nasi dua");
+  s.rec.clear();
+  s.sr().final("nasi dua");
+  assert.equal(s.live, "");
+  s.sr().final("es teh");
+  assert.equal(s.live, "es teh");
+  s.rec.dispose();
+});

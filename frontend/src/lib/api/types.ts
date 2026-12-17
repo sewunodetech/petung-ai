@@ -1,3 +1,4 @@
+import type { VoiceSubmission, VoiceSaveResult } from "./voice-submission";
 /** Shared contract between the frontend and the Petung AI backend. See /docs/API.md at repo root. */
 
 export type MenuCategory = "nasi" | "lauk" | "sayur" | "minuman" | "tambahan";
@@ -87,6 +88,7 @@ export interface OwnerBatchResult extends ParsedOrder {
 }
 
 export interface TranscribeResult {
+  ignored?: boolean;
   text: string;
   language: string;
   /** Which backend answered: groq, or the owner's server (also when groq has no key). */
@@ -177,11 +179,12 @@ export interface PetungApi {
   createStore(input: StoreInput): Promise<Store>;
   updateStore(id: string, input: StoreInput): Promise<Store>;
   saveProfile(profile: Omit<StoreProfileDTO, "updatedAt">): Promise<StoreProfileDTO>;
-  transcribe(audio: Blob, options?: { hint?: string }): Promise<TranscribeResult>;
+  transcribe(audio: Blob, options?: { hint?: string; signal?: AbortSignal }): Promise<TranscribeResult>;
   parseOrder(text: string, context: "kasir" | "owner"): Promise<ParsedOrder>;
   summarizeOwnerBatch(input: { batchId: string; text: string; catalog: MenuItem[]; recentTransactions?: RecentContextTx[] }): Promise<OwnerBatchResult>;
   parseReceipt(image: Blob): Promise<ReceiptResult>;
   listTransactions(params?: TransactionFilters): Promise<Transaction[]>;
+  saveVoiceBatch(input: VoiceSubmission): Promise<VoiceSaveResult>;
   createTransaction(tx: NewTransaction): Promise<Transaction>;
   updateTransaction(id: string, patch: Partial<NewTransaction>): Promise<Transaction>;
   deleteTransaction(id: string): Promise<void>;

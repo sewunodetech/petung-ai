@@ -26,6 +26,7 @@ export interface TranscriptBatch {
   transcript: string;
   createdAt: string;
   lowConfidence?: boolean;
+  incomplete?: boolean;
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -103,12 +104,14 @@ export class TranscriptBatcher {
   private readonly debug: (event: string) => void;
   private fragments: string[] = [];
   private lowConfidence = false;
+  private incomplete = false;
   private timer: Timer | null = null;
   private maxTimer: Timer | null = null;
   private generation = 0;
   private maxGeneration = 0;
   private armedAt = 0;
   private held = false;
+  private limitReached = false;
   private disposed = false;
 
   constructor(options: BatcherOptions) {
@@ -125,6 +128,13 @@ export class TranscriptBatcher {
     this.debug = options.onDebug ?? (() => undefined);
   }
 
+  markMissingClip() {
+    if (this.disposed) return;
+    this.incomplete = true;
+    // A missing first clip belongs only to this quiet window, even if no text follows.
+    this.schedule();
+  }
+
   addFinal(text: string, lowConfidence = false) {
     if (this.disposed) return;
     const clean = cleanSpeech(text);
@@ -133,7 +143,8 @@ export class TranscriptBatcher {
     if (lowConfidence) this.lowConfidence = true;
     this.armMaxTimer();
     if (this.maxChars && this.bufferedChars() >= this.maxChars) {
-      this.flush("max chars");
+      if (this.held) this.limitReached = true;
+      else this.flush("max chars");
       return;
     }
     this.activity();
@@ -150,7 +161,8 @@ export class TranscriptBatcher {
     this.fragments.push(clean);
     this.armMaxTimer();
     if (this.maxChars && this.bufferedChars() >= this.maxChars) {
-      this.flush("max chars");
+      if (this.held) this.limitReached = true;
+      else this.flush("max chars");
       return;
     }
     if (this.timer === null) this.schedule();
@@ -162,29 +174,38 @@ export class TranscriptBatcher {
     this.schedule();
   }
 
-  /**
-   * Pauses quiet auto-flush while upstream STT uploads are still in flight so
-   * a slow upload cannot split one customer's order into two separate batches.
-   */
+  /** Hold automatic boundaries throughout speech and ordered delivery of its transcript. */
   setHeld(held: boolean) {
     if (this.disposed || this.held === held) return;
     this.held = held;
     if (held) {
       this.cancelQuietTimer();
-    } else if (this.fragments.length > 0 && this.timer === null) {
+    } else if (this.limitReached) {
+      this.flush("deferred limit");
+    } else if ((this.fragments.length > 0 || this.incomplete) && this.timer === null) {
       this.schedule();
     }
   }
 
   flush(reason = "manual") {
+    if (reason === "manual" && this.held) {
+      this.limitReached = true;
+      return null;
+    }
     if (this.disposed || this.fragments.length === 0) {
+      this.cancelTimers();
+      this.incomplete = false;
+      this.limitReached = false;
       if (!this.disposed) this.debug(`flush(${reason}) skipped: empty buffer`);
       return null;
     }
     this.debug(`flush(${reason}) ${this.fragments.length} fragments`);
     this.cancelTimers();
+    this.limitReached = false;
     const transcript = this.fragments.join(" ");
-    const lowConfidence = this.lowConfidence;
+    const incomplete = this.incomplete;
+    const lowConfidence = this.lowConfidence || incomplete;
+    this.incomplete = false;
     this.fragments = [];
     this.lowConfidence = false;
     const batch: TranscriptBatch = {
@@ -192,6 +213,7 @@ export class TranscriptBatcher {
       transcript,
       createdAt: new Date(this.now()).toISOString(),
       ...(lowConfidence ? { lowConfidence: true } : {}),
+      ...(incomplete ? { incomplete: true } : {}),
     };
     this.onBatch(batch);
     return batch;
@@ -218,6 +240,7 @@ export class TranscriptBatcher {
     this.maxTimer = this.setTimer(() => {
       if (this.disposed || current !== this.maxGeneration) return;
       this.maxTimer = null;
+      if (this.held) { this.limitReached = true; return; }
       this.flush(`${Math.round(this.maxBatchMs! / 1000)}s max window`);
     }, this.maxBatchMs);
   }
