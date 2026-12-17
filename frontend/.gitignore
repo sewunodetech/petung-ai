@@ -7,5 +7,6 @@ next-env.d.ts
 .DS_Store
 .vercel
 /data/
+/public/silero-assets/
 
 .env

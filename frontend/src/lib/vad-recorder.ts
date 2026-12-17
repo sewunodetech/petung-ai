@@ -1,6 +1,7 @@
 "use client";
 
 import { rms, VadSegmenter, type VadOptions } from "./vad";
+import { SileroStream, type SileroStatus } from "./silero";
 
 /** WebM/Opus where supported (Chrome, Firefox, Android); MP4/AAC for iOS Safari. */
 export function pickRecorderMime(isSupported: (type: string) => boolean = (t) => MediaRecorder.isTypeSupported(t)) {
@@ -98,6 +99,7 @@ const DEFAULT_STALL_TIMEOUT_MS = 4_000;
 const DEFAULT_MAX_RESUME_ATTEMPTS = 3;
 
 export interface VadRecorderOptions {
+  onSilero?: (status: SileroStatus) => void;
   onUtterance: (audio: Blob) => void;
   onSpeechStart?: () => void;
   onSpeechEnd?: () => void;
@@ -125,6 +127,7 @@ export interface VadRecorderOptions {
  * segment starts immediately, so capture never pauses during uploads.
  */
 export class VadRecorder {
+  private silero?: SileroStream;
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
@@ -188,7 +191,8 @@ export class VadRecorder {
       }
       // The watchdog owns recovery. A suspended context may leave resume() pending indefinitely.
       this.sampleRate = this.ctx.sampleRate || 16000;
-      const frameMs = this.o.frameMs ?? 50;
+      const useSilero = this.o.onSilero && this.sampleRate === 16000;
+      const frameMs = useSilero ? 32 : this.o.frameMs ?? 50;
       this.preRollMaxChunks = Math.max(1, Math.ceil(PRE_ROLL_MS / frameMs));
       this.preRoll = [];
       this.speechChunks = [];
@@ -212,6 +216,14 @@ export class VadRecorder {
       // Prefer AudioWorklet + 350ms PCM pre-roll ring buffer (audio thread, zero idle roll,
       // zero clipped first syllables, zero 4.9s silent padding). Fall back to MediaRecorder if unavailable.
       this.useWorklet = await this.tryStartWorklet(source, bandNode, Math.max(256, Math.round((this.sampleRate * frameMs) / 1000)));
+      if (this.o.onSilero) {
+        if (useSilero && this.useWorklet) {
+          this.silero = new SileroStream(
+            ({ level, pcm, at }, score) => this.workletFrame(level, pcm, at, score),
+            this.o.onSilero,
+          );
+        } else this.o.onSilero("fallback");
+      }
       if (this.useWorklet) {
         this.mime = "audio/wav";
         this.running = true;
@@ -249,6 +261,8 @@ export class VadRecorder {
   }
 
   private async cleanupPartialStart() {
+    this.silero?.stop();
+    this.silero = undefined;
     this.runCleanups();
     if (this.watchdog) {
       clearInterval(this.watchdog);
@@ -437,7 +451,11 @@ export class VadRecorder {
       node.port.onmessage = (event: MessageEvent<{ level: number; pcm: Float32Array }>) => {
         if (!this.running) return;
         const { level, pcm } = event.data;
-        this.workletFrame(level, pcm, Date.now());
+        const at = Date.now();
+        this.lastFrameAt = at;
+        this.resumeAttempts = 0;
+        if (this.silero) this.silero.push({ level, pcm, at });
+        else this.workletFrame(level, pcm, at);
       };
       node.onprocessorerror = () => {
         if (!this.running || this.captureErrorReported) return;
@@ -452,12 +470,10 @@ export class VadRecorder {
     }
   }
 
-  private workletFrame(level: number, pcm: Float32Array, at: number) {
-    this.lastFrameAt = at;
-    this.resumeAttempts = 0;
+  private workletFrame(level: number, pcm: Float32Array, at: number, score?: number) {
     this.o.onLevel?.(level);
     const wasSpeaking = this.seg.speaking;
-    const event = this.seg.push(level, at);
+    const event = this.seg.push(level, at, score);
     if (event?.type === "speech-start") {
       this.segmentHasSpeech = true;
       this.speechActive = true;
@@ -502,6 +518,8 @@ export class VadRecorder {
     this.watchdog = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.silero?.stop();
+    this.silero = undefined;
     const hadSpeech = this.speechActive;
     const keep = this.segmentHasSpeech || this.seg.speaking;
     this.speechActive = false;

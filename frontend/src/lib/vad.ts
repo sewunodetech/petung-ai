@@ -78,7 +78,7 @@ export class VadSegmenter {
     return Math.min(this.o.maxThreshold, Math.max(0.012, this.noiseFloor * this.o.floorMultiplier));
   }
 
-  push(level: number, at: number): VadEvent | null {
+  push(level: number, at: number, speechProbability?: number): VadEvent | null {
     const dt = this.lastFrameAt === null ? 0 : Math.max(0, at - this.lastFrameAt);
     this.lastFrameAt = at;
     if (this.o.adaptive && !this.inSpeech) {
@@ -92,7 +92,10 @@ export class VadSegmenter {
         this.noiseFloor = this.noiseFloor * 0.99 + Math.min(level, 0.06) * 0.01;
       }
     }
-    const voiced = level >= this.effectiveThreshold;
+    // A lower release threshold keeps softer syllables in an active phrase.
+    const voiced = speechProbability === undefined
+      ? level >= this.effectiveThreshold
+      : speechProbability >= (this.inSpeech ? 0.35 : 0.5);
     if (!this.inSpeech) {
       if (!voiced) return null;
       this.inSpeech = true;

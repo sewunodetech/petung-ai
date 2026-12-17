@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "node scripts/silero-assets.mjs",
+    "predev": "node scripts/silero-assets.mjs",
+    "prebuild": "node scripts/silero-assets.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -11,7 +14,9 @@
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
+    "@ricky0123/vad-web": "0.0.31",
     "next": "^16.5.0",
+    "onnxruntime-web": "1.22.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1"

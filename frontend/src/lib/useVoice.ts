@@ -9,6 +9,7 @@ import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState
 import { recordVoiceDebug, updateVadDebug, voiceDebugEnabled } from "./voice-debug";
 import { canRecordUtterances } from "./vad-recorder";
 import { VadSession } from "./vad-session";
+import type { SileroStatus } from "./silero";
 
 function getSR(): SRCtor | null {
   if (typeof window === "undefined") return null;
@@ -31,6 +32,7 @@ interface VoiceOptions {
   keepAwake?: boolean;
   /** Optimize mic capture for loud music / busy street warungs (disables AGC, stricter VAD). */
   noisyMode?: boolean;
+  silero?: boolean;
   onFinal: (text: string, recovered?: boolean, meta?: { lowConfidence?: boolean }) => void;
   onSpeechActivity?: () => void;
   onHold?: (held: boolean) => void;
@@ -39,7 +41,8 @@ interface VoiceOptions {
 }
 
 /** Foreground, user-started capture. Web Speech text is kept in memory; audio is not retained. */
-export function useVoice({ continuous = false, browserOnly = false, keepAwake = false, noisyMode = false, onFinal, onSpeechActivity, onHold, onMissingClip, onStopped }: VoiceOptions) {
+export function useVoice({ continuous = false, browserOnly = false, keepAwake = false, noisyMode = false, silero = false, onFinal, onSpeechActivity, onHold, onMissingClip, onStopped }: VoiceOptions) {
+  const [sileroStatus, setSileroStatus] = useState<SileroStatus>("loading");
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState<RecognitionState>("stopped");
   const [busy, setBusy] = useState(false);
@@ -197,6 +200,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
     updateVadDebug({ engine: "vad", utterances: 0, pending: 0, lastUpload: "", lastLatencyMs: null });
     const capture = new VadSession({
       continuous, noisyMode,
+      onSilero: silero ? (value) => { if (current()) setSileroStatus(value); } : undefined,
       onLevel: voiceDebugEnabled() ? (level) => updateVadDebug({ level }) : undefined,
       onClip: () => { if (current()) updateVadDebug({ utterances: ++utterances }); },
       onHold: (held) => { if (current()) holdCb.current?.(held); },
@@ -259,7 +263,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       setError("Mikrofon tidak tersedia atau izinnya ditolak. Pakai ketik manual.");
       await finish();
     }
-  }, [continuous, noisyMode, notifyStopped, startBrowser]);
+  }, [continuous, noisyMode, silero, notifyStopped, startBrowser]);
 
   const start = useCallback(async () => {
     if (wantRef.current) return;
@@ -271,6 +275,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
       if (!mountedRef.current || previous !== sessionRef.current || wantRef.current) return;
     }
     setNotice(null);
+    setSileroStatus("loading");
     const session = ++sessionRef.current;
     stoppedSessionRef.current = 0;
     clearTranscript();
@@ -373,7 +378,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
   }, [keepAwake, listening]);
 
   return {
-    listening, status, busy: busy || (!listening && processing > 0), processing, notice, interim, transcript, error, engine, wakeLocked, start, stop, clearTranscript,
+    listening, status, busy: busy || (!listening && processing > 0), processing, notice, interim, transcript, error, engine, sileroStatus, wakeLocked, start, stop, clearTranscript,
     commitInterim: () => recognizerRef.current?.commitInterim(),
     toggle: () => (listening ? stop() : start()),
   };

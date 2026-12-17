@@ -42,10 +42,12 @@ function summarizeLocally(batchId: string, transcript: string, catalog: ReturnTy
 }
 
 const NOISY_MODE_KEY = "petung.voice.noisy.v1";
+const SILERO_KEY = "petung.voice.silero.v1";
 
 export default function Owner() {
   const [forceStaff, setForceStaff] = useState(false);
   const [noisyMode, setNoisyMode] = useState(false);
+  const [silero, setSilero] = useState(false);
   const [list, setList] = useState<Transaction[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ items: LineItem[]; type: Transaction["type"] } | null>(null);
@@ -96,6 +98,7 @@ export default function Owner() {
     saveVoiceBatches(stored);
     setBatches(stored);
     try { setNoisyMode(localStorage.getItem(NOISY_MODE_KEY) === "1"); } catch {}
+    try { setSilero(localStorage.getItem(SILERO_KEY) === "1"); } catch {}
   }, []);
 
   const processBatch = useCallback(async (batchId: string) => {
@@ -342,6 +345,7 @@ export default function Owner() {
     continuous: true,
     keepAwake: true,
     noisyMode,
+    silero,
     onFinal: (text, recovered, meta) => recovered
       ? batcherRef.current?.addRecovered(text)
       : batcherRef.current?.addFinal(text, meta?.lowConfidence),
@@ -574,6 +578,28 @@ export default function Owner() {
               aria-label="Mode lingkungan berisik atau ada musik"
               className={`switch ${noisyMode ? "on" : ""}`}
               onClick={toggleNoisyMode}
+            />
+          </div>
+
+          <div className="noise-row">
+            <div>
+              <div className="small bold">Silero VAD · Uji coba</div>
+              <div className="small muted" role="status">
+                {!silero ? "Deteksi suara di perangkat · unduhan awal 14 MB"
+                  : !voice.listening ? "Siap dicoba saat mikrofon aktif"
+                  : voice.engine !== "vad" ? "Silero tidak tersedia di mode ini"
+                  : voice.sileroStatus === "active" ? "Silero aktif di perangkat"
+                  : voice.sileroStatus === "loading" ? "Memuat Silero · detektor standar aktif"
+                  : "Silero tidak tersedia · detektor standar aktif"}
+              </div>
+            </div>
+            <button type="button" role="switch" aria-label="Silero VAD" aria-checked={silero}
+              className={`switch ${silero ? "on" : ""}`}
+              onClick={() => {
+                if (voice.listening) return showToast("Matikan mikrofon dulu untuk mengganti detektor.");
+                setSilero(!silero);
+                try { localStorage.setItem(SILERO_KEY, silero ? "0" : "1"); } catch {}
+              }}
             />
           </div>
 
