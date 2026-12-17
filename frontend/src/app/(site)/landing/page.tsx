@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { dashboardUrl } from "@/lib/hosts";
+import { BrandLockup } from "@/components/BrandLockup";
 import type { Metadata } from "next";
 import s from "./landing.module.css";
 
@@ -36,8 +37,7 @@ export default function Landing() {
   return (
     <div className={s.page}>
       <header className={s.nav}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.svg" alt="Sebut" width={97} height={32} />
+        <BrandLockup className={s.navBrand} />
         <nav>
           <a href="#cara">Cara kerja</a>
           <a href="#harga">Harga</a>
