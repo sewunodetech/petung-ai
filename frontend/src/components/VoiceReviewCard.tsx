@@ -106,6 +106,9 @@ export function VoiceReviewCard({ transaction, catalog, onSaved }: {
               <label className="sr-only" htmlFor={`review-item-${transaction.id}-${index}`}>Menu</label>
               <select id={`review-item-${transaction.id}-${index}`} className="field" value={item.menuId || ""} onChange={(event) => replace(index, event.target.value)}>
                 <option value="">Pilih menu</option>
+                {item.menuId && !catalog.some((menu) => menu.id === item.menuId) && (
+                  <option value={item.menuId}>{item.name} ({rupiah(item.price)})</option>
+                )}
                 {catalog.map((menu) => <option value={menu.id} key={menu.id}>{menu.name} ({rupiah(menu.price)})</option>)}
               </select>
               <div className="qty-ctl" style={{ gap: 4 }}>
