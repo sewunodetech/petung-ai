@@ -31,7 +31,7 @@ Asisten kasir suara dan pembukuan otomatis untuk warung makan Indonesia.
 
 Di warung nasi padang yang ramai saat jam makan siang, tangan pemilik sibuk menyendok rendang, membungkus, dan menerima uang. Pesanan seperti *"nasi rendang dua, telur balado satu, es teh tiga"* jarang sempat dicatat. Nota belanja pasar menumpuk di laci. Di akhir hari, pemilik hanya tahu isi laci uang, bukan laba sebenarnya.
 
-**Sebut AI** (dari bahasa Jawa *petung*, "hitungan") membuat pencatatan cukup dengan bicara dan memotret.
+**Sebut AI** membuat pencatatan cukup dengan bicara dan memotret. Coba langsung di [sebut.id](https://www.sebut.id).
 
 ## Fitur
 
