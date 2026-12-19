@@ -4,9 +4,9 @@ import { ApiError, readBytes } from "./http";
 
 import type { Env, TranscribeProvider, TranscriptionError, WhisperSegment } from "./transcription/port";
 import { transcribe, transcriptionPlan } from "./transcription/service";
-import { GROQ_MODEL, OPENROUTER_MODEL } from "./transcription/adapters";
+import { DEEPGRAM_MODEL, GROQ_MODEL, OPENROUTER_MODEL } from "./transcription/adapters";
 
-export { GROQ_MODEL, GROQ_PROMPT, GROQ_URL } from "./transcription/adapters";
+export { DEEPGRAM_LANGUAGE, DEEPGRAM_MODEL, DEEPGRAM_URL, GROQ_MODEL, GROQ_PROMPT, GROQ_URL } from "./transcription/adapters";
 export { resolveProvider } from "./transcription/service";
 export type { TranscribeProvider, WhisperSegment } from "./transcription/port";
 
@@ -199,7 +199,13 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
       text,
       ...(form.get("includeRaw") === "1" ? {
         raw: redactPii(raw).slice(0, 4000),
-        model: usedProvider === "openrouter" ? OPENROUTER_MODEL : usedProvider === "groq" ? GROQ_MODEL : undefined,
+        model: usedProvider === "deepgram"
+          ? (env.DEEPGRAM_MODEL?.trim() || DEEPGRAM_MODEL)
+          : usedProvider === "openrouter"
+            ? OPENROUTER_MODEL
+            : usedProvider === "groq"
+              ? GROQ_MODEL
+              : undefined,
       } : {}),
       ...(ignored ? { ignored: true } : {}),
       ...(raw && !text ? { dropped: redactPii(raw).slice(0, 200) } : {}),
