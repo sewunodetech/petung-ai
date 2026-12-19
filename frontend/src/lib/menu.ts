@@ -144,7 +144,7 @@ export function buildWhisperPrompt(items: MenuItem[]): string {
     const word = value.trim().replace(/\s+/g, " ");
     if (!word || terms.has(word.toLowerCase())) continue;
     const next = hint + (terms.size ? ", " : "") + word;
-    if (next.length >= 580) continue;
+    if (next.length >= 260) continue;
     terms.add(word.toLowerCase());
     hint = next;
   }
