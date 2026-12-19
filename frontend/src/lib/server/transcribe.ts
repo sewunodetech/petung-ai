@@ -4,7 +4,7 @@ import { ApiError, readBytes } from "./http";
 
 import type { Env, TranscribeProvider, TranscriptionError, WhisperSegment } from "./transcription/port";
 import { transcribe, transcriptionPlan } from "./transcription/service";
-import { GROQ_MODEL, OPENROUTER_MODEL } from "./transcription/adapters";
+import { GROQ_MODEL, GROQ_RETRY_MODEL, OPENROUTER_MODEL } from "./transcription/adapters";
 
 export { GROQ_MODEL, GROQ_PROMPT, GROQ_URL } from "./transcription/adapters";
 export { resolveProvider } from "./transcription/service";
@@ -24,6 +24,11 @@ const HALLUCINATIONS = [
   /^(musik|music|lagu|instrumental|applause|tepuk tangan|tertawa|laughter)$/,
   /^(catatan (warung|penjualan)|warung makan|angka siji loro)/,
 ];
+
+/** Detects non-Latin script characters (CJK, Korean, Cyrillic, Arabic, Thai, etc.) that Whisper turbo occasionally drifts into. */
+export function hasNonLatinScript(text: string) {
+  return /(?=\p{L})(?!\p{Script=Latin})./u.test(text);
+}
 
 function normalized(text: string) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}\s.]/gu, " ").replace(/[.\s]+/g, " ").trim();
@@ -68,7 +73,7 @@ export function cleanTranscript(raw: string) {
   let consecutiveSame = 1;
   for (const sentence of sentences) {
     const s = sentence.trim();
-    if (!s || isHallucination(s)) continue;
+    if (!s || isHallucination(s) || hasNonLatinScript(s)) continue;
     const norm = normalized(s);
     const prevNorm = kept.length ? normalized(kept[kept.length - 1]) : "";
     if (kept.length && prevNorm === norm) {
@@ -186,9 +191,19 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
     if (!plan.primary) return json({ error: "Server transkripsi belum dikonfigurasi. Pakai ketik manual.", provider: plan.provider }, 503);
     const result = await transcribe({ audio, name, prompt: customPrompt, signal: req.signal }, plan.primary, plan.backup);
     if (result.error) return upstreamFailure(result.provider, result.error);
-    const { data, provider: usedProvider } = result;
+    let { data, provider: usedProvider } = result;
     const usedFallback = plan.fallback || usedProvider !== plan.provider;
-    const raw = data.text.trim();
+    let raw = data.text.trim();
+    let retriedModel: string | undefined;
+    // Hybrid auto-retry: if fast turbo model drifted into non-Latin script, immediately re-transcribe the same clip with large-v3.
+    if (usedProvider === "groq" && plan.retry && !req.signal.aborted && raw && hasNonLatinScript(raw)) {
+      const retryRes = await transcribe({ audio, name, prompt: customPrompt, signal: req.signal }, plan.retry);
+      if (!retryRes.error && retryRes.data) {
+        data = retryRes.data;
+        raw = data.text.trim();
+        retriedModel = plan.retryModel || GROQ_RETRY_MODEL;
+      }
+    }
     const segStats = Array.isArray(data?.segments) && data.segments.length ? filterVerboseSegments(data.segments) : null;
     const sourceText = segStats ? segStats.text : raw;
     const echo = /^menu warung:/i.test(customPrompt) && normalized(sourceText) === normalized(customPrompt);
@@ -199,7 +214,8 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
       text,
       ...(form.get("includeRaw") === "1" ? {
         raw: redactPii(raw).slice(0, 4000),
-        model: usedProvider === "openrouter" ? OPENROUTER_MODEL : usedProvider === "groq" ? GROQ_MODEL : undefined,
+        model: retriedModel || (usedProvider === "openrouter" ? OPENROUTER_MODEL : usedProvider === "groq" ? (env.GROQ_MODEL?.trim() || GROQ_MODEL) : undefined),
+        ...(retriedModel ? { hybridRetried: true } : {}),
       } : {}),
       ...(ignored ? { ignored: true } : {}),
       ...(raw && !text ? { dropped: redactPii(raw).slice(0, 200) } : {}),
