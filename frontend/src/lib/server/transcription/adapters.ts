@@ -3,6 +3,7 @@ import { TranscriptionError, type TranscriptionPort, type Transcript } from "./p
 
 export const GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 export const GROQ_MODEL = "whisper-large-v3-turbo";
+export const GROQ_RETRY_MODEL = "whisper-large-v3";
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/audio/transcriptions";
 export const OPENROUTER_MODEL = "openai/whisper-large-v3-turbo";
 
@@ -31,8 +32,9 @@ const whisperEndpoints = {
   openrouter: { url: OPENROUTER_URL, model: OPENROUTER_MODEL },
 };
 
-export function whisperAdapter(provider: keyof typeof whisperEndpoints, key: string, fetcher: typeof fetch): TranscriptionPort {
-  const { url, model } = whisperEndpoints[provider];
+export function whisperAdapter(provider: keyof typeof whisperEndpoints, key: string, fetcher: typeof fetch, modelOverride?: string): TranscriptionPort {
+  const { url, model: defaultModel } = whisperEndpoints[provider];
+  const model = modelOverride?.trim() || defaultModel;
   return {
     provider,
     async transcribe({ audio, name, prompt, signal }) {

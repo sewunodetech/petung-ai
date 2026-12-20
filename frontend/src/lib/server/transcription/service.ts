@@ -1,5 +1,5 @@
 import "server-only";
-import { serverAdapter, whisperAdapter } from "./adapters";
+import { GROQ_RETRY_MODEL, serverAdapter, whisperAdapter } from "./adapters";
 import { TranscriptionError, type Env, type TranscribeProvider, type TranscriptionInput, type TranscriptionPort } from "./port";
 
 function goEndpoint(raw?: string) {
@@ -31,8 +31,13 @@ export function transcriptionPlan(env: Env, fetcher: typeof fetch) {
   const { provider, fallback, serverUrl } = resolveProvider(env);
   const server = serverUrl ? serverAdapter(serverUrl, fetcher) : undefined;
   const key = (provider === "openrouter" ? env.TRANSCRIBE_API_KEY : env.GROQ_API_KEY)?.trim();
-  const primary = provider === "server" ? server : key ? whisperAdapter(provider, key, fetcher) : undefined;
-  return { primary, backup: provider === "server" ? undefined : server, provider, fallback };
+  const primaryModel = provider === "groq" ? env.GROQ_MODEL?.trim() : undefined;
+  const primary = provider === "server" ? server : key ? whisperAdapter(provider, key, fetcher, primaryModel) : undefined;
+  const retryModel = env.GROQ_RETRY_MODEL?.trim() || GROQ_RETRY_MODEL;
+  const retry = provider === "groq" && key && env.GROQ_HYBRID_RETRY !== "0" && primaryModel !== retryModel
+    ? whisperAdapter("groq", key, fetcher, retryModel)
+    : undefined;
+  return { primary, backup: provider === "server" ? undefined : server, retry, retryModel, provider, fallback };
 }
 
 export async function transcribe(input: TranscriptionInput, primary: TranscriptionPort, backup?: TranscriptionPort) {
