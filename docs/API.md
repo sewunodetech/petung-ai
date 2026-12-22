@@ -35,9 +35,9 @@ MenuItem    { id; name; price; category: "nasi" | "lauk" | "sayur" | "minuman" |
 
 ### `POST /api/v1/transcribe` (Next.js)
 
-Set `TRANSCRIBE_PROVIDER` to `groq` (server-only `GROQ_API_KEY`), `openrouter` (server-only `TRANSCRIBE_API_KEY`), or `server` (Go). When unset, the first available key wins in that order, then Go. Both hosted adapters send Whisper Large V3 Turbo a multipart file, Indonesian language hint, optional vocabulary prompt and `verbose_json`. The OpenRouter endpoint is fixed to https://openrouter.ai/api/v1/audio/transcriptions. An explicit OpenRouter selection without a key returns 503.
+Set `TRANSCRIBE_PROVIDER` to `groq`, `deepgram`, `openrouter`, or `server`. Automatic selection uses the first configured option in that order. Keys are server-only (`GROQ_API_KEY`, `DEEPGRAM_API_KEY`, `TRANSCRIBE_API_KEY` for OpenRouter). Explicit Deepgram and OpenRouter require their own keys or return 503. Explicit Groq without a key starts at Deepgram or Go. Groq retries non-Latin speech with `GROQ_RETRY_MODEL` unless `GROQ_HYBRID_RETRY=0`. Deepgram sends raw audio and Nova-3 menu keyterms, defaulting to model `nova-3` and language `id`.
 
-Go uses `TRANSCRIBE_SERVER_URL` (legacy `NEXT_PUBLIC_TRANSCRIBE_URL`) with path `/v1/transcribe` by default. Go also receives requests when explicit Groq has no key, or once on network errors, invalid responses, 429 or 5xx from a hosted adapter if Go is configured. The response includes `provider`, `fallback` and `upstreamMs`. Final upstream 429/503 retain their status and Retry-After. Other upstream errors return 502.
+Go uses `TRANSCRIBE_SERVER_URL` (legacy `NEXT_PUBLIC_TRANSCRIBE_URL`) with path `/v1/transcribe` by default. Network failures, invalid responses, 429 and 5xx advance Groq → Deepgram → Go, skipping missing backups. OpenRouter falls back directly to Go. Client cancellation stops fallback. Each attempt with another provider available has 20 seconds within a shared 110-second deadline. The response includes `provider`, `fallback` and `upstreamMs`. Final upstream 429/503 retain their status and Retry-After. Other upstream errors return 502.
 
 `multipart/form-data`, field `audio` (webm/ogg/wav, Indonesian speech).
 ```json

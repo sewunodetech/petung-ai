@@ -1,6 +1,6 @@
 import "server-only";
 
-export type TranscribeProvider = "groq" | "openrouter" | "server";
+export type TranscribeProvider = "groq" | "openrouter" | "deepgram" | "server";
 export type Env = Record<string, string | undefined>;
 
 export interface WhisperSegment {

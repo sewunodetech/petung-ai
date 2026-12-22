@@ -4,9 +4,9 @@ import { ApiError, readBytes } from "./http";
 
 import type { Env, TranscribeProvider, TranscriptionError, WhisperSegment } from "./transcription/port";
 import { transcribe, transcriptionPlan } from "./transcription/service";
-import { GROQ_MODEL, GROQ_RETRY_MODEL, OPENROUTER_MODEL } from "./transcription/adapters";
+import { DEEPGRAM_MODEL, GROQ_MODEL, OPENROUTER_MODEL } from "./transcription/adapters";
 
-export { GROQ_MODEL, GROQ_PROMPT, GROQ_URL } from "./transcription/adapters";
+export { DEEPGRAM_LANGUAGE, DEEPGRAM_MODEL, DEEPGRAM_URL, GROQ_MODEL, GROQ_PROMPT, GROQ_URL } from "./transcription/adapters";
 export { resolveProvider } from "./transcription/service";
 export type { TranscribeProvider, WhisperSegment } from "./transcription/port";
 
@@ -189,19 +189,22 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
     const started = Date.now();
     const plan = transcriptionPlan(env, fetcher);
     if (!plan.primary) return json({ error: "Server transkripsi belum dikonfigurasi. Pakai ketik manual.", provider: plan.provider }, 503);
-    const result = await transcribe({ audio, name, prompt: customPrompt, signal: req.signal }, plan.primary, plan.backup);
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(110_000)]);
+    const input = { audio, name, prompt: customPrompt, signal };
+    const result = await transcribe(input, plan.primary, plan.backups);
     if (result.error) return upstreamFailure(result.provider, result.error);
     let { data, provider: usedProvider } = result;
-    const usedFallback = plan.fallback || usedProvider !== plan.provider;
+
     let raw = data.text.trim();
     let retriedModel: string | undefined;
     // Hybrid auto-retry: if fast turbo model drifted into non-Latin script, immediately re-transcribe the same clip with large-v3.
-    if (usedProvider === "groq" && plan.retry && !req.signal.aborted && raw && hasNonLatinScript(raw)) {
-      const retryRes = await transcribe({ audio, name, prompt: customPrompt, signal: req.signal }, plan.retry);
+    if (usedProvider === "groq" && plan.retry && !signal.aborted && raw && hasNonLatinScript(raw)) {
+      const retryRes = await transcribe(input, plan.retry, plan.backups);
       if (!retryRes.error && retryRes.data) {
         data = retryRes.data;
         raw = data.text.trim();
-        retriedModel = plan.retryModel || GROQ_RETRY_MODEL;
+        usedProvider = retryRes.provider;
+        if (usedProvider === "groq") retriedModel = plan.retryModel;
       }
     }
     const segStats = Array.isArray(data?.segments) && data.segments.length ? filterVerboseSegments(data.segments) : null;
@@ -214,7 +217,12 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
       text,
       ...(form.get("includeRaw") === "1" ? {
         raw: redactPii(raw).slice(0, 4000),
-        model: retriedModel || (usedProvider === "openrouter" ? OPENROUTER_MODEL : usedProvider === "groq" ? (env.GROQ_MODEL?.trim() || GROQ_MODEL) : undefined),
+        model: {
+          groq: retriedModel || env.GROQ_MODEL?.trim() || GROQ_MODEL,
+          deepgram: env.DEEPGRAM_MODEL?.trim() || DEEPGRAM_MODEL,
+          openrouter: OPENROUTER_MODEL,
+          server: undefined,
+        }[usedProvider],
         ...(retriedModel ? { hybridRetried: true } : {}),
       } : {}),
       ...(ignored ? { ignored: true } : {}),
@@ -225,7 +233,7 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
       ...(segStats?.droppedSegments ? { droppedSegments: segStats.droppedSegments } : {}),
       language: "id-ID",
       provider: usedProvider,
-      fallback: usedFallback,
+      fallback: plan.fallback || usedProvider !== plan.provider,
       upstreamMs: Date.now() - started,
     }, 200, { "X-Transcribe-Provider": usedProvider });
   } finally {

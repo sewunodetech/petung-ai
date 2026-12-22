@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { filterVerboseSegments, handleTranscribe, resolveProvider } from "../src/lib/server/transcribe";
-import { OPENROUTER_URL } from "../src/lib/server/transcription/adapters";
+import { DEEPGRAM_URL, extractDeepgramKeyterms, OPENROUTER_URL } from "../src/lib/server/transcription/adapters";
 import { buildWhisperPrompt, SEED_MENU } from "../src/lib/menu";
 import { reviewMenuSpeech } from "../src/lib/voice-menu";
 
@@ -78,10 +78,65 @@ test("explicit provider wins; missing OpenRouter key fails without sending audio
   const both = { ...env, GROQ_API_KEY: "other" };
   assert.equal(resolveProvider(both).provider, "groq");
   assert.equal(resolveProvider({ ...both, TRANSCRIBE_PROVIDER: "openrouter" }).provider, "openrouter");
+  assert.equal(resolveProvider({ ...both, TRANSCRIBE_PROVIDER: "deepgram" }).provider, "deepgram");
+  assert.equal(resolveProvider({ DEEPGRAM_API_KEY: "dg-only" }).provider, "deepgram");
   let calls = 0;
   const res = await handleTranscribe(request(), { TRANSCRIBE_PROVIDER: "openrouter", GROQ_API_KEY: "other" }, async () => {
     calls++;
     return Response.json({ text: "" });
+  });
+  assert.equal(res.status, 503);
+  assert.equal(calls, 0);
+});
+
+test("Deepgram Nova-3 sends raw audio, Token auth, and repeated keyterm params", async () => {
+  assert.deepEqual(
+    extractDeepgramKeyterms("Menu warung: nasi putih, rendang, Rendang, es teh."),
+    ["nasi putih", "rendang", "es teh"],
+  );
+  const bodyForm = new FormData();
+  bodyForm.append("audio", new Blob(["recording"], { type: "audio/wav" }), "clip.wav");
+  bodyForm.append("prompt", "Menu warung: nasi putih, rendang, es teh");
+  bodyForm.append("includeRaw", "1");
+  const req = new Request("http://localhost/api/v1/transcribe", { method: "POST", body: bodyForm });
+
+  const res = await handleTranscribe(
+    req,
+    { TRANSCRIBE_PROVIDER: "deepgram", DEEPGRAM_API_KEY: "dg-secret" },
+    async (url, init) => {
+      const parsed = new URL(String(url));
+      assert.equal(`${parsed.origin}${parsed.pathname}`, DEEPGRAM_URL);
+      assert.equal(parsed.searchParams.get("model"), "nova-3");
+      assert.equal(parsed.searchParams.get("language"), "id");
+      assert.equal(parsed.searchParams.get("smart_format"), "true");
+      assert.equal(parsed.searchParams.get("punctuate"), "true");
+      assert.deepEqual(parsed.searchParams.getAll("keyterm"), ["nasi putih", "rendang", "es teh"]);
+      assert.equal(init?.redirect, "error");
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("Authorization"), "Token dg-secret");
+      assert.equal(headers.get("Content-Type"), "audio/wav");
+      assert.ok(init?.body instanceof Blob);
+      return Response.json({
+        results: {
+          channels: [{ alternatives: [{ transcript: "Nasi putih dua, es teh satu.", confidence: 0.97 }] }],
+        },
+      });
+    },
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("X-Transcribe-Provider"), "deepgram");
+  const data = await res.json();
+  assert.equal(data.text, "Nasi putih dua, es teh satu.");
+  assert.equal(data.provider, "deepgram");
+  assert.equal(data.model, "nova-3");
+  assert.equal(data.fallback, false);
+});
+
+test("missing Deepgram key fails with 503 without sending audio", async () => {
+  let calls = 0;
+  const res = await handleTranscribe(request(), { TRANSCRIBE_PROVIDER: "deepgram", GROQ_API_KEY: "other" }, async () => {
+    calls++;
+    return Response.json({});
   });
   assert.equal(res.status, 503);
   assert.equal(calls, 0);
@@ -141,4 +196,56 @@ test("only unambiguous chatter and noise can be ignored, never a rejected quanti
     const res = await handleTranscribe(request(), env, async () => Response.json({ text, segments: [{ text, no_speech_prob: 0.9 }] }));
     assert.equal((await res.json()).ignored, undefined, text);
   }
+});
+
+const chain = {
+  GROQ_API_KEY: "groq-test", DEEPGRAM_API_KEY: "dg-test",
+  TRANSCRIBE_SERVER_URL: "https://custom.invalid/v1/transcribe",
+};
+
+test("Groq rate limit and Deepgram outage forward the same audio to the custom server", async () => {
+  const hosts: string[] = [];
+  const clips: string[] = [];
+  const auth: (string | null)[] = [];
+  const res = await handleTranscribe(request(), chain, async (url, init) => {
+    hosts.push(new URL(String(url)).host);
+    auth.push(new Headers(init?.headers).get("authorization"));
+    const audio = init?.body instanceof FormData ? (init.body.get("file") ?? init.body.get("audio")) : init?.body;
+    clips.push(await (audio as Blob).text());
+    if (hosts.length < 3) return new Response(null, { status: hosts.length === 1 ? 429 : 503 });
+    return Response.json({ text: "dua rendang" });
+  });
+  assert.deepEqual(hosts, ["api.groq.com", "api.deepgram.com", "custom.invalid"]);
+  assert.deepEqual(auth, ["Bearer groq-test", "Token dg-test", null]);
+  assert.deepEqual(clips, Array(3).fill("recording"));
+  const body = await res.json();
+  assert.equal(body.provider, "server");
+  assert.equal(body.fallback, true);
+});
+
+test("Groq network failure stops at successful Deepgram, including with explicit Groq", async () => {
+  const hosts: string[] = [];
+  const res = await handleTranscribe(request(), { ...chain, TRANSCRIBE_PROVIDER: "groq" }, async url => {
+    hosts.push(new URL(String(url)).host);
+    if (hosts.length === 1) throw new TypeError("network");
+    return Response.json({ results: { channels: [{ alternatives: [{ transcript: "dua rendang" }] }] } });
+  });
+  assert.deepEqual(hosts, ["api.groq.com", "api.deepgram.com"]);
+  const body = await res.json();
+  assert.equal(body.provider, "deepgram");
+  assert.equal(body.fallback, true);
+  assert.equal(body.text, "dua rendang");
+});
+
+test("Groq retries non-Latin speech with large-v3 before using another provider", async () => {
+  const models: FormDataEntryValue[] = [];
+  const res = await handleTranscribe(request(), chain, async (_, init) => {
+    models.push((init?.body as FormData).get("model")!);
+    return Response.json({ text: models.length === 1 ? "你好" : "dua rendang" });
+  });
+  assert.deepEqual(models, ["whisper-large-v3-turbo", "whisper-large-v3"]);
+  const body = await res.json();
+  assert.equal(body.provider, "groq");
+  assert.equal(body.fallback, false);
+  assert.equal(body.text, "dua rendang");
 });
