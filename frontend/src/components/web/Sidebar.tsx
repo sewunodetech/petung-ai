@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./icons";
 import { usePopover } from "./usePopover";
-import { appUrl } from "@/lib/hosts";
+import { appUrl, landingUrl } from "@/lib/hosts";
 import { api } from "@/lib/api";
 import { fetchAuthMe, logoutAndRedirect, type AuthState } from "@/lib/auth";
 import { getStoreProfile, hydrateProfileFromServer, subscribeStore } from "@/lib/store";
@@ -176,8 +176,8 @@ export function Sidebar() {
                 <p className="wd-pop-note">Login Google aktif otomatis setelah kredensial OAuth diset di server.</p>
               )}
               <Link role="menuitem" href="/pengaturan" onClick={close}><Icon name="store" size={18} />Profil toko</Link>
-              <a role="menuitem" href={appUrl("/")}><Icon name="external" size={18} />Buka aplikasi Petung</a>
-              <a role="menuitem" href={appUrl("/landing")}><Icon name="home" size={18} />Halaman utama Petung</a>
+              <a role="menuitem" href={appUrl("/")}><Icon name="external" size={18} />Buka aplikasi Sebut</a>
+              <a role="menuitem" href={landingUrl("/")}><Icon name="home" size={18} />Halaman utama Sebut</a>
               {auth?.authenticated ? (
                 <>
                   <hr />

@@ -1,16 +1,69 @@
-/* Web dashboard lives on its own host (e.g. dashboard.example.com), separate from the PWA. */
-export const DASHBOARD_HOST = (process.env.NEXT_PUBLIC_DASHBOARD_HOST || "dashboard.localhost:3107").toLowerCase();
+/* Host and URL configuration for Sebut AI across sebut.id (landing), app.sebut.id (PWA), and dashboard. */
+
+const DEFAULT_APP_URL = "https://app.sebut.id";
+const DEFAULT_LANDING_URL = "https://sebut.id";
+const DEFAULT_LANDING_HOSTS = ["sebut.id", "www.sebut.id"];
 
 const scheme = (host: string) => (/^(localhost|[^:]*\.localhost|127\.)/.test(host) ? "http" : "https");
 
-export function isDashboardHost(host: string | null | undefined): boolean {
-  if (!host) return false;
-  const h = host.toLowerCase();
-  return h === DASHBOARD_HOST || h.split(":")[0] === DASHBOARD_HOST.split(":")[0];
+function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${scheme(trimmed)}://${trimmed}`;
 }
 
-export const dashboardUrl = (path = "/") => `${scheme(DASHBOARD_HOST)}://${DASHBOARD_HOST}${path}`;
+function normalizePath(path: string): string {
+  if (!path || path === "/") return "";
+  return path.startsWith("/") ? path : `/${path}`;
+}
 
-/* Main PWA host = dashboard host without its first label, unless set explicitly. */
-export const APP_HOST = (process.env.NEXT_PUBLIC_APP_HOST || DASHBOARD_HOST.replace(/^[^.]+\./, "")).toLowerCase();
-export const appUrl = (path = "/") => `${scheme(APP_HOST)}://${APP_HOST}${path}`;
+function hostWithoutPort(host: string): string {
+  return host.trim().toLowerCase().replace(/:\d+$/, "");
+}
+
+/* Main PWA app URL. Override easily with NEXT_PUBLIC_APP_URL (full URL) or NEXT_PUBLIC_APP_HOST (host[:port]). */
+export const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.trim()
+  ? normalizeBaseUrl(process.env.NEXT_PUBLIC_APP_URL)
+  : process.env.NEXT_PUBLIC_APP_HOST?.trim()
+    ? normalizeBaseUrl(process.env.NEXT_PUBLIC_APP_HOST)
+    : DEFAULT_APP_URL;
+
+export const APP_HOST = APP_URL.replace(/^https?:\/\//i, "").toLowerCase();
+
+export const appUrl = (path = "/") => `${APP_URL}${normalizePath(path) || "/"}`;
+
+/* Public landing page hosts (served at `/` without requiring login). Comma-separated via NEXT_PUBLIC_LANDING_HOST. */
+export const LANDING_HOSTS: string[] = (
+  process.env.NEXT_PUBLIC_LANDING_HOST?.trim()
+    ? process.env.NEXT_PUBLIC_LANDING_HOST.split(",").map((h) => h.trim().toLowerCase()).filter(Boolean)
+    : DEFAULT_LANDING_HOSTS
+);
+
+export const LANDING_URL = process.env.NEXT_PUBLIC_LANDING_URL?.trim()
+  ? normalizeBaseUrl(process.env.NEXT_PUBLIC_LANDING_URL)
+  : process.env.NEXT_PUBLIC_LANDING_HOST?.trim()
+    ? normalizeBaseUrl(LANDING_HOSTS[0] || "sebut.id")
+    : DEFAULT_LANDING_URL;
+
+export const landingUrl = (path = "/") => `${LANDING_URL}${normalizePath(path) || "/"}`;
+
+export function isLandingHost(host: string | null | undefined): boolean {
+  if (!host) return false;
+  const h = host.trim().toLowerCase();
+  const bare = hostWithoutPort(h);
+  return LANDING_HOSTS.some((target) => h === target || bare === hostWithoutPort(target));
+}
+
+/* Web dashboard host (analytics), separate from the PWA. Host[:port], no scheme. */
+export const DASHBOARD_HOST = (
+  process.env.NEXT_PUBLIC_DASHBOARD_HOST?.trim() ||
+  (process.env.NODE_ENV === "production" ? "dashboard.sebut.id" : "dashboard.localhost:3107")
+).toLowerCase();
+
+export function isDashboardHost(host: string | null | undefined): boolean {
+  if (!host) return false;
+  const h = host.trim().toLowerCase();
+  return h === DASHBOARD_HOST || hostWithoutPort(h) === hostWithoutPort(DASHBOARD_HOST);
+}
+
+export const dashboardUrl = (path = "/") => `${scheme(DASHBOARD_HOST)}://${DASHBOARD_HOST}${normalizePath(path) || "/"}`;

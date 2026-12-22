@@ -1,18 +1,32 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { dashboardUrl, isDashboardHost } from "@/lib/hosts";
+import { appUrl, dashboardUrl, isDashboardHost, isLandingHost } from "@/lib/hosts";
 
 /* Dashboard-host pages, served from app/(web)/analitik/<slug>. */
 const WEB_PAGES = ["detail", "ringkasan", "transaksi", "menu", "bantuan", "pengaturan"];
 const PUBLIC_PATHS = new Set(["/login", "/landing", "/manifest.webmanifest", "/sw.js", "/silero-worker.js"]);
+const LANDING_PUBLIC_PATHS = new Set(["/", "/landing", "/manifest.webmanifest", "/sw.js", "/silero-worker.js"]);
 
 function isAuthActive() {
   return Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
 }
 
-/* Host-based split: the dashboard host serves only the web analytics; the PWA host never serves it. */
+/* Host-based split:
+ * - sebut.id / www.sebut.id (landing host) serves the full landing page at `/` publicly, plus PWA manifest & SW.
+ * - dashboard.* serves only the web analytics dashboard.
+ * - app.sebut.id (and localhost) serves the main PWA app and `/landing` preview.
+ */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+
+  if (isLandingHost(host)) {
+    if (pathname === "/") return NextResponse.rewrite(new URL(`/landing${search}`, req.url));
+    if (LANDING_PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/")) {
+      return NextResponse.next();
+    }
+    return NextResponse.redirect(new URL(appUrl(`${pathname}${search}`)), 307);
+  }
+
   const isPublic = PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/");
 
   if (isAuthActive() && !isPublic && !req.cookies.get("petung_session")?.value) {

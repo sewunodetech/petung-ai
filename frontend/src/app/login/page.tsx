@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { LoginView } from "@/components/LoginView";
 
 export const metadata: Metadata = {
-  title: "Masuk · Petung AI",
+  title: "Masuk · Sebut AI",
 };
 
 export default async function LoginPage({

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { appUrl } from "@/lib/hosts";
+import { appUrl, landingUrl } from "@/lib/hosts";
 
 const FAQ: { id: string; q: string; a: React.ReactNode }[] = [
   { id: "mulai", q: "Bagaimana cara mulai mencatat penjualan?", a: <>Buka <a href={appUrl("/kasir")}>aplikasi kasir</a> di HP, ketuk menu atau tekan tombol mikrofon lalu ucapkan pesanan (mis. “dua nasi rendang, es teh satu, bayar QRIS”). Transaksi langsung muncul di dashboard ini.</> },
@@ -27,7 +27,7 @@ export default function Help() {
       <section className="wd-card wd-form">
         <h2>Masih butuh bantuan?</h2>
         <p className="wd-pop-note">Lihat panduan lengkap dan video singkat di halaman utama Sebut.</p>
-        <div className="wd-actions"><a className="wd-btn" href={appUrl("/landing")}>Buka halaman Sebut</a><a className="wd-btn ghost" href={appUrl("/")}>Buka aplikasi</a></div>
+        <div className="wd-actions"><a className="wd-btn" href={landingUrl("/")}>Buka halaman Sebut</a><a className="wd-btn ghost" href={appUrl("/")}>Buka aplikasi</a></div>
       </section>
     </>
   );
