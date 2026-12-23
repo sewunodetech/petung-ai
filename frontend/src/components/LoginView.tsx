@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchAuthMe, type AuthState } from "@/lib/auth";
+import { BrandLockup } from "@/components/BrandLockup";
 
 const ERROR_MESSAGES: Record<string, string> = {
   cancelled: "Login Google dibatalkan. Silakan coba lagi.",
@@ -44,9 +45,8 @@ export function LoginView({ nextPath, errorCode }: { nextPath: string; errorCode
         textAlign: "center",
       }}>
         <div style={{ display: "grid", justifyItems: "center", gap: 10 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="Petung AI" width={148} height={48} />
-          <h1 style={{ margin: 0, fontSize: 22, lineHeight: 1.25 }}>Masuk ke Petung AI</h1>
+          <BrandLockup style={{ fontSize: 32 }} />
+          <h1 style={{ margin: 0, fontSize: 22, lineHeight: 1.25 }}>Masuk ke Sebut AI</h1>
           <p className="small muted" style={{ margin: 0 }}>
             Gunakan akun Google untuk mengakses kasir, catatan suara, dan laporan warungmu.
           </p>

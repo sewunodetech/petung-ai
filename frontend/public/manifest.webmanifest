@@ -1,7 +1,8 @@
 {
+  "id": "/",
   "name": "Sebut AI · Pembukuan Warung",
   "short_name": "Sebut AI",
-  "description": "Pembukuan suara untuk warung makan",
+  "description": "Catat jualan warung cukup dengan suara. Kasir suara, foto nota belanja, dan laporan laba harian.",
   "lang": "id",
   "start_url": "/",
   "scope": "/",
@@ -9,6 +10,7 @@
   "orientation": "portrait",
   "background_color": "#ffffff",
   "theme_color": "#f04556",
+  "categories": ["business", "finance", "productivity"],
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
