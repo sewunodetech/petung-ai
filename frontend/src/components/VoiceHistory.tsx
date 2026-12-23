@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clearHistory, enableHistory, historyEnabled, historyRequest, outcomes, type HistoryEntry } from "@/lib/voice-events";
 import { API_MODE } from "@/lib/api";
+import { audioDatasetEnabled, enableAudioDataset } from "@/lib/stt-audio-dataset";
 
 export function VoiceHistory({ listening, onReplay }: {
   listening: boolean;
@@ -17,6 +18,8 @@ export function VoiceHistory({ listening, onReplay }: {
   const [editing, setEditing] = useState("");
   const [draft, setDraft] = useState("");
   const [changed, setChanged] = useState(false);
+  const [datasetAvailable, setDatasetAvailable] = useState(false);
+  const [datasetEnabled, setDatasetEnabled] = useState(false);
   const generation = useRef(0);
   const load = useCallback(async (cursor = 0) => {
     const request = ++generation.current;
@@ -43,6 +46,20 @@ export function VoiceHistory({ listening, onReplay }: {
     };
   }, []);
   useEffect(() => { if (enabled && open) void load(); }, [enabled, open, load]);
+  useEffect(() => {
+    if (!open || API_MODE === "mock") return;
+    setDatasetEnabled(audioDatasetEnabled());
+    const controller = new AbortController();
+    fetch("/api/v1/transcribe", { cache: "no-store", signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) return;
+        const body = await res.json();
+        if (controller.signal.aborted) return;
+        setDatasetAvailable(body.audioDatasetAvailable === true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [open]);
   if (API_MODE === "mock") return null;
 
   async function save(entry: HistoryEntry, replay: boolean) {
@@ -78,6 +95,19 @@ export function VoiceHistory({ listening, onReplay }: {
         }} />
         Simpan riwayat suara {listening && "(matikan mikrofon dulu)"}
       </label>
+      {(datasetAvailable || datasetEnabled) && <>
+        <label className="row small">
+          <input type="checkbox" checked={datasetEnabled} disabled={listening || (!datasetAvailable && !datasetEnabled)}
+            onChange={e => {
+              try {
+                enableAudioDataset(e.target.checked);
+                setDatasetEnabled(e.target.checked);
+              } catch { setMessage("Browser tidak dapat menyimpan pilihan dataset."); }
+            }} />
+          Kontribusikan rekaman untuk dataset STT
+        </label>
+        <div className="small muted">Klip suara dari perangkat ini dan teks perkiraan disimpan di arsip privat untuk menyiapkan data pelatihan. Aktifkan hanya jika semua orang yang direkam setuju. Menonaktifkan opsi ini menghentikan pengiriman klip baru.</div>
+      </>}
       {enabled && <>
         <button className="btn btn-ghost compact-btn" disabled={busy} onClick={() => void load()}>
           {busy ? "Memuat…" : changed ? "Lihat hasil baru" : "Segarkan"}

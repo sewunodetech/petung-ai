@@ -129,7 +129,7 @@ export function deepgramAdapter(key: string, fetcher: typeof fetch, options: Dee
   };
 }
 
-export function serverAdapter(url: string, fetcher: typeof fetch): TranscriptionPort {
+export function serverAdapter(url: string, fetcher: typeof fetch, token?: string): TranscriptionPort {
   return {
     provider: "server",
     async transcribe({ audio, name, prompt, signal }) {
@@ -137,7 +137,9 @@ export function serverAdapter(url: string, fetcher: typeof fetch): Transcription
       body.append("audio", audio, name);
       if (prompt) body.append("prompt", prompt);
       return decode(await fetcher(url, {
-        method: "POST", body, signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+        method: "POST", body, redirect: token ? "error" : undefined,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
       }));
     },
   };

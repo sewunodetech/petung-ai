@@ -1,5 +1,8 @@
+import { S3Client, type PutObjectCommand } from "@aws-sdk/client-s3";
+import { strFromU8, unzipSync } from "fflate";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { datasetTarget } from "../src/lib/server/stt-audio-dataset";
 import { filterVerboseSegments, handleTranscribe, resolveProvider } from "../src/lib/server/transcribe";
 import { DEEPGRAM_URL, extractDeepgramKeyterms, OPENROUTER_URL } from "../src/lib/server/transcription/adapters";
 import { buildWhisperPrompt, SEED_MENU } from "../src/lib/menu";
@@ -248,4 +251,66 @@ test("Groq retries non-Latin speech with large-v3 before using another provider"
   assert.equal(body.provider, "groq");
   assert.equal(body.fallback, false);
   assert.equal(body.text, "dua rendang");
+});
+
+const r2Endpoint = `https://${"a".repeat(32)}.r2.cloudflarestorage.com`;
+const datasetEnv = {
+  ...chain, AUDIO_ARCHIVE_URL: `${r2Endpoint.replace("https://", "https://mock-id:mock%2Fsecret@")}/dataset-bucket`,
+};
+
+test("dataset config accepts only private R2 S3 endpoints and separates credentials from the endpoint", () => {
+  assert.deepEqual(datasetTarget(datasetEnv), {
+    endpoint: r2Endpoint, bucket: "dataset-bucket",
+    credentials: { accessKeyId: "mock-id", secretAccessKey: "mock/secret" },
+  });
+  for (const AUDIO_ARCHIVE_URL of [
+    "https://id:secret@custom.invalid/dataset-bucket",
+    `${r2Endpoint}/dataset-bucket`,
+    `${datasetEnv.AUDIO_ARCHIVE_URL}/extra`,
+    `${datasetEnv.AUDIO_ARCHIVE_URL}?debug=1`,
+  ]) assert.equal(datasetTarget({ AUDIO_ARCHIVE_URL }), undefined);
+});
+
+test("opted-in clips are scheduled as a single conditional R2 upload after transcribing", async t => {
+  const id = "a".repeat(32);
+  const tasks: Array<() => Promise<void>> = [];
+  const calls: string[] = [];
+
+  const send = t.mock.method(S3Client.prototype, "send", async () => ({}));
+  const fetcher: typeof fetch = async url => {
+    calls.push(new URL(String(url)).host);
+    return Response.json({ text: "dua rendang" });
+  };
+  async function optedIn() {
+    const original = request();
+    const form = await original.formData();
+    form.set("datasetClipId", id);
+    return new Request(original.url, { method: "POST", body: form });
+  }
+
+  await handleTranscribe(request(), datasetEnv, fetcher, task => tasks.push(task));
+  await handleTranscribe(await optedIn(), datasetEnv, fetcher);
+  await handleTranscribe(await optedIn(), chain, fetcher, task => tasks.push(task));
+  assert.equal(tasks.length, 0);
+  const res = await handleTranscribe(await optedIn(), datasetEnv, fetcher, task => tasks.push(task));
+  assert.equal((await res.json()).text, "dua rendang");
+  assert.equal(tasks.length, 1);
+  assert.deepEqual(calls, Array(4).fill("api.groq.com"));
+  assert.equal(send.mock.callCount(), 0);
+
+  await tasks[0]();
+  assert.equal(send.mock.callCount(), 1);
+  const [command] = send.mock.calls[0].arguments as unknown as [PutObjectCommand];
+  const { Body, ...object } = command.input;
+  assert.deepEqual(object, {
+    Bucket: "dataset-bucket", Key: `stt-audio-dataset/${id}.zip`, ContentType: "application/zip", IfNoneMatch: "*",
+  });
+  const files = unzipSync(Body as Uint8Array);
+  const { capturedAt, ...metadata } = JSON.parse(strFromU8(files["metadata.json"]));
+  assert.ok(Number.isFinite(Date.parse(capturedAt)));
+  assert.equal(strFromU8(files["audio.wav"]), "recording");
+  assert.deepEqual(metadata, {
+    schemaVersion: 1, id, provider: "groq", model: "whisper-large-v3-turbo",
+    hypothesis: "dua rendang", language: "id", audio: "audio.wav", audioBytes: 9,
+  });
 });

@@ -94,6 +94,8 @@ Isi variabel berikut di `.env.local` (lihat [`frontend/.env.example`](frontend/.
 | `LLM_FALLBACK_*` | LLM cadangan, opsional |
 | `TRANSCRIBE_PROVIDER`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, `TRANSCRIBE_API_KEY` | Groq → Deepgram → server Go. OpenRouter tersedia sebagai alternatif |
 | `TRANSCRIBE_SERVER_URL` | Service transkripsi Go, opsional |
+| `TRANSCRIBE_SERVER_TOKEN` | Token Whisper VPS standalone, bila dipakai |
+| `AUDIO_ARCHIVE_URL` | Bucket R2 privat untuk klip yang diizinkan untuk pelatihan. Lihat [setup arsip](infra/transcribe/README.md) |
 
 Dokumentasi lebih lanjut: [frontend/README.md](frontend/README.md), [be/README.md](be/README.md), dan [docs/API.md](docs/API.md).
 

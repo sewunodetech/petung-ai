@@ -1,6 +1,7 @@
 import "server-only";
 import { redactPii } from "../redact";
 import { ApiError, readBytes } from "./http";
+import { datasetTarget, uploadDatasetClip } from "./stt-audio-dataset";
 
 import type { Env, TranscribeProvider, TranscriptionError, WhisperSegment } from "./transcription/port";
 import { transcribe, transcriptionPlan } from "./transcription/service";
@@ -152,7 +153,8 @@ function upstreamFailure(provider: TranscribeProvider, res: TranscriptionError) 
 
 let activeTranscribes = 0;
 
-export async function handleTranscribe(req: Request, env: Env = process.env, fetcher: typeof fetch = fetch) {
+export async function handleTranscribe(req: Request, env: Env = process.env, fetcher: typeof fetch = fetch,
+  scheduleDataset?: (task: () => Promise<void>) => void) {
   if (activeTranscribes >= 16) {
     return json({ error: "Antrean transkripsi penuh, coba lagi sebentar." }, 503, { "Retry-After": "2" });
   }
@@ -213,16 +215,25 @@ export async function handleTranscribe(req: Request, env: Env = process.env, fet
     const text = echo ? "" : cleanTranscript(redactPii(sourceText));
     const snippets = [raw, ...(data.segments ?? []).map(s => typeof s.text === "string" ? s.text.trim() : "")].filter(Boolean);
     const ignored = !text && snippets.length > 0 && snippets.every(harmlessClip);
+    const model = {
+      groq: retriedModel || env.GROQ_MODEL?.trim() || GROQ_MODEL,
+      deepgram: env.DEEPGRAM_MODEL?.trim() || DEEPGRAM_MODEL,
+      openrouter: OPENROUTER_MODEL,
+      server: undefined,
+    }[usedProvider];
+    const datasetId = form.get("datasetClipId");
+    if (scheduleDataset && typeof datasetId === "string" && /^[0-9a-f]{32}$/.test(datasetId)) {
+      const target = datasetTarget(env);
+      if (target) {
+        const clip = { id: datasetId, audio, provider: usedProvider, model, transcript: redactPii(raw) };
+        scheduleDataset(() => uploadDatasetClip(target, clip));
+      }
+    }
     return json({
       text,
       ...(form.get("includeRaw") === "1" ? {
         raw: redactPii(raw).slice(0, 4000),
-        model: {
-          groq: retriedModel || env.GROQ_MODEL?.trim() || GROQ_MODEL,
-          deepgram: env.DEEPGRAM_MODEL?.trim() || DEEPGRAM_MODEL,
-          openrouter: OPENROUTER_MODEL,
-          server: undefined,
-        }[usedProvider],
+        model,
         ...(retriedModel ? { hybridRetried: true } : {}),
       } : {}),
       ...(ignored ? { ignored: true } : {}),

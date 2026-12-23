@@ -44,7 +44,7 @@ export function transcriptionPlan(env: Env, fetcher: typeof fetch) {
       model: env.DEEPGRAM_MODEL, language: env.DEEPGRAM_LANGUAGE,
     }) : undefined,
     openrouter: openrouterKey ? whisperAdapter("openrouter", openrouterKey, fetcher) : undefined,
-    server: serverUrl ? serverAdapter(serverUrl, fetcher) : undefined,
+    server: serverUrl ? serverAdapter(serverUrl, fetcher, env.TRANSCRIBE_SERVER_TOKEN?.trim()) : undefined,
   };
   const backups: TranscriptionPort[] = [];
   if (provider === "groq" && adapters.deepgram) backups.push(adapters.deepgram);

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { buildWhisperPrompt } from "./menu";
 import { reviewMenuSpeech } from "./voice-menu";
-import { eventId, historyEnabled, logVoiceEvent } from "./voice-events";
+import { eventId, historyEnabled, logVoiceEvent, voiceClipId } from "./voice-events";
 import { getActiveCatalog } from "./store";
 import { LiveTranscript } from "./transcript-batcher";
 import { ContinuousRecognizer, recognitionPlatformOptions, type RecognitionState, type SRCtor } from "./continuous-recognition";
@@ -241,7 +241,7 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
         transcribe: async (audio, signal) => {
           const hint = buildWhisperPrompt(getActiveCatalog());
           if (!continuous || !historyEnabled()) return api.transcribe(audio, { hint, signal });
-          const clipId = eventId();
+          const clipId = voiceClipId(audio);
           const vad = detector;
           const result = await api.transcribe(audio, { hint, signal, observe: clip => {
             logVoiceEvent({

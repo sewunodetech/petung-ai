@@ -1,5 +1,7 @@
 import type { VoiceSaveResult } from "./voice-submission";
 import { appendDevLog } from "../dev-log";
+import { audioDatasetEnabled } from "../stt-audio-dataset";
+import { voiceClipId } from "../voice-events";
 import { validateOwnerBatchResult } from "../voice-batches";
 import type { PetungApi, Store } from "./types";
 
@@ -99,6 +101,7 @@ export const liveApi: PetungApi = {
     const started = Date.now();
     const fd = new FormData();
     fd.append("audio", audio, audioName(audio.type));
+    if (audioDatasetEnabled()) fd.append("datasetClipId", voiceClipId(audio));
     if (options?.observe) fd.append("includeRaw", "1");
     if (options?.hint?.trim()) fd.append("prompt", options.hint.trim().slice(0, 600));
     let res: Response;

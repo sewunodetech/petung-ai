@@ -22,8 +22,17 @@ export type HistoryEntry = VoiceEvent & { createdAt: number; correction: string 
 
 const PREF = "petung.voice.history.enabled.v1";
 const DEVICE = "petung.voice.history.key.v1";
+const clipIds = new WeakMap<Blob, string>();
 export function eventId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+}
+export function voiceClipId(audio: Blob) {
+  let id = clipIds.get(audio);
+  if (!id) {
+    id = eventId();
+    clipIds.set(audio, id);
+  }
+  return id;
 }
 export function historyEnabled() {
   try { return localStorage.getItem(PREF) === "1"; } catch { return false; }
