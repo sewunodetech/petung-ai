@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { AccessPanel } from "@/components/AccessPanel";
+import { HelpPanel } from "@/components/HelpPanel";
 import { api, type MenuCategory, type MenuItem } from "@/lib/api";
 import { fetchAuthMe, logoutAndRedirect, type AuthState } from "@/lib/auth";
 import { clearDevLogs, getDevLogs, isDevMode, setDevMode, subscribeDevLog, type DevLogEntry } from "@/lib/dev-log";
@@ -146,6 +147,9 @@ export default function Settings() {
 
   if (!profile) return <div className="skeleton" aria-label="Memuat pengaturan" />;
 
+  // Developer tools stay available locally but never render for shop owners in production builds.
+  const showDevTools = process.env.NODE_ENV === "development";
+
   return (
     <div className="stack settings-page">
       {auth && (auth.authenticated || auth.authEnabled) && (
@@ -242,12 +246,12 @@ export default function Settings() {
       </section>
 
       <section className="card stack">
-        <div className="row between">
+        <div className="row between catalog-head">
           <div>
             <div className="section-title" style={{ margin: 0 }}>Katalog menu</div>
             <p className="small muted">{catalog.filter((item) => item.active !== false).length} aktif · otomatis sinkron ke kasir & suara{syncing ? " · menyinkronkan…" : ""}</p>
           </div>
-          <button className="btn btn-soft compact-btn" type="button" onClick={() => openItem()}>+ Menu</button>
+          <button className="btn btn-soft compact-btn catalog-add-btn" type="button" onClick={() => openItem()}>+ Menu</button>
         </div>
         {catalog.length > 6 && (
           <input className="field" type="search" placeholder="Cari menu…" aria-label="Cari menu" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -265,6 +269,9 @@ export default function Settings() {
         </div>
       </section>
 
+      <HelpPanel />
+
+      {showDevTools && (
       <section id="dev-logs" className="card stack">
         <div className="row between">
           <div>
@@ -350,6 +357,7 @@ export default function Settings() {
           </div>
         )}
       </section>
+      )}
 
       {editing && (
         <div className="sheet-layer" role="presentation">

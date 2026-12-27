@@ -84,7 +84,9 @@ export default function Dashboard() {
       <Link href="/close" className={`report-action ${closeReady ? "is-ready" : ""}`}>
         <span className="report-action-icon" aria-hidden>✓</span>
         <span><strong>Tutup Hari</strong><small>{closeReady ? "Draf penutupan sudah siap direview" : "Buka kapan saja untuk review lebih awal"}</small></span>
-        <span aria-hidden>›</span>
+        <span className="report-action-chevron" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </span>
       </Link>
       {demo && <div className="demo-note">Mode demo · angka laporan berasal dari data contoh, bukan penutupan toko asli.</div>}
       <div className="row between" style={{ flexWrap: "wrap" }}>

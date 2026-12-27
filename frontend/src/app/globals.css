@@ -1041,16 +1041,34 @@ html { scrollbar-gutter: stable; }
 .access-link-box { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: #fafafa; padding: 8px 8px 8px 12px; }
 .access-link { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; word-break: break-word; user-select: all; }
 .access-link-box .btn { flex: none; min-height: 38px; padding: 6px 14px; }
-.access-panel .access-field-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: -2px; }
-.access-panel .access-textarea { min-height: 96px; font-family: inherit; font-size: 15px; line-height: 1.45; padding: 10px 14px; resize: vertical; }
-.access-panel .support-box { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-.access-panel button, .access-panel input, .access-panel textarea { scroll-margin-bottom: calc(112px + env(safe-area-inset-bottom)); }
+.access-field-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: -2px; }
+.access-textarea { min-height: 96px; font-family: inherit; font-size: 15px; line-height: 1.45; padding: 10px 14px; resize: vertical; }
+.access-panel button, .access-panel input, .access-panel textarea,
+.help-panel button, .help-panel input, .help-panel textarea { scroll-margin-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .access-panel .btn-soft { font-weight: 700; }
 
 
-/* Bottom breathing room for the support form above the fixed phone nav */
-.access-panel { padding-bottom: 4px; }
-.access-panel .support-box { padding-bottom: 18px; margin-bottom: calc(28px + env(safe-area-inset-bottom)); }
+/* Page bottom room keeps the last card clear of the fixed phone nav */
 @media (min-width: 431px) {
   .shell { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
 }
+.catalog-head > div { min-width: 0; }
+.catalog-add-btn { white-space: nowrap; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; }
+.help-panel { gap: 12px; }
+.help-panel .help-form { gap: 8px; }
+.help-form .field { margin-bottom: 2px; }
+.access-status.none { background: #f6f6f7; border-color: var(--line); color: var(--ink); }
+.access-status.none .access-status-label, .access-status.none .access-status-note { color: var(--muted); }
+
+
+/* Custom dropdown, date and time affordances (arrow/icons 12px from right edge) */
+select, select.field { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 6.25L8 10.5l4.5-4.25' stroke='%236b6b70' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; background-size: 16px 16px !important; padding-right: 38px !important; }
+input[type="date"], input[type="time"], input[type="datetime-local"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Crect x='2' y='3.5' width='12' height='10.5' rx='1.8' stroke='%236b6b70' stroke-width='1.4'/%3E%3Cpath d='M2 6.5h12M5.2 2.2v2.4M10.8 2.2v2.4' stroke='%236b6b70' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; background-size: 16px 16px !important; padding-right: 38px !important; }
+input[type="time"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Ccircle cx='8' cy='8' r='5.8' stroke='%236b6b70' stroke-width='1.4'/%3E%3Cpath d='M8 4.8V8l2.1 1.3' stroke='%236b6b70' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; }
+input[type="date"], input[type="time"], input[type="datetime-local"] { position: relative; }
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: 0; cursor: pointer; width: 28px; height: 28px; margin: 0; padding: 0; }
+.report-action { padding-right: 12px; }
+.report-action-chevron { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: #fff; flex: none; }
+.report-action-chevron svg { display: block; }
