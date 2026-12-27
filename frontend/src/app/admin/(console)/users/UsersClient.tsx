@@ -98,21 +98,21 @@ export function UsersClient() {
       </form>
       <div className="adm-card">
         <div className="adm-wrap">
-          <table>
+          <table className="adm-table-stack">
             <thead><tr><th>Akun / Toko</th><th>Email</th><th>No. HP</th><th>Status akses</th><th className="n">Sisa hari</th><th>Berakhir</th><th>Aksi</th></tr></thead>
             <tbody>
               {items.map((a) => (
                 <tr key={a.userId}>
-                  <td><b>{a.storeName}</b><div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
-                  <td className="nowrap">{a.emailMasked || "–"}</td>
-                  <td className="nowrap">{a.phoneMasked || "–"}</td>
-                  <td>
+                  <td data-label="Akun / Toko"><b>{a.storeName}</b><div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
+                  <td className="nowrap" data-label="Email">{a.emailMasked || "–"}</td>
+                  <td className="nowrap" data-label="No. HP">{a.phoneMasked || "–"}</td>
+                  <td data-label="Status akses">
                     <span className={`adm-badge ${a.access.status === "active" || a.access.status === "exempt" ? "ok" : a.access.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[a.access.status] ?? a.access.status}</span>
                     {a.access.revokeReason && <div className="small muted">Dicabut: {a.access.revokeReason}</div>}
                   </td>
-                  <td className="n">{a.access.status === "exempt" ? "∞" : a.access.remainingDays ?? 0}</td>
-                  <td className="nowrap">{a.access.status === "exempt" ? "Tidak dikunci" : fmtDate(a.access.endsAt)}</td>
-                  <td>
+                  <td className="n" data-label="Sisa hari">{a.access.status === "exempt" ? "∞" : a.access.remainingDays ?? 0}</td>
+                  <td className="nowrap" data-label="Berakhir">{a.access.status === "exempt" ? "Tidak dikunci" : fmtDate(a.access.endsAt)}</td>
+                  <td data-label="Aksi">
                     <div className="adm-actions">
                       {a.access.status !== "exempt" && <button type="button" className="ghost sm" onClick={() => openAction(a.userId, "extend")}>Perpanjang</button>}
                       {a.access.status === "active" && <button type="button" className="outline-danger sm" onClick={() => openAction(a.userId, "revoke")}>Cabut</button>}
@@ -121,7 +121,7 @@ export function UsersClient() {
                   </td>
                 </tr>
               ))}
-              {!items.length && !loading && <tr><td colSpan={7} className="adm-table-empty">Tidak ada akun yang cocok.</td></tr>}
+              {!items.length && !loading && <tr><td colSpan={7} data-label="" className="adm-table-empty">Tidak ada akun yang cocok.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -130,13 +130,13 @@ export function UsersClient() {
         <div className="adm-card">
           <h2>Riwayat akses akun</h2>
           <div className="adm-wrap">
-            <table>
+            <table className="adm-table-stack">
               <thead><tr><th>Jenis</th><th className="n">Hari</th><th>Mulai</th><th>Berakhir</th><th>Status</th><th>Alasan batal</th></tr></thead>
               <tbody>
                 {detail.grants.map((g) => (
-                  <tr key={g.id}><td>{KIND_LABEL[g.kind] ?? g.kind}</td><td className="n">{g.days}</td><td className="nowrap">{fmt(g.startsAt)}</td><td className="nowrap">{fmt(g.endsAt)}</td><td><span className={`adm-badge ${g.status === "active" ? "ok" : "bad"}`}>{g.status === "active" ? "Aktif" : "Dibatalkan"}</span></td><td className="small muted">{g.cancelReason || "–"}</td></tr>
+                  <tr key={g.id}><td data-label="Jenis">{KIND_LABEL[g.kind] ?? g.kind}</td><td className="n" data-label="Hari">{g.days}</td><td className="nowrap" data-label="Mulai">{fmt(g.startsAt)}</td><td className="nowrap" data-label="Berakhir">{fmt(g.endsAt)}</td><td data-label="Status"><span className={`adm-badge ${g.status === "active" ? "ok" : "bad"}`}>{g.status === "active" ? "Aktif" : "Dibatalkan"}</span></td><td className="small muted" data-label="Alasan batal">{g.cancelReason || "–"}</td></tr>
                 ))}
-                {!detail.grants.length && <tr><td colSpan={6} className="adm-table-empty">Belum ada riwayat hak akses.</td></tr>}
+                {!detail.grants.length && <tr><td colSpan={6} data-label="" className="adm-table-empty">Belum ada riwayat hak akses.</td></tr>}
               </tbody>
             </table>
           </div>

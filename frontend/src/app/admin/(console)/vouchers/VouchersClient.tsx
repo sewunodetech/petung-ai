@@ -172,18 +172,18 @@ export function VouchersClient() {
           <section className="adm-card">
             <h2>Daftar voucher</h2>
             <div className="adm-wrap">
-              <table>
+              <table className="adm-table-stack">
                 <thead><tr><th>Kode</th><th className="n">Hari</th><th>Status</th><th className="n">Terpakai</th><th>Mulai</th><th>Sampai</th><th>Aksi</th></tr></thead>
                 <tbody>
                   {vouchers.map((v) => (
                     <tr key={v.id}>
-                      <td><b>{v.code}</b></td>
-                      <td className="n">{v.days}</td>
-                      <td><span className={`adm-badge ${v.active ? "ok" : "bad"}`}>{v.active ? "Aktif" : "Mati"}</span></td>
-                      <td className="n">{v.usedCount}{v.maxUses !== null ? ` / ${v.maxUses}` : " / ∞"}</td>
-                      <td className="nowrap">{v.validFrom ? fmt(v.validFrom) : "–"}</td>
-                      <td className="nowrap">{v.validUntil ? fmt(v.validUntil) : "–"}</td>
-                      <td>
+                      <td data-label="Kode"><b>{v.code}</b></td>
+                      <td className="n" data-label="Hari">{v.days}</td>
+                      <td data-label="Status"><span className={`adm-badge ${v.active ? "ok" : "bad"}`}>{v.active ? "Aktif" : "Mati"}</span></td>
+                      <td className="n" data-label="Terpakai">{v.usedCount}{v.maxUses !== null ? ` / ${v.maxUses}` : " / ∞"}</td>
+                      <td className="nowrap" data-label="Mulai">{v.validFrom ? fmt(v.validFrom) : "–"}</td>
+                      <td className="nowrap" data-label="Sampai">{v.validUntil ? fmt(v.validUntil) : "–"}</td>
+                      <td data-label="Aksi">
                         <div className="adm-actions">
                           <button type="button" className="ghost sm" disabled={busy} onClick={() => startEdit(v)}>Ubah</button>
                           <button type="button" className={`sm ${v.active ? "outline-danger" : "outline-ok"}`} disabled={busy} onClick={() => toggle(v)}>{v.active ? "Matikan" : "Aktifkan"}</button>
@@ -191,7 +191,7 @@ export function VouchersClient() {
                       </td>
                     </tr>
                   ))}
-                  {!vouchers.length && !loading && <tr><td colSpan={7} className="adm-table-empty">Belum ada voucher.</td></tr>}
+                  {!vouchers.length && !loading && <tr><td colSpan={7} data-label="" className="adm-table-empty">Belum ada voucher.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -218,22 +218,22 @@ export function VouchersClient() {
               </select>
             </div>
             <div className="adm-wrap">
-              <table>
+              <table className="adm-table-stack">
                 <thead><tr><th>Kode</th><th>Nama toko</th><th>Email</th><th>No. HP</th><th>Mulai</th><th>Habis</th><th className="n">Sisa hari</th><th>Status</th></tr></thead>
                 <tbody>
                   {shownRedemptions.map((r) => (
                     <tr key={r.id}>
-                      <td>{r.code}</td>
-                      <td><b>{r.storeName}</b></td>
-                      <td>{r.emailMasked || "–"}</td>
-                      <td className="nowrap">{r.phoneMasked || "–"}</td>
-                      <td className="nowrap">{fmt(r.startsAt)}</td>
-                      <td className="nowrap">{fmt(r.endsAt)}</td>
-                      <td className="n">{r.status === "active" ? r.remainingDays : 0}</td>
-                      <td className="nowrap"><span className={`adm-badge ${r.status === "active" ? "ok" : r.status === "expired" ? "warn" : "bad"}`}>{REDEEM_STATUS_LABEL[r.status] ?? r.status}</span>{r.cancelReason && <div className="small muted">{r.cancelReason}</div>}</td>
+                      <td data-label="Kode">{r.code}</td>
+                      <td data-label="Nama toko"><b>{r.storeName}</b></td>
+                      <td data-label="Email">{r.emailMasked || "–"}</td>
+                      <td className="nowrap" data-label="No. HP">{r.phoneMasked || "–"}</td>
+                      <td className="nowrap" data-label="Mulai">{fmt(r.startsAt)}</td>
+                      <td className="nowrap" data-label="Habis">{fmt(r.endsAt)}</td>
+                      <td className="n" data-label="Sisa hari">{r.status === "active" ? r.remainingDays : 0}</td>
+                      <td className="nowrap" data-label="Status"><span className={`adm-badge ${r.status === "active" ? "ok" : r.status === "expired" ? "warn" : "bad"}`}>{REDEEM_STATUS_LABEL[r.status] ?? r.status}</span>{r.cancelReason && <div className="small muted">{r.cancelReason}</div>}</td>
                     </tr>
                   ))}
-                  {!shownRedemptions.length && !loading && <tr><td colSpan={8} className="adm-table-empty">Belum ada akun yang memakai voucher ini.</td></tr>}
+                  {!shownRedemptions.length && !loading && <tr><td colSpan={8} data-label="" className="adm-table-empty">Belum ada akun yang memakai voucher ini.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -259,28 +259,28 @@ export function VouchersClient() {
           <section className="adm-card">
             <h2>Daftar referral</h2>
             <div className="adm-wrap">
-              <table>
+              <table className="adm-table-stack">
                 <thead><tr><th>Pengajak</th><th>Diajak</th><th>Status</th><th className="n">Hadiah</th><th>Dibuat</th><th>Aksi</th></tr></thead>
                 <tbody>
                   {referrals.map((r) => (
                     <tr key={r.id}>
-                      <td><b>{r.referrerStoreName}</b><div className="small muted">{r.referrerEmailMasked} · {r.referrerPhoneMasked}</div></td>
-                      <td><b>{r.referredStoreName}</b><div className="small muted">{r.referredEmailMasked} · {r.referredPhoneMasked}</div></td>
-                      <td>
+                      <td data-label="Pengajak"><b>{r.referrerStoreName}</b><div className="small muted">{r.referrerEmailMasked} · {r.referrerPhoneMasked}</div></td>
+                      <td data-label="Diajak"><b>{r.referredStoreName}</b><div className="small muted">{r.referredEmailMasked} · {r.referredPhoneMasked}</div></td>
+                      <td data-label="Status">
                         <span className={`adm-badge ${r.status === "rewarded" ? "ok" : r.status === "pending" ? "warn" : "bad"}`}>{REFERRAL_STATUS_LABEL[r.status] ?? r.status}</span>
                         {r.status === "rewarded" && <div className="small muted" style={{ marginTop: 4 }}>+{r.rewardDays} hari · sisa {r.rewardRemainingDays} hari</div>}
                         {r.cancelReason && <div className="small muted" style={{ marginTop: 4 }}>Alasan: {r.cancelReason}</div>}
                       </td>
-                      <td className="n nowrap">{r.rewardDays ? `${r.rewardDays} hari` : "–"}</td>
-                      <td className="nowrap">{fmt(r.createdAt)}</td>
-                      <td>
+                      <td className="n nowrap" data-label="Hadiah">{r.rewardDays ? `${r.rewardDays} hari` : "–"}</td>
+                      <td className="nowrap" data-label="Dibuat">{fmt(r.createdAt)}</td>
+                      <td data-label="Aksi">
                         {r.status !== "cancelled" && (
                           <button type="button" className="ghost sm" onClick={() => { setCancelId(r.id); setCancelReason(""); }}>{r.status === "pending" ? "Batalkan ajakan" : "Batalkan hadiah"}</button>
                         )}
                       </td>
                     </tr>
                   ))}
-                  {!referrals.length && !loading && <tr><td colSpan={6} className="adm-table-empty">Belum ada referral.</td></tr>}
+                  {!referrals.length && !loading && <tr><td colSpan={6} data-label="" className="adm-table-empty">Belum ada referral.</td></tr>}
                 </tbody>
               </table>
             </div>
