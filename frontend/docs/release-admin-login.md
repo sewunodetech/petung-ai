@@ -34,13 +34,12 @@ Deployment production terakhir (target rollback): `frontend-nuch4p12c-artomilys-
    - `ALLOWED_LOGIN_EMAILS` tetap hanya email owner; `ACCESS_ENFORCEMENT_ENABLED` tetap kosong.
    Env `NEXT_PUBLIC_*` di-inline saat build: deploy setelah env diubah. Kode `hosts.ts` mengabaikan alias `petung-ai.vercel.app` / `petung-ai-dashboard.vercel.app` sehingga tidak akan mengarah ke sana meskipun env lama masih ada.
 3. Deploy production project `frontend` (root `frontend/`). Catat deployment ID baru sebagai target rollback. Migrasi berjalan lazy saat request pertama: `tenancy_v1` (sudah ada), `growth_v1`, `admin_metrics_v1`, lalu tabel `admin_*` saat admin console diakses. Semua aditif; instance lama aman.
-4. **Buat akun admin** dengan env database production (kata sandi >=12 karakter pilihan owner; jangan simpan di dokumen/chat):
-   ```bash
-   cd frontend
-   # isi TURSO_DATABASE_URL & TURSO_AUTH_TOKEN production dari password manager/Vercel
-   ADMIN_PASSWORD='<kata-sandi-pilihan-owner>' npm run admin:create -- <username> super_admin
-   ```
-   Hanya menulis hash scrypt ke `admin_users`; password env tidak disimpan di Vercel. Role baca-saja: `analyst`.
+4. **Login admin tetap tertutup** selama `ADMIN_PASSWORD` belum diisi owner. Jangan membuat admin lewat CLI/env saat rilis. Owner mengisi sendiri di Vercel (jangan mengirim nilai ke siapa pun):
+   1. Vercel project `frontend` -> Settings -> Environment Variables -> Add New.
+   2. Key `ADMIN_PASSWORD`, value kata sandi pilihan owner minimal 12 karakter, environment **Production** (opsional `ADMIN_USERNAME`, default `admin`). Save.
+   3. Deployments -> deployment production terbaru -> **Redeploy** (env server baru berlaku setelah redeploy).
+   4. Buka `https://www.sebut.id/admin/login`, username `admin` (atau `ADMIN_USERNAME`), masukkan kata sandi tadi. Kode mencocokkan env; saat login pertama berhasil, baris admin dibuat dengan hash acak (bukan kata sandi env), jadi env `ADMIN_PASSWORD` tetap satu-satunya gerbang login. Kosongkan/hapus env lalu redeploy untuk menutup login admin baru; ganti nilainya lalu redeploy untuk rotasi.
+   Selama env kosong/`<12` karakter dan belum ada akun admin DB, POST `/api/admin/login` gagal dan semua API admin 401/tertutup.
 5. Cek setelah deploy (read-only):
    - `curl -sI https://www.sebut.id/login` -> 200 tanpa `location` (tidak loop / tidak ke petung-ai).
    - `curl -sI https://www.sebut.id/kasir` -> 307 ke `https://www.sebut.id/login?next=%2Fkasir` (host sama).
@@ -57,10 +56,10 @@ Deployment production terakhir (target rollback): `frontend-nuch4p12c-artomilys-
 2. **Env**: kosongkan atau `NEXT_PUBLIC_APP_HOST=www.sebut.id` (jangan kembalikan ke `petung-ai.vercel.app` karena 301 ke www dan membuat loop di kode lama); `ALLOWED_LOGIN_EMAILS` tetap hanya owner; `ACCESS_ENFORCEMENT_ENABLED` tetap kosong. Bila rollback hanya kode UI admin, login fix bisa tetap dipertahankan di deployment sebelumnya; untuk kembali persis ke `182aead`, login akan kembali seperti semula (belum diperbaiki).
 3. **Database**: `growth_v1` hanya menambah tabel; `admin_metrics_v1` hanya menambah `stores.is_demo INTEGER NOT NULL DEFAULT 0`. Kode `182aead` mengabaikan kolom/tabel baru. Opsional bila owner minta: `ALTER TABLE stores DROP COLUMN is_demo; DELETE FROM migrations WHERE name='admin_metrics_v1';` lalu drop tabel `growth_v1`/`admin_*` sesuai `docs/growth-admin.md`; jangan sentuh data legacy.
 4. **Restore penuh**: hanya bila data rusak—hentikan traffic, pulihkan backup baru ke production (data setelah backup termasuk admin/voucher baru hilang), deploy build sebelumnya, cocokkan `scripts/legacy-counts.mjs`.
-5. **Akun admin**: nonaktifkan dengan `UPDATE admin_users SET disabled=1 WHERE username='<username>';`.
+5. **Akun admin**: hapus `ADMIN_PASSWORD` (dan opsional `ADMIN_USERNAME`) dari env Vercel lalu redeploy untuk menutup login admin berbasis env; nonaktifkan akun DB dengan `UPDATE admin_users SET disabled=1 WHERE username='<username>';`. Sesi admin yang masih berjalan kedaluwarsa maksimal 12 jam.
 
 ## Bukti lokal
 
-- `npm run lint` lulus; `npm test` (jumlah terbaru lihat balasan) lulus; `npm run build` lulus.
+- `npm run lint` lulus; `npm test` 208 lulus; `npm run build` lulus.
 - Demo lokal `http://localhost:3111` (DB file `.local/demo/demo.db`, data sintetis) dan screenshot 390/1440 di `~/Downloads/mandor/sebut-ai/ui-real-v2/`.
 - Uji login lokal: proxy `/login` di `Host: www.sebut.id` 200 tanpa redirect; `/kasir` -> `/login?next=...` di www; `/api/auth/google` -> callback www; unit test OAuth www + mock Google lolos (cookie host-only Secure/HttpOnly/SameSite=Lax, redirect `/kasir`).

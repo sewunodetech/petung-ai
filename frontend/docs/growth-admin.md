@@ -8,7 +8,8 @@ Branch `feat/admin-growth` (di atas `feat/store-isolation`). Semua data disimpan
 - Cookie `sebut_admin_session` (`HttpOnly`, `SameSite=Strict`, `Secure` di production), bukan `petung_session`. Login pengguna biasa tidak bisa membuka `/admin` maupun `/api/admin/*`.
 - Semua route `/api/admin/*` dicek di server (`requireAdminApi`): tanpa sesi admin 401, role analyst pada menu sensitif 403. Proxy tidak mengalihkan `/admin` ke login Google.
 - Aksi admin (login, lihat daftar, buat/ubah voucher, ubah setelan referral, batalkan referral, perpanjang/cabut akses, balas/ubah status support, lihat pengguna) ditulis ke `access_log`.
-- Buat admin lokal tanpa seed: `ADMIN_PASSWORD='minimal-12-karakter' npm run admin:create -- <username> [super_admin|analyst]`.
+- Login admin bisa diaktifkan owner lewat env Vercel `ADMIN_PASSWORD` (minimal 12 karakter, server-only; opsional `ADMIN_USERNAME`, default `admin`). Saat env kosong/terlalu pendek dan belum ada akun DB, login admin tertutup. Baris `admin_users` env dibuat dengan hash acak, jadi env tetap gerbang login; hapus env + redeploy untuk menutup.
+- Alternatif tanpa seed untuk akun DB: `ADMIN_PASSWORD='minimal-12-karakter' npm run admin:create -- <username> [super_admin|analyst]` (hanya dijalankan sadar oleh owner).
 - Email/nomor ponsel di daftar admin disamarkan di server (`maskEmail`, `maskPhone`).
 
 ## Menu

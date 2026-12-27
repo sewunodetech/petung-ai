@@ -50,13 +50,43 @@ function noteFailure(key: string, now = Date.now()) {
   else entry.count++;
 }
 
+function safeTextEqual(a: string, b: string): boolean {
+  const left = createHash("sha256").update(a).digest();
+  const right = createHash("sha256").update(b).digest();
+  return timingSafeEqual(left, right);
+}
+
+/** Optional owner-managed login from Vercel env. Empty/short ADMIN_PASSWORD keeps admin login closed. */
+function envAdminCredentials(env: Record<string, string | undefined>): { username: string; password: string } | null {
+  const password = env.ADMIN_PASSWORD ?? "";
+  if (password.length < 12) return null;
+  const username = (env.ADMIN_USERNAME || "admin").trim().toLowerCase();
+  if (!/^[a-z0-9._-]{3,40}$/.test(username)) return null;
+  return { username, password };
+}
+
 /** Returns a raw session token on success, null otherwise. */
-export async function login(username: string, password: string, ip: string): Promise<{ token: string; user: AdminUser } | null> {
+export async function login(username: string, password: string, ip: string, env: Record<string, string | undefined> = process.env): Promise<{ token: string; user: AdminUser } | null> {
   const key = `${ip}|${username}`;
   if (loginThrottled(key)) return null;
   const db = await adminDatabase();
-  const row = (await db.execute({ sql: "SELECT * FROM admin_users WHERE username=? AND disabled=0", args: [username] })).rows[0];
-  const ok = verifyPassword(password, row ? String(row.password_hash) : DUMMY_HASH) && Boolean(row);
+  let row = (await db.execute({ sql: "SELECT * FROM admin_users WHERE username=? AND disabled=0", args: [username] })).rows[0];
+  let ok = verifyPassword(password, row ? String(row.password_hash) : DUMMY_HASH) && Boolean(row);
+  if (!ok) {
+    const envLogin = envAdminCredentials(env);
+    if (envLogin && username === envLogin.username && safeTextEqual(password, envLogin.password)) {
+      let envRow = (await db.execute({ sql: "SELECT * FROM admin_users WHERE username=? AND disabled=0", args: [username] })).rows[0];
+      if (!envRow) {
+        // The env password stays the gate: store only an unusable random hash in the DB.
+        await db.execute({
+          sql: "INSERT OR IGNORE INTO admin_users(id,username,display_name,password_hash,role,disabled,created_at) VALUES (?,?,?,?,?,0,?)",
+          args: [`adm_${randomBytes(8).toString("hex")}`, username, "Admin Owner", hashPassword(randomBytes(24).toString("hex")), "super_admin", new Date().toISOString()],
+        });
+        envRow = (await db.execute({ sql: "SELECT * FROM admin_users WHERE username=? AND disabled=0", args: [username] })).rows[0];
+      }
+      if (envRow) { row = envRow; ok = true; }
+    }
+  }
   if (!ok || !row) {
     noteFailure(key);
     return null;

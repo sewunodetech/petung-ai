@@ -24,7 +24,7 @@ import { POST as adminLogout } from "../src/app/api/admin/logout/route";
 import { GET as referralClick } from "../src/app/r/[code]/route";
 import { database } from "../src/lib/server/db";
 import { ensureAuthTables, handleGoogleCallback, SESSION_COOKIE, startGoogleOAuth, OAUTH_COOKIE } from "../src/lib/server/auth";
-import { createAdminUser, ADMIN_COOKIE } from "../src/lib/server/admin/auth";
+import { createAdminUser, ADMIN_COOKIE, login, sessionUser } from "../src/lib/server/admin/auth";
 import { growthDatabase } from "../src/lib/server/growth/db";
 
 const folder = mkdtempSync(path.join(tmpdir(), "sebut-growth-api-"));
@@ -164,6 +164,32 @@ test("admin pages/APIs require a separate admin session; customer login cannot o
   const logout = await adminLogout(new Request("http://localhost/api/admin/logout", { method: "POST", headers: { cookie: analystCookie } }));
   assert.equal(logout.status, 303);
   assert.equal((await callAdmin(referralsGet as never, analystCookie, "/api/admin/referrals")).status, 401);
+});
+
+test("admin login stays closed while ADMIN_PASSWORD is empty and opens only with the env password", async () => {
+  const prevPass = process.env.ADMIN_PASSWORD;
+  const prevUser = process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_USERNAME;
+  try {
+    assert.equal(await login("admin", "password-env-admin-123", "10.90.0.1"), null);
+    process.env.ADMIN_PASSWORD = "pendek";
+    assert.equal(await login("admin", "pendek", "10.90.0.2"), null);
+    process.env.ADMIN_PASSWORD = "password-env-admin-123";
+    const ok = await login("admin", "password-env-admin-123", "10.90.0.3");
+    assert.ok(ok?.token);
+    assert.equal(ok.user.username, "admin");
+    assert.equal(ok.user.role, "super_admin");
+    assert.equal((await sessionUser(ok.token))?.username, "admin");
+    assert.equal(await login("admin", "password-salah-123", "10.90.0.4"), null);
+    const cookie = `${ADMIN_COOKIE}=${ok.token}`;
+    assert.equal((await callAdmin(vouchersGet as never, cookie, "/api/admin/vouchers")).status, 200);
+    delete process.env.ADMIN_PASSWORD;
+    assert.equal(await login("admin", "password-env-admin-123", "10.90.0.5"), null);
+  } finally {
+    if (prevPass === undefined) delete process.env.ADMIN_PASSWORD; else process.env.ADMIN_PASSWORD = prevPass;
+    if (prevUser === undefined) delete process.env.ADMIN_USERNAME; else process.env.ADMIN_USERNAME = prevUser;
+  }
 });
 
 test("legacy account is grandfathered and voice stays usable even when enforcement is on", async () => {
