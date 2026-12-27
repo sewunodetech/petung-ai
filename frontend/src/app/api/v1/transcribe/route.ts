@@ -1,5 +1,7 @@
 import { after } from "next/server";
 import { requireSession } from "@/lib/server/auth";
+import { resolveStoreContext } from "@/lib/server/tenancy";
+import { assertVoiceAllowed } from "@/lib/server/growth/access";
 import { errorResponse } from "@/lib/server/http";
 import { datasetTarget } from "@/lib/server/stt-audio-dataset";
 import { handleTranscribe } from "@/lib/server/transcribe";
@@ -12,6 +14,7 @@ export async function POST(req: Request) {
   let user;
   try {
     user = await requireSession(req);
+    if (user) await assertVoiceAllowed(await resolveStoreContext(req));
   } catch (error) {
     return errorResponse(error, req.signal);
   }

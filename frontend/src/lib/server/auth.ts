@@ -2,6 +2,8 @@ import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { database } from "./db";
 import { ApiError, json } from "./http";
+import { growthDatabase } from "./growth/db";
+import { attributeReferralForNewUser, REFERRAL_COOKIE } from "./growth/referral";
 
 export const SESSION_COOKIE = "petung_session";
 export const OAUTH_COOKIE = "petung_oauth";
@@ -322,6 +324,10 @@ export async function handleGoogleCallback(
   const expiresAt = nowMs + SESSION_TTL_MS;
 
   const db = await ensureAuthTables();
+  // Ensure growth tables/legacy exemptions exist before a new account row is inserted.
+  await growthDatabase().catch(() => undefined);
+  const existingUser = await db.execute({ sql: "SELECT 1 FROM users WHERE id = ? LIMIT 1", args: [userId] });
+  const isNewUser = existingUser.rows.length === 0;
   await db.batch([
     {
       sql: `INSERT INTO users (id, email, name, picture, created_at, last_login_at)
@@ -343,12 +349,18 @@ export async function handleGoogleCallback(
     },
   ], "write");
 
+  if (isNewUser) {
+    const refCode = cookies[REFERRAL_COOKIE];
+    if (refCode) await attributeReferralForNewUser(userId, refCode).catch(() => undefined);
+  }
+
   const next = sanitizeNext(parsed.next);
   const headers = new Headers({
     Location: `${origin}${next}`,
     "Cache-Control": "no-store",
   });
   headers.append("Set-Cookie", clearOAuthCookie);
+  headers.append("Set-Cookie", buildCookie(REFERRAL_COOKIE, "", { maxAge: 0, secure, domain: undefined }));
   headers.append("Set-Cookie", buildCookie(SESSION_COOKIE, sessionToken, {
     maxAge: Math.floor(SESSION_TTL_MS / 1000),
     secure,

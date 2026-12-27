@@ -4,6 +4,7 @@ import type { InValue, Row } from "@libsql/client";
 import type { Summary, SummaryRange, Transaction } from "../api/types";
 import { getMenu } from "./menu";
 import { database } from "./db";
+import { rewardReferralForFirstTransaction } from "./growth/referral";
 import type { StoreContext } from "./tenancy";
 import { MAX_VOICE_ENTRIES, voiceBatchKeys, voiceEntryKey, type VoiceSaveResult } from "../api/voice-submission";
 import { ApiError, fields, object } from "./http";
@@ -13,14 +14,8 @@ const columns = "id, type, at, items, total, source, note, transcript, payment_m
 const listColumns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary";
 const idPattern = /^[a-f0-9]{32}$/;
 
-// Local SQLite uses a synchronous driver. Serialize writes so a waiting lock
-// cannot block the event loop while another request is committing its transaction.
-let pendingWrites: Promise<unknown> = Promise.resolve();
-export function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
-  const result = pendingWrites.then(work);
-  pendingWrites = result.catch(() => undefined);
-  return result;
-}
+import { serializeWrite } from "./write-queue";
+export { serializeWrite };
 
 function decode(row: Row): Transaction {
   return {
@@ -70,7 +65,7 @@ export async function saveVoiceBatch(ctx: StoreContext, body: Record<string, unk
     return { ...tx, id: batchTransactionId(ctx.storeId, batchId), createdAt: new Date().toISOString() };
   });
 
-  return serializeWrite(async () => {
+  const result = await serializeWrite(async () => {
     const db = await database();
     const write = await db.transaction("write");
     try {
@@ -94,10 +89,16 @@ export async function saveVoiceBatch(ctx: StoreContext, body: Record<string, unk
       write.close();
     }
   });
+  if (!result.replayed) {
+    await rewardReferralForFirstTransaction(ctx).catch((error) => {
+      console.error("referral reward failed", error instanceof Error ? error.name : "unknown");
+    });
+  }
+  return result;
 }
 
 export async function createTransaction(ctx: StoreContext, body: Record<string, unknown>) {
-  return serializeWrite(async () => {
+  const created = await serializeWrite(async () => {
     const menu = await getMenu(ctx, { fresh: true, includeArchived: true });
     const validated = validateTransaction(body, menu);
     const tx: Transaction = {
@@ -123,6 +124,10 @@ export async function createTransaction(ctx: StoreContext, body: Record<string, 
     await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${placeholders})`, args });
     return tx;
   });
+  await rewardReferralForFirstTransaction(ctx).catch((error) => {
+    console.error("referral reward failed", error instanceof Error ? error.name : "unknown");
+  });
+  return created;
 }
 
 export async function patchTransaction(ctx: StoreContext, id: string, patch: Record<string, unknown>) {

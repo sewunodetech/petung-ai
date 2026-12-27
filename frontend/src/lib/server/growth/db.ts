@@ -1,0 +1,24 @@
+import "server-only";
+import type { Client, Transaction } from "@libsql/client";
+import { database } from "../db";
+import { migrateGrowthV1 } from "../migrations/growth-v1";
+import { migrateTenancyV1 } from "../migrations/tenancy-v1";
+
+let ready: Promise<void> | undefined;
+
+/** Customer DB with growth tables ensured (lazy, additive, idempotent). */
+export async function growthDatabase(): Promise<Client> {
+  const db = await database();
+  ready ??= (async () => {
+    // Growth tables join stores/users, so the additive tenancy schema must exist first.
+    await migrateTenancyV1(db);
+    await migrateGrowthV1(db);
+  })().catch((error) => {
+    ready = undefined;
+    throw error;
+  });
+  await ready;
+  return db;
+}
+
+export type SqlExecutor = Client | Transaction;

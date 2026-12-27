@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "@/components/Toast";
+import { AccessPanel } from "@/components/AccessPanel";
 import { api, type MenuCategory, type MenuItem } from "@/lib/api";
 import { fetchAuthMe, logoutAndRedirect, type AuthState } from "@/lib/auth";
 import { clearDevLogs, getDevLogs, isDevMode, setDevMode, subscribeDevLog, type DevLogEntry } from "@/lib/dev-log";
@@ -178,6 +179,7 @@ export default function Settings() {
           </div>
         </section>
       )}
+      <AccessPanel />
       <section className="card stack">
         <div>
           <div className="section-title">Profil & jam usaha</div>

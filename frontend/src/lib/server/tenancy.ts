@@ -1,9 +1,11 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { SEED_MENU } from "../menu";
 import { requireSession } from "./auth";
 import { database } from "./db";
+import { storeIdForUser } from "./ids";
 import { migrateTenancyV1 } from "./migrations/tenancy-v1";
+
+export { storeIdForUser };
 
 /** Server-derived identity for every store-scoped query. Never taken from request input. */
 export interface StoreContext {
@@ -24,10 +26,6 @@ export async function ensureTenancy() {
     throw error;
   });
   await ready;
-}
-
-export function storeIdForUser(userId: string): string {
-  return `w${createHash("sha256").update(`store:${userId}`).digest("hex").slice(0, 15)}`;
 }
 
 const ensured = new Set<string>();

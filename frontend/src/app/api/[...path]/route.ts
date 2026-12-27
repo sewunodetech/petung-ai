@@ -3,6 +3,10 @@ import { getProfile, saveProfile } from "@/lib/server/profile";
 import { createStore, listStores, updateStore } from "@/lib/server/stores";
 import { parseOrder, parseReceipt, summarizeOwnerBatch } from "@/lib/server/ai";
 import { resolveStoreContext } from "@/lib/server/tenancy";
+import { assertVoiceAllowed } from "@/lib/server/growth/access";
+import { createSupportTicket, listSupportTicketsForUser, replySupportTicketAsUser } from "@/lib/server/growth/support";
+import { redeemVoucher } from "@/lib/server/growth/voucher";
+import { getAccountOverview } from "@/lib/server/growth/account";
 import { ApiError, errorResponse, fields, json, readJSON } from "@/lib/server/http";
 import { saveVoiceBatch, createTransaction, deleteTransaction, listTransactions, patchTransaction, summarize } from "@/lib/server/store";
 
@@ -48,13 +52,17 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
       if (method === "POST") return json(await createStore(ctx, await readJSON(request)), 201);
     }
     if (path.length === 3 && path[0] === "v1" && path[1] === "stores" && method === "PATCH") return json(await updateStore(ctx, path[2], await readJSON(request)));
-    if (endpoint === "v1/orders/parse" && method === "POST") return json(await parseOrder(ctx, await readJSON(request), request.signal));
-    if (endpoint === "v1/owner/batches" && method === "POST") return json(await saveVoiceBatch(ctx, await readJSON(request)), 201);
-    if (endpoint === "v1/owner/batches/summarize" && method === "POST") return json(await summarizeOwnerBatch(await readJSON(request), request.signal));
+    if (endpoint === "v1/orders/parse" && method === "POST") { await assertVoiceAllowed(ctx); return json(await parseOrder(ctx, await readJSON(request), request.signal)); }
+    if (endpoint === "v1/owner/batches" && method === "POST") { await assertVoiceAllowed(ctx); return json(await saveVoiceBatch(ctx, await readJSON(request)), 201); }
+    if (endpoint === "v1/owner/batches/summarize" && method === "POST") { await assertVoiceAllowed(ctx); return json(await summarizeOwnerBatch(await readJSON(request), request.signal)); }
     if (endpoint === "v1/receipts/parse" && method === "POST") return json(await parseReceipt(request));
     if (endpoint === "v1/transactions") {
       if (method === "GET") return json(await listTransactions(ctx, params));
-      if (method === "POST") return json(await createTransaction(ctx, await readJSON(request)), 201);
+      if (method === "POST") {
+        const body = await readJSON(request);
+        if (body.source === "voice") await assertVoiceAllowed(ctx);
+        return json(await createTransaction(ctx, body), 201);
+      }
     }
     if (path.length === 3 && path[0] === "v1" && path[1] === "transactions") {
       if (method === "PATCH") return json(await patchTransaction(ctx, path[2], await readJSON(request)));
@@ -68,7 +76,22 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
       if (range !== "daily" && range !== "weekly") throw new ApiError(400, "range harus daily/weekly");
       return json(await summarize(ctx, range));
     }
-    const known = ["healthz", "v1/menu", "v1/settings/profile", "v1/stores", "v1/orders/parse", "v1/owner/batches", "v1/owner/batches/summarize", "v1/receipts/parse", "v1/transactions", "v1/summary"].includes(endpoint) || (path.length === 3 && path[0] === "v1" && (path[1] === "transactions" || path[1] === "stores"));
+    if (endpoint === "v1/access" && method === "GET") return json(await getAccountOverview(ctx));
+    if (endpoint === "v1/vouchers/redeem" && method === "POST") {
+      const body = await readJSON(request);
+      fields(body, ["code"]);
+      return json(await redeemVoucher(ctx, body.code));
+    }
+    if (endpoint === "v1/support") {
+      if (method === "GET") return json(await listSupportTicketsForUser(ctx));
+      if (method === "POST") return json(await createSupportTicket(ctx, await readJSON(request)), 201);
+    }
+    if (path.length === 4 && path[0] === "v1" && path[1] === "support" && path[3] === "messages" && method === "POST") {
+      const body = await readJSON(request);
+      fields(body, ["message"]);
+      return json(await replySupportTicketAsUser(ctx, path[2], body.message), 201);
+    }
+    const known = ["healthz", "v1/menu", "v1/settings/profile", "v1/stores", "v1/orders/parse", "v1/owner/batches", "v1/owner/batches/summarize", "v1/receipts/parse", "v1/transactions", "v1/summary", "v1/access", "v1/vouchers/redeem", "v1/support"].includes(endpoint) || (path.length === 3 && path[0] === "v1" && (path[1] === "transactions" || path[1] === "stores")) || (path.length === 4 && path[0] === "v1" && path[1] === "support" && path[3] === "messages");
     throw new ApiError(known ? 405 : 404, known ? "method tidak diizinkan" : "endpoint tidak ditemukan");
   } catch (error) {
     return errorResponse(error, request.signal);
