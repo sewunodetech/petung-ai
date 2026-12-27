@@ -16,11 +16,12 @@ export function database(): Promise<Client> {
 async function openDatabase() {
   const url = process.env.TURSO_DATABASE_URL?.trim();
   const authToken = process.env.TURSO_AUTH_TOKEN?.trim();
-  const localTest = process.env.NODE_ENV === "test" && url?.startsWith("file:");
-  if (!url || (!localTest && !authToken)) {
+  // file: databases are allowed for local tests, and for local demos when ALLOW_LOCAL_DB=1 is set explicitly.
+  const localFile = Boolean(url?.startsWith("file:")) && (process.env.NODE_ENV === "test" || process.env.ALLOW_LOCAL_DB === "1");
+  if (!url || (!localFile && !authToken)) {
     throw new ApiError(503, "TURSO_DATABASE_URL dan TURSO_AUTH_TOKEN wajib diisi");
   }
-  if (!localTest) {
+  if (!localFile) {
     let parsed: URL;
     try { parsed = new URL(url); } catch {
       throw new ApiError(503, "TURSO_DATABASE_URL tidak valid");
@@ -29,9 +30,9 @@ async function openDatabase() {
       throw new ApiError(503, "TURSO_DATABASE_URL harus URL database remote libsql:// atau https://");
     }
   }
-  const db = createClient({ url, authToken: localTest ? undefined : authToken, timeout: 5000 });
+  const db = createClient({ url, authToken: localFile ? undefined : authToken, timeout: 5000 });
   try {
-    if (localTest) await db.executeMultiple("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+    if (localFile) await db.executeMultiple("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     // Fast path for already-initialized remote databases: skip 7+ DDL/migration round-trips on cold start.
     const ready = await db.execute("SELECT 1 FROM migrations WHERE name='schema_ready_v1'").catch(() => null);
     if (ready && ready.rows.length > 0) return db;
