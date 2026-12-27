@@ -37,7 +37,7 @@ body {
 .app-frame { visibility: hidden; }
 html[data-petung-state="configured"] .app-frame { visibility: visible; }
 html[data-petung-state="configured"] .first-launch { display: none; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
   outline: 3px solid rgba(44, 93, 154, 0.55);
@@ -49,7 +49,7 @@ a.btn { text-decoration: none; }
   max-width: 430px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 16px 16px 104px;
+  padding: 16px 16px calc(112px + env(safe-area-inset-bottom));
   background: var(--bg);
 }
 /* Wider screens: same phone layout, centered on a plain backdrop.
@@ -1017,3 +1017,32 @@ html { scrollbar-gutter: stable; }
 .access-panel { margin-bottom: 8px; }
 .access-panel .access-box.support-box { padding-bottom: 76px; }
 .access-panel button, .access-panel input, .access-panel textarea { scroll-margin-bottom: 96px; }
+
+
+/* Access panel polish */
+.access-panel { gap: 14px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.access-status { border-radius: 14px; padding: 12px 14px; border: 1px solid var(--line); background: #fff; box-shadow: none; }
+.access-status-label { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.access-status-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.access-status-top b { font-size: 15px; font-weight: 700; line-height: 1.35; }
+.access-status-note { margin: 6px 0 0; line-height: 1.45; }
+.access-status.ok { background: #f0faf3; border-color: #c6e6d1; color: #174a2c; }
+.access-status.ok .access-status-label, .access-status.ok .access-status-note { color: #2d6a45; }
+.access-status.warn { background: #fff8ea; border-color: #f0d9a8; color: #6b430c; }
+.access-status.warn .access-status-label, .access-status.warn .access-status-note { color: #7a4f10; }
+.access-status.none { background: var(--brand-soft); border-color: #f6c7ce; color: var(--ink); }
+.access-status.none .access-status-note { color: #6b3b42; }
+.access-status.muted { background: #fff; border-color: var(--line); color: var(--ink); }
+.access-panel .access-box { border-radius: 14px; padding: 12px 14px; }
+.access-panel .access-voucher-row { display: flex; align-items: stretch; gap: 8px; }
+.access-panel .access-voucher-row .field { flex: 1 1 auto; min-width: 0; height: 48px; min-height: 0; padding: 0 14px; text-transform: uppercase; font-size: 15px; }
+.access-panel .access-voucher-row .field::placeholder { text-transform: none; }
+.access-panel .access-voucher-row .btn { flex: none; height: 48px; min-height: 0; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; }
+.access-link-box { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: #fafafa; padding: 8px 8px 8px 12px; }
+.access-link { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; word-break: break-word; user-select: all; }
+.access-link-box .btn { flex: none; min-height: 38px; padding: 6px 14px; }
+.access-panel .access-field-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: -2px; }
+.access-panel .access-textarea { min-height: 96px; font-family: inherit; font-size: 15px; line-height: 1.45; padding: 10px 14px; resize: vertical; }
+.access-panel .support-box { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+.access-panel button, .access-panel input, .access-panel textarea { scroll-margin-bottom: calc(112px + env(safe-area-inset-bottom)); }
+.access-panel .btn-soft { font-weight: 700; }

@@ -87,12 +87,12 @@ export function AccessPanel() {
 
   const sendSupport = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (message.trim().length < 5) { setSupportMsg({ kind: "err", text: "Tulis kendala minimal 5 karakter." }); return; }
+    if (message.trim().length < 5) { setSupportMsg({ kind: "err", text: "Tulis kendala atau pertanyaan minimal 5 karakter." }); return; }
     setSupportBusy(true); setSupportMsg(null);
     try {
       await request("/api/v1/support", { method: "POST", body: JSON.stringify({ subject, message }) });
       setSubject(""); setMessage("");
-      setSupportMsg({ kind: "ok", text: "Kendala terkirim. Admin akan membalas di daftar tiket di bawah." });
+      setSupportMsg({ kind: "ok", text: "Laporan terkirim. Balasan admin akan muncul di daftar laporan di bawah." });
       await loadSupport();
     } catch (err) {
       setSupportMsg({ kind: "err", text: (err as Error).message });
@@ -104,7 +104,7 @@ export function AccessPanel() {
   if (loading) return <section className="card stack"><div className="section-title">Akses & Voucher</div><div className="skeleton" aria-label="Memuat akses" /></section>;
 
   const access = data?.access;
-  const accessTone = !access ? "muted" : access.status === "exempt" || access.status === "active" ? "ok" : access.status === "expired" ? "warn" : "muted";
+  const accessTone = !access ? "none" : access.status === "exempt" || access.status === "active" ? "ok" : access.status === "expired" ? "warn" : "none";
   const accessTitle = !access ? "–"
     : access.status === "exempt" ? "Akun lama · akses tidak dikunci"
       : access.status === "active" ? `Aktif · sisa ${access.remainingDays ?? 0} hari`
@@ -118,19 +118,20 @@ export function AccessPanel() {
         <p className="small muted">Pakai kode voucher atau ajak usaha lain untuk mendapat hari gratis tambahan.</p>
       </div>
 
-      <div className={`access-status ${accessTone}`}>
-        <div className="row between" style={{ gap: 8 }}>
+      <div className={`access-status ${accessTone}`} role="status">
+        <span className="access-status-label">Status akses</span>
+        <div className="access-status-top">
           <b>{accessTitle}</b>
-          {access?.active && access.endsAt && <span className="small muted">Habis {fmtDate(access.endsAt)}</span>}
+          {access?.active && access.endsAt && <span className="access-pill ok">Sampai {fmtDate(access.endsAt)}</span>}
         </div>
-        {access?.status === "exempt" && <p className="small" style={{ margin: "6px 0 0" }}>Akun Anda sudah ada sebelum program gratis ini, jadi akses tidak dikunci.</p>}
+        {access?.status === "exempt" && <p className="small access-status-note">Akun Anda sudah ada sebelum program gratis ini, jadi akses tetap terbuka.</p>}
         {access?.status === "expired" && (
-          <p className="small" style={{ margin: "6px 0 0" }}>
+          <p className="small access-status-note">
             Data toko dan riwayat tetap bisa dibuka. {access.enforcementEnabled ? "Mencatat pakai suara dikunci sampai akses diperpanjang." : "Mencatat pakai suara belum dibatasi."}
           </p>
         )}
-        {access?.status === "none" && <p className="small" style={{ margin: "6px 0 0" }}>Masukkan kode di bawah untuk mendapatkan akses gratis.</p>}
-        {access?.revokeReason && !access.active && <p className="small" style={{ margin: "6px 0 0" }}>Akses dicabut admin: {access.revokeReason}</p>}
+        {access?.status === "none" && <p className="small access-status-note">Pakai kode voucher di bawah untuk mulai masa gratis.</p>}
+        {access?.revokeReason && !access.active && <p className="small access-status-note">Akses dicabut admin: {access.revokeReason}</p>}
       </div>
 
       {data?.voucher.used && (
@@ -143,10 +144,10 @@ export function AccessPanel() {
         </div>
       )}
 
-      <form className="stack" onSubmit={redeem}>
+      <form className="stack" onSubmit={redeem} style={{ gap: 8 }}>
         <label className="field-label" htmlFor="voucher-code">Punya kode voucher?</label>
-        <div className="row" style={{ gap: 8 }}>
-          <input id="voucher-code" className="field" style={{ flex: 1, minWidth: 0, textTransform: "uppercase" }} placeholder="Contoh: KODE7HARI" value={code} onChange={(e) => setCode(e.target.value)} maxLength={64} autoCapitalize="characters" autoComplete="off" disabled={voucherBusy} />
+        <div className="access-voucher-row">
+          <input id="voucher-code" className="field" placeholder="Contoh: KODE7HARI" value={code} onChange={(e) => setCode(e.target.value)} maxLength={64} autoCapitalize="characters" autoComplete="off" disabled={voucherBusy} />
           <button className="btn btn-primary" type="submit" disabled={voucherBusy}>{voucherBusy ? "Memeriksa…" : "Pakai"}</button>
         </div>
         {voucherMsg && <p className={voucherMsg.kind === "ok" ? "access-msg ok" : "access-msg err"} role={voucherMsg.kind === "err" ? "alert" : "status"}>{voucherMsg.text}</p>}
@@ -161,11 +162,11 @@ export function AccessPanel() {
           <p className="small muted" style={{ margin: "6px 0 8px" }}>
             Usaha baru yang daftar lewat link Anda dapat {data.referral.inviteDays} hari gratis (tidak bisa digabung dengan kode voucher). Anda dapat {data.referral.rewardDaysDefault} hari setelah usaha itu mencatat transaksi pertama.
           </p>
-          <div className="row" style={{ gap: 8 }}>
-            <input className="field" readOnly value={link} aria-label="Link ajakan" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0, fontSize: 12 }} />
-            <button className="btn btn-soft" type="button" onClick={() => void copyLink()}>{copied ? "Tersalin" : "Salin"}</button>
+          <div className="access-link-box">
+            <span className="access-link" aria-label="Link ajakan">{link}</span>
+            <button className="btn btn-soft compact-btn" type="button" onClick={() => void copyLink()}>{copied ? "Tersalin" : "Salin"}</button>
           </div>
-          <div className="small muted" style={{ marginTop: 8 }}>{data.referral.pendingCount} menunggu transaksi pertama · {data.referral.rewardedCount} hadiah masuk</div>
+          <div className="small muted" style={{ marginTop: 8 }}>{data.referral.pendingCount} ajakan menunggu transaksi pertama · {data.referral.rewardedCount} hadiah masuk</div>
           {data.referral.items.length > 0 && (
             <ul className="access-list">
               {data.referral.items.map((item) => (
@@ -182,12 +183,14 @@ export function AccessPanel() {
       )}
 
       <div className="access-box support-box">
-        <b>Kendala / support</b>
-        <p className="small muted" style={{ margin: "6px 0 8px" }}>Kirim kendala ke admin. Balasan dan status tiket muncul di bawah.</p>
-        <form className="stack" onSubmit={sendSupport}>
-          <input className="field" placeholder="Subjek (opsional)" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} disabled={supportBusy} aria-label="Subjek kendala" />
-          <textarea className="field access-textarea" placeholder="Ceritakan kendala yang Anda alami…" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} disabled={supportBusy} aria-label="Pesan kendala" />
-          <button className="btn btn-soft" type="submit" disabled={supportBusy}>{supportBusy ? "Mengirim…" : "Kirim kendala"}</button>
+        <b>Bantuan</b>
+        <p className="small muted" style={{ margin: "6px 0 8px" }}>Kirim kendala atau pertanyaan ke admin. Balasan dan status laporan muncul di bawah.</p>
+        <form className="stack" onSubmit={sendSupport} style={{ gap: 8 }}>
+          <label className="access-field-label" htmlFor="support-subject">Judul (opsional)</label>
+          <input id="support-subject" className="field" placeholder="mis. Pembayaran QRIS tidak tercatat" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} disabled={supportBusy} />
+          <label className="access-field-label" htmlFor="support-message">Kendala atau pertanyaan</label>
+          <textarea id="support-message" className="field access-textarea" placeholder="Tulis kendala atau pertanyaan Anda…" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} disabled={supportBusy} />
+          <button className="btn btn-soft" type="submit" disabled={supportBusy}>{supportBusy ? "Mengirim…" : "Kirim laporan"}</button>
           {supportMsg && <p className={supportMsg.kind === "ok" ? "access-msg ok" : "access-msg err"} role={supportMsg.kind === "err" ? "alert" : "status"}>{supportMsg.text}</p>}
         </form>
         {tickets.length > 0 && (
@@ -195,10 +198,10 @@ export function AccessPanel() {
             {tickets.map((ticket) => (
               <div key={ticket.id} className="access-ticket">
                 <div className="row between" style={{ gap: 8 }}>
-                  <b className="small">{ticket.subject || "Kendala"}</b>
+                  <b className="small">{ticket.subject || "Laporan"}</b>
                   <span className={`access-pill ${ticket.status === "done" ? "ok" : ticket.status === "new" ? "warn" : ""}`}>{SUPPORT_LABEL[ticket.status]}</span>
                 </div>
-                <div className="small muted" style={{ marginTop: 2 }}>Dikirim {fmtDate(ticket.createdAt)}</div>
+                <div className="small muted" style={{ marginTop: 2 }}>Dilaporkan {fmtDate(ticket.createdAt)}</div>
                 {ticket.messages.length > 0 && (
                   <div className="access-thread">
                     {ticket.messages.map((m) => (
