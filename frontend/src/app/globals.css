@@ -49,7 +49,7 @@ a.btn { text-decoration: none; }
   max-width: 430px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 16px 16px calc(112px + env(safe-area-inset-bottom));
+  padding: 16px 16px calc(120px + env(safe-area-inset-bottom));
   background: var(--bg);
 }
 /* Wider screens: same phone layout, centered on a plain backdrop.
@@ -1046,3 +1046,11 @@ html { scrollbar-gutter: stable; }
 .access-panel .support-box { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 .access-panel button, .access-panel input, .access-panel textarea { scroll-margin-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .access-panel .btn-soft { font-weight: 700; }
+
+
+/* Bottom breathing room for the support form above the fixed phone nav */
+.access-panel { padding-bottom: 4px; }
+.access-panel .support-box { padding-bottom: 18px; margin-bottom: calc(28px + env(safe-area-inset-bottom)); }
+@media (min-width: 431px) {
+  .shell { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+}

@@ -187,7 +187,7 @@ export function AccessPanel() {
         <p className="small muted" style={{ margin: "6px 0 8px" }}>Kirim kendala atau pertanyaan ke admin. Balasan dan status laporan muncul di bawah.</p>
         <form className="stack" onSubmit={sendSupport} style={{ gap: 8 }}>
           <label className="access-field-label" htmlFor="support-subject">Judul (opsional)</label>
-          <input id="support-subject" className="field" placeholder="mis. Pembayaran QRIS tidak tercatat" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} disabled={supportBusy} />
+          <input id="support-subject" className="field" placeholder="mis. QRIS tidak tercatat" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} disabled={supportBusy} />
           <label className="access-field-label" htmlFor="support-message">Kendala atau pertanyaan</label>
           <textarea id="support-message" className="field access-textarea" placeholder="Tulis kendala atau pertanyaan Anda…" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} disabled={supportBusy} />
           <button className="btn btn-soft" type="submit" disabled={supportBusy}>{supportBusy ? "Mengirim…" : "Kirim laporan"}</button>
