@@ -8,7 +8,7 @@ export default async function SupportPage() {
     <>
       <h1>Bantuan</h1>
       <p className="sub">Laporan kendala dari pengguna. Pilih laporan untuk melihat detail, membalas, atau mengubah status.</p>
-      <DataNote source="support_tickets, support_messages, stores, users" updatedAt={new Date().toISOString()} />
+      <DataNote source="laporan Bantuan" updatedAt={new Date().toISOString()} />
       <SupportClient />
     </>
   );

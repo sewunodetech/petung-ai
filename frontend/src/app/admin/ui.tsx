@@ -2,8 +2,19 @@
 export const fmt = (v: number) => v.toLocaleString("id-ID");
 export const rp = (v: number) => `Rp${Math.round(v).toLocaleString("id-ID")}`;
 export const pct = (v: number | null, digits = 0) => (v == null ? "–" : `${(v * 100).toFixed(digits)}%`);
-export const dt = (iso: string) => (iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
-export const dtLong = (iso: string) => (iso ? `${new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} WIB` : "–");
+const DATE_FMT = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" });
+const DATE_TIME_FMT = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const MONTH_FMT = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", month: "short", year: "numeric" });
+/** 29 Nov 2026 (WIB). */
+export const formatDate = (iso: string) => (iso ? DATE_FMT.format(new Date(iso)) : "–");
+/** 28 Des 2026, 00.49 (WIB, tanpa label zona). */
+export const formatDateTime = (iso: string) => (iso ? DATE_TIME_FMT.format(new Date(iso)) : "–");
+/** "2026-11-29" -> "29 Nov 2026". */
+export const formatDayKey = (key: string) => (/^\d{4}-\d{2}-\d{2}$/.test(key) ? DATE_FMT.format(new Date(`${key}T00:00:00+07:00`)) : key);
+/** "2026-12" -> "Des 2026". */
+export const formatMonthKey = (key: string) => (/^\d{4}-\d{2}$/.test(key) ? MONTH_FMT.format(new Date(`${key}-01T00:00:00+07:00`)) : key);
+export const dt = formatDateTime;
+export const dtLong = (iso: string) => (iso ? `${DATE_TIME_FMT.format(new Date(iso))} WIB` : "–");
 export const ago = (iso: string, now = Date.now()) => {
   if (!iso) return "–";
   const d = (now - Date.parse(iso)) / 86_400_000;
@@ -99,7 +110,7 @@ export function Trend({ value }: { value: number | null }) {
 export function DataNote({ source, updatedAt, demoStores }: { source: string; updatedAt: string; demoStores?: number }) {
   return (
     <p className="data-note" role="note">
-      Sumber data: {source} · Diperbarui {dtLong(updatedAt)}{typeof demoStores === "number" ? ` · ${demoStores} toko demo dikecualikan` : ""}
+      Dari {source}. Diperbarui {formatDateTime(updatedAt)}.{typeof demoStores === "number" ? ` ${demoStores} toko demo tidak dihitung.` : ""}
     </p>
   );
 }

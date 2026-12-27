@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 
 type Access = { active: boolean; status: string; source: string; endsAt: string | null; remainingDays: number | null; revokedAt: string | null; revokeReason: string };
 type Account = { userId: string; displayName: string; storeId: string; storeName: string; emailMasked: string; phoneMasked: string; createdAt: string; isDemo: boolean; access: Access };
@@ -29,9 +29,10 @@ export function UsersClient() {
   const [days, setDays] = useState(7);
   const [reason, setReason] = useState("");
   const [detail, setDetail] = useState<{ userId: string; grants: Grant[] } | null>(null);
+  const [more, setMore] = useState<{ userId: string; top: number; left: number } | null>(null);
 
   const load = useCallback(async (q = query) => {
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setMore(null);
     try {
       const data = await api<{ items: Account[] }>(`/api/admin/users?q=${encodeURIComponent(q)}`);
       setItems(data.items);
@@ -42,11 +43,30 @@ export function UsersClient() {
   useEffect(() => { void load(""); }, [load]);
 
   useEffect(() => {
-    if (!action) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setAction(null); };
+    if (!action && !more) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { setAction(null); setMore(null); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [action]);
+  }, [action, more]);
+
+  useEffect(() => {
+    if (!more) return;
+    const close = () => setMore(null);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => { window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); };
+  }, [more]);
+
+  const openMore = (event: ReactMouseEvent<HTMLButtonElement>, userId: string) => {
+    event.stopPropagation();
+    if (more?.userId === userId) { setMore(null); return; }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const width = 184;
+    const left = Math.min(window.innerWidth - width - 8, Math.max(8, rect.right - width));
+    const height = 92;
+    const top = rect.bottom + 6 + height > window.innerHeight ? Math.max(8, rect.top - height - 6) : rect.bottom + 6;
+    setMore({ userId, top, left });
+  };
 
   const openAction = (userId: string, mode: Action["mode"]) => {
     setAction({ userId, mode });
@@ -118,7 +138,7 @@ export function UsersClient() {
             <tbody>
               {items.map((a) => (
                 <tr key={a.userId}>
-                  <td data-label="Akun / Toko"><b>{a.storeName}</b>{a.isDemo && <span className="adm-badge demo" style={{ marginLeft: 6 }}>Demo</span>}<div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
+                  <td data-label="Akun / Toko"><span className="adm-store-name"><b>{a.storeName}</b>{a.isDemo && <span className="adm-badge demo">Demo</span>}</span><div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
                   <td className="nowrap" data-label="Email">{a.emailMasked || "–"}</td>
                   <td className="nowrap" data-label="No. HP">{a.phoneMasked || "–"}</td>
                   <td data-label="Status akses">
@@ -128,11 +148,10 @@ export function UsersClient() {
                   <td className="n" data-label="Sisa hari">{a.access.status === "exempt" ? "∞" : a.access.remainingDays ?? 0}</td>
                   <td className="nowrap" data-label="Berakhir">{a.access.status === "exempt" ? "Tidak dikunci" : fmtDate(a.access.endsAt)}</td>
                   <td data-label="Aksi">
-                    <div className="adm-actions">
+                    <div className="adm-actions adm-row-actions">
                       {a.access.status !== "exempt" && <button type="button" className="ghost sm" onClick={() => openAction(a.userId, "extend")}>Perpanjang</button>}
                       {a.access.status === "active" && <button type="button" className="outline-danger sm" onClick={() => openAction(a.userId, "revoke")}>Cabut</button>}
-                      <button type="button" className="ghost sm" disabled={busy} onClick={() => void toggleDemo(a)}>{a.isDemo ? "Bukan demo" : "Tandai demo"}</button>
-                      <button type="button" className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
+                      <button type="button" className="ghost sm adm-btn-more" aria-label={`Aksi lainnya untuk ${a.storeName}`} aria-haspopup="menu" aria-expanded={more?.userId === a.userId} onClick={(e) => openMore(e, a.userId)}>⋯</button>
                     </div>
                   </td>
                 </tr>
@@ -150,17 +169,16 @@ export function UsersClient() {
             return (
               <div key={`m-${a.userId}`} className="adm-mcard">
                 <div className="adm-mcard-top">
-                  <span className="adm-mcard-title">{a.storeName}{a.isDemo && <span className="adm-badge demo" style={{ marginLeft: 6 }}>Demo</span>}</span>
+                  <span className="adm-mcard-title"><span className="adm-store-name"><b>{a.storeName}</b>{a.isDemo && <span className="adm-badge demo">Demo</span>}</span></span>
                   <span className={`adm-badge ${a.access.status === "active" || a.access.status === "exempt" ? "ok" : a.access.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[a.access.status] ?? a.access.status}</span>
                 </div>
                 <div className="adm-mcard-sub">{[a.emailMasked, a.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
                 <div className="adm-mcard-line">{accessLine}</div>
                 {a.access.revokeReason && <div className="adm-mcard-reason">Dicabut: {a.access.revokeReason}</div>}
-                <div className="adm-mcard-actions">
+                <div className="adm-mcard-actions adm-row-actions">
                   {a.access.status !== "exempt" && <button type="button" className="ghost sm" onClick={() => openAction(a.userId, "extend")}>Perpanjang</button>}
                   {a.access.status === "active" && <button type="button" className="outline-danger sm" onClick={() => openAction(a.userId, "revoke")}>Cabut</button>}
-                  <button type="button" className="ghost sm" disabled={busy} onClick={() => void toggleDemo(a)}>{a.isDemo ? "Bukan demo" : "Tandai demo"}</button>
-                  <button type="button" className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
+                  <button type="button" className="ghost sm adm-btn-more" aria-label={`Aksi lainnya untuk ${a.storeName}`} aria-haspopup="menu" aria-expanded={more?.userId === a.userId} onClick={(e) => openMore(e, a.userId)}>⋯</button>
                 </div>
               </div>
             );
@@ -184,6 +202,19 @@ export function UsersClient() {
           </div>
         </div>
       )}
+      {more && (() => {
+        const account = items.find((item) => item.userId === more.userId);
+        if (!account) return null;
+        return (
+          <>
+            <div className="adm-menu-scrim" aria-hidden="true" onClick={() => setMore(null)} />
+            <div className="adm-more-menu" role="menu" aria-label={`Aksi lainnya untuk ${account.storeName}`} style={{ top: more.top, left: more.left }}>
+              <button type="button" role="menuitem" className="adm-menu-item" onClick={() => { setMore(null); void showDetail(account.userId); }}>{detail?.userId === account.userId ? "Tutup detail" : "Detail"}</button>
+              <button type="button" role="menuitem" className="adm-menu-item" disabled={busy} onClick={() => { setMore(null); void toggleDemo(account); }}>{account.isDemo ? "Bukan demo" : "Tandai demo"}</button>
+            </div>
+          </>
+        );
+      })()}
       {action && (
         <div className="adm-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setAction(null); }}>
           <div className="adm-modal" role="dialog" aria-modal="true" aria-labelledby="access-dialog-title">

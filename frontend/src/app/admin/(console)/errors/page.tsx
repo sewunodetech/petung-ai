@@ -10,7 +10,7 @@ export default async function Errors() {
     <>
       <h1>Error & uptime</h1>
       <p className="sub">Ringkasan uptime dan error aplikasi.</p>
-      <DataNote source="events, uptime_pings (menu lama, disembunyikan dari navigasi)" updatedAt={new Date().toISOString()} />
+      <DataNote source="catatan error dan uptime lama" updatedAt={new Date().toISOString()} />
       <div className="adm-grid">
         <Kpi label="Uptime 24 jam" value={up(e.uptime.d1)} hint={`latensi rata-rata ${e.uptime.d1.latency} ms`} />
         <Kpi label="Uptime 7 hari" value={up(e.uptime.d7)} hint={`${e.uptime.d7.total} pengecekan`} />

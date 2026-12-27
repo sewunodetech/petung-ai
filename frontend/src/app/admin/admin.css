@@ -391,3 +391,24 @@
 .adm .data-note { margin: -10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .adm .data-note + .adm-card, .adm .data-note + .adm-grid, .adm .data-note + .adm-two, .adm .data-note + .adm-stack, .adm .data-note + form.adm-card { margin-top: 18px !important; }
 .adm .adm-badge.demo { color: #d2a8ff; border-color: #6e40c9; }
+
+/* Rapikan halaman data: grid ringkasan 3 kolom, Bantuan rata kiri, aksi pengguna satu baris, menu titik tiga, log akses */
+.adm .adm-grid.adm-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .adm .adm-grid.adm-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.adm .adm-ticket-item { grid-template-columns: minmax(0, 1fr); justify-content: start; align-items: stretch; justify-items: stretch; align-content: start; text-align: left; }
+.adm .adm-ticket-item > * { min-width: 0; width: 100%; }
+.adm .adm-ticket-meta { display: block; }
+.adm .adm-ticket-snippet { width: 100%; }
+.adm .adm-store-name { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; vertical-align: middle; }
+.adm .adm-store-name > b { line-height: 1.35; }
+.adm .adm-store-name .adm-badge { flex: none; }
+.adm .adm-desktop-table .adm-row-actions { flex-wrap: nowrap; }
+.adm .adm-row-actions button { white-space: nowrap; }
+.adm .adm-btn-more { min-width: 34px; padding: 5px 9px; font-size: 16px; line-height: 1; letter-spacing: 1px; }
+.adm .adm-menu-scrim { position: fixed; inset: 0; z-index: 95; background: transparent; }
+.adm .adm-more-menu { position: fixed; z-index: 96; width: 184px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 14px 36px rgba(0,0,0,.45); display: grid; gap: 2px; }
+.adm .adm-menu-item { display: flex; width: 100%; justify-content: flex-start; background: transparent; border: 0; color: var(--text); font-weight: 500; padding: 8px 10px; min-height: 38px; border-radius: 6px; text-align: left; white-space: nowrap; }
+.adm .adm-menu-item:hover { background: var(--panel2); }
+.adm .adm-log-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }

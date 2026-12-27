@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/server/admin/guard";
 import { funnelReal } from "@/lib/server/admin/real-metrics";
-import { DataNote, fmt, pct } from "../../ui";
+import { DataNote, fmt, formatMonthKey, pct } from "../../ui";
 
 export default async function Funnel({ searchParams }: { searchParams: Promise<{ days?: string }> }) {
   await requireAdmin();
@@ -13,7 +13,7 @@ export default async function Funnel({ searchParams }: { searchParams: Promise<{
     <>
       <h1>Funnel</h1>
       <p className="sub">Alur akun yang mendaftar dalam {days} hari terakhir (hari WIB) · {[30, 90, 365].map((d) => <Link key={d} href={`/admin/funnel?days=${d}`} style={{ marginLeft: 6, fontWeight: d === days ? 800 : 400 }}>{d} hari</Link>)}</p>
-      <DataNote source="users, stores, store_profiles, transactions (tanpa toko demo; hari & minggu WIB)" updatedAt={f.updatedAt} demoStores={f.demoStores} />
+      <DataNote source="data pendaftaran, profil toko, dan transaksi" updatedAt={f.updatedAt} demoStores={f.demoStores} />
       {empty ? (
         <div className="adm-card"><p className="muted" style={{ margin: 0 }}>Belum ada data.</p></div>
       ) : (
@@ -38,7 +38,7 @@ export default async function Funnel({ searchParams }: { searchParams: Promise<{
             <thead><tr><th>Bulan</th><th className="n">Daftar</th><th className="n">Toko siap</th><th className="n">Transaksi pertama</th></tr></thead>
             <tbody>
               {f.byMonth.length ? f.byMonth.map((m) => (
-                <tr key={m.month}><td>{m.month}</td><td className="n">{fmt(m.daftar)}</td><td className="n">{fmt(m.tokoSiap)}</td><td className="n">{fmt(m.transaksiPertama)}</td></tr>
+                <tr key={m.month}><td className="nowrap">{formatMonthKey(m.month)}</td><td className="n">{fmt(m.daftar)}</td><td className="n">{fmt(m.tokoSiap)}</td><td className="n">{fmt(m.transaksiPertama)}</td></tr>
               )) : <tr><td colSpan={4} className="muted">Belum ada data.</td></tr>}
             </tbody>
           </table>

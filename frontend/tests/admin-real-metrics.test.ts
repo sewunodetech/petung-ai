@@ -14,9 +14,11 @@ import { ensureAuthTables } from "../src/lib/server/auth";
 import { migrateAdminMetricsV1, ADMIN_METRICS_V1 } from "../src/lib/server/migrations/admin-metrics-v1";
 import {
   acquisitionReal,
+  adminActionLabel,
   featureUsageReal,
   feedbackSummaryReal,
   funnelReal,
+  isVisitAction,
   overviewReal,
   retentionReal,
   topProductsReal,
@@ -347,6 +349,35 @@ test("overview counts exclude demo stores", async () => {
   assert.equal(o.rewardedRef, 1);
   assert.equal(o.newTickets, 1);
   assert.equal(o.openTickets, 2);
+  assert.equal(o.newUsers30d, 4);
+  assert.equal(o.activeStores7d, 4);
+  assert.equal(o.recentTickets.length, 3);
+  assert.deepEqual(o.recentTickets.map((t) => t.id), ["K1", "K2", "K3"]);
+  assert.equal(o.recentTickets[0].subject, "Tidak bisa ekspor");
+  assert.equal(o.recentTickets[0].status, "new");
+  assert.equal(o.recentTickets[0].lastMessage, "Sedang dicek");
+  assert.equal(o.recentTickets[0].lastSender, "admin");
   assert.equal(o.demoStores, 1);
   assert.equal(o.updatedAt, new Date(NOW).toISOString());
+});
+
+test("access log labels use plain sentences and classify page visits", () => {
+  assert.equal(adminActionLabel("login"), "Masuk ke admin");
+  assert.equal(adminActionLabel("view.access_log"), "Membuka log akses");
+  assert.equal(adminActionLabel("view.users_page"), "Membuka halaman pengguna");
+  assert.equal(adminActionLabel("voucher.create"), "Membuat voucher");
+  assert.equal(adminActionLabel("voucher.update"), "Mengubah voucher");
+  assert.equal(adminActionLabel("user.access.extend"), "Memperpanjang akses akun");
+  assert.equal(adminActionLabel("user.access.revoke"), "Mencabut akses akun");
+  assert.equal(adminActionLabel("user.demo.set", "google:abc demo=1"), "Menandai toko sebagai demo");
+  assert.equal(adminActionLabel("user.demo.set", "google:abc demo=0"), "Melepas tanda demo toko");
+  assert.equal(adminActionLabel("support.reply"), "Membalas laporan bantuan");
+  assert.equal(adminActionLabel("support.status.in_progress"), "Mengubah status laporan ke Diproses");
+  assert.equal(adminActionLabel("referral.settings"), "Mengubah setelan referral");
+  assert.equal(adminActionLabel("referral.cancel"), "Membatalkan referral");
+  assert.equal(adminActionLabel("view.something_new"), "Membuka halaman admin");
+  assert.equal(adminActionLabel("unknown.action"), "Aktivitas admin");
+  assert.equal(isVisitAction("view.access_log"), true);
+  assert.equal(isVisitAction("login"), false);
+  assert.equal(isVisitAction("user.demo.set"), false);
 });

@@ -8,7 +8,7 @@ export default async function VouchersPage() {
     <>
       <h1>Voucher &amp; Referral</h1>
       <p className="sub">Kelola voucher dan program ajakan. Semua perubahan tercatat di log admin.</p>
-      <DataNote source="vouchers, voucher_redemptions, referrals, app_settings, access_grants" updatedAt={new Date().toISOString()} />
+      <DataNote source="data voucher dan referral" updatedAt={new Date().toISOString()} />
       <VouchersClient />
     </>
   );

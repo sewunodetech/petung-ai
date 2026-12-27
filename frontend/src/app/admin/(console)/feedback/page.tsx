@@ -14,7 +14,7 @@ export default async function Feedback() {
     <>
       <h1>Feedback &amp; catatan</h1>
       <p className="sub">Laporan yang dikirim pengguna lewat menu Bantuan.{superAdmin ? "" : " Identitas warung disembunyikan untuk analyst."}</p>
-      <DataNote source="support_tickets, support_messages, stores, users (tanpa toko demo)" updatedAt={f.updatedAt} demoStores={f.demoStores} />
+      <DataNote source="laporan Bantuan" updatedAt={f.updatedAt} demoStores={f.demoStores} />
       {f.counts.total === 0 ? (
         <div className="adm-card"><p className="muted" style={{ margin: 0 }}>Belum ada data.</p></div>
       ) : (

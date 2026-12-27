@@ -8,7 +8,9 @@ const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleString("id-ID", 
 const STATUS_LABEL: Record<string, string> = { exempt: "Akun lama (tidak dikunci)", active: "Aktif", expired: "Kedaluwarsa", none: "Belum ada akses" };
 
 export default async function UserDetail({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+  const rawId = (await params).id;
+  let id = rawId;
+  try { id = decodeURIComponent(rawId); } catch {}
   await requireSuperAndAudit("view.user_detail", id);
   let account;
   try { account = await getAccountAdmin(id); } catch { notFound(); }
@@ -16,7 +18,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
     <>
       <h1>{account.storeName}</h1>
       <p className="sub"><Link href="/admin/users">← Kembali ke Pengguna</Link></p>
-      <DataNote source="users, stores, store_profiles, store_access, access_grants" updatedAt={new Date().toISOString()} />
+      <DataNote source="data akun dan akses" updatedAt={new Date().toISOString()} />
       <div className="adm-card" style={{ marginBottom: 14 }}>
         <div className="adm-kv">
           <div><small>Pemilik</small>{account.displayName}</div>

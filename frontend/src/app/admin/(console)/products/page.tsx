@@ -11,7 +11,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
     <>
       <h1>Produk terlaris</h1>
       <p className="sub">Angka gabungan penjualan semua warung. Produk hanya tampil jika terjual di minimal {MIN_PRODUCT_STORES} toko; tidak ada rincian per warung.</p>
-      <DataNote source="transactions.items (penjualan non-demo; waktu transaksi WIB)" updatedAt={r.updatedAt} demoStores={r.demoStores} />
+      <DataNote source="transaksi penjualan" updatedAt={r.updatedAt} demoStores={r.demoStores} />
       <form className="inline adm-card">
         <select name="days" defaultValue={String(r.days)} aria-label="Periode">{PRODUCT_PERIODS.map((d) => <option key={d} value={d}>{d} hari terakhir</option>)}</select>
         <select name="category" defaultValue={r.category} aria-label="Kategori"><option value="">Semua kategori</option>{PRODUCT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>

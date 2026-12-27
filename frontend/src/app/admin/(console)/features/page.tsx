@@ -10,7 +10,7 @@ export default async function Features() {
     <>
       <h1>Pemakaian fitur</h1>
       <p className="sub">Transaksi 30 hari terakhir (hari WIB) menurut cara pencatatannya. Jangkauan dihitung dari {fmt(u.activeStores)} toko aktif.</p>
-      <DataNote source="transactions.source (tanpa toko demo; klasifikasi dari cara pencatatan)" updatedAt={u.updatedAt} demoStores={u.demoStores} />
+      <DataNote source="data transaksi menurut cara pencatatan (suara, ketik, struk)" updatedAt={u.updatedAt} demoStores={u.demoStores} />
       {u.totalUses === 0 ? (
         <div className="adm-card"><p className="muted" style={{ margin: 0 }}>Belum ada data.</p></div>
       ) : (

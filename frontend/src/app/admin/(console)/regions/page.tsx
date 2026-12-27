@@ -47,7 +47,7 @@ export default async function Regions() {
     <>
       <h1>Wilayah</h1>
       <p className="sub">Jumlah warung dan aktivitas per kota. Peta memakai titik tengah kota, bukan pin warung. {fmt(total)} warung di {r.cities.length} kota.</p>
-      <DataNote source="accounts, events, product_sales (menu lama, disembunyikan dari navigasi)" updatedAt={new Date().toISOString()} />
+      <DataNote source="data wilayah lama" updatedAt={new Date().toISOString()} />
       <div className="adm-card" style={{ marginBottom: 16 }}>
         <h2>Sebaran warung</h2>
         <div className="adm-two" style={{ marginBottom: 0 }}>

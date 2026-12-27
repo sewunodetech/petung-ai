@@ -1,6 +1,7 @@
 import "server-only";
 import type { Client } from "@libsql/client";
 import { growthDatabase } from "../growth/db";
+import { adminDatabase } from "./db";
 import { migrateAdminMetricsV1 } from "../migrations/admin-metrics-v1";
 import { maskEmail } from "../growth/util";
 
@@ -441,8 +442,11 @@ export async function overviewReal(now = Date.now()) {
   const client = await db();
   const excluded = await excludedStores(client);
   const nowIso = iso(now);
+  const { start: userStart, end: userEnd } = dayWindow(now, 30);
+  const active7Start = wibDayStartMs(now) - 6 * DAY_MS;
+  const active7End = wibDayStartMs(now) + DAY_MS;
   const count = async (sql: string, args: (string | number)[] = []) => num((await client.execute({ sql, args })).rows[0]?.n);
-  const [users, stores, activeAccess, exempt, redemptions, pendingRef, rewardedRef, newTickets, openTickets] = await Promise.all([
+  const [users, stores, activeAccess, exempt, redemptions, pendingRef, rewardedRef, newTickets, openTickets, newUsers30d, activeStores7d] = await Promise.all([
     count("SELECT count(*) n FROM users WHERE id NOT IN (SELECT user_id FROM stores WHERE is_demo=1)"),
     count("SELECT count(*) n FROM stores WHERE user_id <> '' AND is_demo=0"),
     count("SELECT count(*) n FROM store_access sa JOIN stores s ON s.id=sa.store_id WHERE s.is_demo=0 AND sa.expires_at > ? AND sa.revoked_at = ''", [nowIso]),
@@ -452,6 +456,74 @@ export async function overviewReal(now = Date.now()) {
     count("SELECT count(*) n FROM referrals r JOIN stores s ON s.id=r.referrer_store_id WHERE s.is_demo=0 AND r.status='rewarded'"),
     count("SELECT count(*) n FROM support_tickets t LEFT JOIN stores s ON s.id=t.store_id WHERE COALESCE(s.is_demo,0)=0 AND t.status='new'"),
     count("SELECT count(*) n FROM support_tickets t LEFT JOIN stores s ON s.id=t.store_id WHERE COALESCE(s.is_demo,0)=0 AND t.status IN ('new','in_progress')"),
+    count("SELECT count(*) n FROM users WHERE id NOT IN (SELECT user_id FROM stores WHERE is_demo=1) AND created_at >= ? AND created_at < ?", [iso(userStart), iso(userEnd)]),
+    count("SELECT count(DISTINCT t.store_id) n FROM transactions t JOIN stores s ON s.id=t.store_id WHERE s.is_demo=0 AND t.is_demo=0 AND COALESCE(t.review_status,'') NOT IN ('pending','discarded') AND t.at_utc >= ? AND t.at_utc < ?", [iso(active7Start), iso(active7End)]),
   ]);
-  return { users, stores, activeAccess, exempt, redemptions, pendingRef, rewardedRef, newTickets, openTickets, demoStores: excluded.count, updatedAt: nowIso };
+  const recentRes = await client.execute(`
+    SELECT t.id, t.subject, t.status, t.updated_at,
+      (SELECT body FROM support_messages m WHERE m.ticket_id=t.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+      (SELECT sender FROM support_messages m WHERE m.ticket_id=t.id ORDER BY m.id DESC LIMIT 1) AS last_sender
+    FROM support_tickets t
+    LEFT JOIN stores s ON s.id=t.store_id
+    WHERE COALESCE(s.is_demo,0)=0
+    ORDER BY t.updated_at DESC, t.id DESC
+    LIMIT 5
+  `);
+  const recentTickets = recentRes.rows.map((row) => ({
+    id: String(row.id), subject: String(row.subject || ""), status: String(row.status),
+    updatedAt: String(row.updated_at ?? ""), lastMessage: String(row.last_message ?? ""), lastSender: String(row.last_sender ?? ""),
+  }));
+  return { users, stores, activeAccess, exempt, redemptions, pendingRef, rewardedRef, newTickets, openTickets, newUsers30d, activeStores7d, recentTickets, demoStores: excluded.count, updatedAt: nowIso };
+}
+
+
+/* ---------- Log akses: label bahasa biasa + filter kunjungan halaman ---------- */
+export function isVisitAction(action: string): boolean {
+  return action.startsWith("view.");
+}
+
+const STATUS_WORD: Record<string, string> = { new: "Baru", in_progress: "Diproses", done: "Selesai" };
+
+export function adminActionLabel(action: string, target = ""): string {
+  if (action === "login") return "Masuk ke admin";
+  if (action === "view.access_log") return "Membuka log akses";
+  if (action === "view.referrals") return "Melihat data referral";
+  if (action === "view.vouchers") return "Melihat daftar voucher";
+  if (action === "view.vouchers_page") return "Membuka halaman voucher";
+  if (action === "view.support") return "Melihat daftar laporan bantuan";
+  if (action === "view.support_page") return "Membuka halaman bantuan";
+  if (action === "view.users") return "Mencari daftar pengguna";
+  if (action === "view.users_page") return "Membuka halaman pengguna";
+  if (action === "view.user") return "Melihat detail pengguna";
+  if (action === "view.user_detail") return "Membuka detail pengguna";
+  if (action === "view.feedback_notes") return "Membuka halaman feedback";
+  if (action === "view.product_stores") return "Melihat rincian produk per warung";
+  if (action === "referral.settings") return "Mengubah setelan referral";
+  if (action === "referral.cancel") return "Membatalkan referral";
+  if (action === "support.reply") return "Membalas laporan bantuan";
+  if (action === "voucher.create") return "Membuat voucher";
+  if (action === "voucher.update") return "Mengubah voucher";
+  if (action === "user.demo.set") return target.includes("demo=1") ? "Menandai toko sebagai demo" : "Melepas tanda demo toko";
+  if (action === "user.access.extend") return "Memperpanjang akses akun";
+  if (action === "user.access.revoke") return "Mencabut akses akun";
+  if (action.startsWith("feedback.add.")) return "Menambah catatan feedback";
+  if (action.startsWith("support.status.")) {
+    const status = action.slice("support.status.".length);
+    return `Mengubah status laporan ke ${STATUS_WORD[status] ?? "status lain"}`;
+  }
+  if (action.startsWith("view.")) return "Membuka halaman admin";
+  return "Aktivitas admin";
+}
+
+export async function accessLogEntries(includeViews = false, limit = 300) {
+  const db = await adminDatabase();
+  const res = await db.execute({
+    sql: `SELECT at, admin_username, action, target, ip FROM access_log
+          ${includeViews ? "" : "WHERE action NOT LIKE 'view.%'"}
+          ORDER BY id DESC LIMIT ?`,
+    args: [limit],
+  });
+  return res.rows.map((r) => ({
+    at: String(r.at), admin: String(r.admin_username), action: String(r.action), target: String(r.target), ip: String(r.ip),
+  }));
 }

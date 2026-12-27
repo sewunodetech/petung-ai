@@ -8,7 +8,7 @@ export default async function UsersPage() {
     <>
       <h1>Pengguna</h1>
       <p className="sub">Cari akun, lihat status akses, lalu perpanjang atau cabut dengan alasan. Email dan nomor ponsel disamarkan. Toko demo bisa ditandai agar tidak dihitung di analitik.</p>
-      <DataNote source="users, stores, store_profiles, store_access, access_grants, access_exempt" updatedAt={new Date().toISOString()} />
+      <DataNote source="data akun dan akses" updatedAt={new Date().toISOString()} />
       <UsersClient />
     </>
   );
