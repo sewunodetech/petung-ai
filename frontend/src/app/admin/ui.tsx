@@ -64,7 +64,7 @@ export function Breakdown({ title, rows }: { title: string; rows: { key: string;
       <h2>{title}</h2>
       <table>
         <thead><tr><th>{title}</th><th className="n">Pengunjung</th><th className="n">Kunjungan</th><th style={{ width: "30%" }} /></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.key}><td>{r.key}</td><td className="n">{fmt(r.visitors)}</td><td className="n">{fmt(r.visits)}</td><td><Meter value={r.visitors} max={max} /></td></tr>)}</tbody>
+        <tbody>{rows.length ? rows.map((r) => <tr key={r.key}><td>{r.key}</td><td className="n">{fmt(r.visitors)}</td><td className="n">{fmt(r.visits)}</td><td><Meter value={r.visitors} max={max} /></td></tr>) : <tr><td colSpan={4} className="muted">Belum ada data.</td></tr>}</tbody>
       </table>
     </div>
   );

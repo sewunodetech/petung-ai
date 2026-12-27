@@ -46,7 +46,7 @@ export default async function Regions() {
   return (
     <>
       <h1>Wilayah</h1>
-      <p className="sub">Jumlah warung dan aktivitas per kota, dari lokasi yang diisi saat onboarding/Pengaturan. Peta memakai titik tengah per kota, bukan pin warung. {fmt(total)} warung di {r.cities.length} kota.</p>
+      <p className="sub">Jumlah warung dan aktivitas per kota. Peta memakai titik tengah kota, bukan pin warung. {fmt(total)} warung di {r.cities.length} kota.</p>
       <div className="adm-card" style={{ marginBottom: 16 }}>
         <h2>Sebaran warung</h2>
         <div className="adm-two" style={{ marginBottom: 0 }}>
@@ -60,7 +60,7 @@ export default async function Regions() {
           <h2>Per kota</h2>
           <table>
             <thead><tr><th>Kota</th><th>Provinsi</th><th className="n">Warung</th><th style={{ width: "14%" }} /><th className="n">Aktif 7h</th><th className="n">Teraktivasi</th><th className="n">Pro</th><th className="n">Event 30h</th><th className="n">Omzet tercatat 30h</th><th className="n">Ber-pin</th><th>Produk</th><th /></tr></thead>
-            <tbody>{r.cities.map((c) => (
+            <tbody>{!r.cities.length && <tr><td colSpan={12} className="muted">Belum ada data wilayah.</td></tr>}{r.cities.map((c) => (
               <tr key={c.city}>
                 <td><b>{c.city}</b></td><td className="small muted">{c.province}</td><td className="n">{c.stores}</td><td><Meter value={c.stores} max={maxStores} /></td>
                 <td className="n">{c.active7} <span className="small muted">({pct(c.stores ? c.active7 / c.stores : 0)})</span></td>
@@ -76,7 +76,7 @@ export default async function Regions() {
         <h2>Per provinsi</h2>
         <table>
           <thead><tr><th>Provinsi</th><th className="n">Kota</th><th className="n">Warung</th><th className="n">Aktif 7h</th></tr></thead>
-          <tbody>{r.provinces.map((p) => <tr key={p.province}><td>{p.province}</td><td className="n">{p.cities}</td><td className="n">{p.stores}</td><td className="n">{p.active7}</td></tr>)}</tbody>
+          <tbody>{r.provinces.length ? r.provinces.map((p) => <tr key={p.province}><td>{p.province}</td><td className="n">{p.cities}</td><td className="n">{p.stores}</td><td className="n">{p.active7}</td></tr>) : <tr><td colSpan={4} className="muted">Belum ada data.</td></tr>}</tbody>
         </table>
       </div>
     </>

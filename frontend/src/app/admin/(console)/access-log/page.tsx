@@ -8,7 +8,7 @@ export default async function AccessLog() {
   return (
     <>
       <h1>Log akses</h1>
-      <p className="sub">Append-only (trigger database menolak UPDATE/DELETE). Mencatat login admin, setiap tampilan data per pengguna, dan setiap perubahan.</p>
+      <p className="sub">Catatan aktivitas admin: login, tampilan data, dan setiap perubahan.</p>
       <div className="adm-card">
         <table><thead><tr><th>Waktu (WIB)</th><th>Admin</th><th>Aksi</th><th>Target</th><th>IP</th></tr></thead>
           <tbody>{log.map((l, i) => <tr key={i}><td className="small">{dt(l.at)}</td><td>{l.admin}</td><td className="mono">{l.action}</td><td className="mono">{l.target || "–"}</td><td className="mono muted">{l.ip || "–"}</td></tr>)}</tbody></table>

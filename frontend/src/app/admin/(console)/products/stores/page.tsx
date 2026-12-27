@@ -17,11 +17,11 @@ export default async function ProductStores({ searchParams }: { searchParams: Pr
     <>
       <p className="small"><Link href={`/admin/products?days=${f.days}${f.city ? `&city=${encodeURIComponent(f.city)}` : ""}`}>← Produk terlaris</Link></p>
       <h1>{name} · per warung</h1>
-      <p className="sub">{f.days} hari terakhir{f.city ? ` · ${f.city}` : ""}. Data per warung: hanya super admin, tampilan ini tercatat di log akses. {list.length} warung.</p>
+      <p className="sub">{f.days} hari terakhir{f.city ? ` · ${f.city}` : ""} · {list.length} warung.</p>
       <div className="adm-card">
         <table>
           <thead><tr><th>Warung</th><th>Kota</th><th>Provinsi</th><th className="n">Unit</th><th className="n">Omzet</th><th>Terakhir terjual</th></tr></thead>
-          <tbody>{list.map((s) => (
+          <tbody>{!list.length && <tr><td colSpan={6} className="muted">Belum ada data.</td></tr>}{list.map((s) => (
             <tr key={s.id}><td><Link href={`/admin/users/${s.id}`}>{s.storeName || s.id}</Link></td><td>{s.city}</td><td className="small muted">{s.province}</td>
               <td className="n">{fmt(Math.round(s.units))}</td><td className="n">{rp(s.revenue)}</td><td className="small">{dt(s.last)}</td></tr>
           ))}</tbody>

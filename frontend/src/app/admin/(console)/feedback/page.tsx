@@ -12,11 +12,11 @@ export default async function Feedback({ searchParams }: { searchParams: Promise
   return (
     <>
       <h1>Feedback & catatan</h1>
-      <p className="sub">NPS bulanan (agregat) dan catatan tim. {superAdmin ? "Nama warung terlihat karena Anda super admin; tampilan ini tercatat di log akses." : "Identitas warung disembunyikan untuk role analyst."}</p>
+      <p className="sub">NPS bulanan dan catatan tim.{superAdmin ? "" : " Identitas warung disembunyikan untuk analyst."}</p>
       <div className="adm-two">
         <div className="adm-card"><h2>NPS per bulan</h2>
           <table><thead><tr><th>Bulan</th><th className="n">Respons</th><th className="n">Promotor</th><th className="n">Detraktor</th><th className="n">NPS</th></tr></thead>
-            <tbody>{nps.map((m) => <tr key={m.month}><td>{m.month}</td><td className="n">{m.total}</td><td className="n">{m.promoters}</td><td className="n">{m.detractors}</td><td className={`n ${m.nps >= 30 ? "up" : m.nps < 0 ? "down" : ""}`}><b>{m.nps}</b></td></tr>)}</tbody></table>
+            <tbody>{nps.length ? nps.map((m) => <tr key={m.month}><td>{m.month}</td><td className="n">{m.total}</td><td className="n">{m.promoters}</td><td className="n">{m.detractors}</td><td className={`n ${m.nps >= 30 ? "up" : m.nps < 0 ? "down" : ""}`}><b>{m.nps}</b></td></tr>) : <tr><td colSpan={5} className="muted">Belum ada data.</td></tr>}</tbody></table>
         </div>
         <div className="adm-card"><h2>Tambah catatan</h2>
           <form method="post" action="/api/admin/feedback" className="adm-stack">
@@ -35,7 +35,7 @@ export default async function Feedback({ searchParams }: { searchParams: Promise
       <div className="adm-card">
         <h2>Catatan & respons terbaru</h2>
         <table><thead><tr><th>Waktu</th><th>Jenis</th>{superAdmin && <th>Warung</th>}<th>Oleh</th><th>Isi</th></tr></thead>
-          <tbody>{notes.map((n) => <tr key={n.id}><td className="small">{dt(n.at)}</td><td>{n.kind === "nps" ? `NPS ${n.score}` : "catatan"}</td>{superAdmin && <td>{n.accountId ? <Link href={`/admin/users/${n.accountId}`}>{n.storeName || n.accountId}</Link> : <span className="muted">umum</span>}</td>}<td className="small">{n.author}</td><td>{n.body || <span className="muted">–</span>}</td></tr>)}</tbody></table>
+          <tbody>{notes.length ? notes.map((n) => <tr key={n.id}><td className="nowrap">{dt(n.at)}</td><td>{n.kind === "nps" ? `NPS ${n.score}` : "catatan"}</td>{superAdmin && <td>{n.accountId ? <Link href={`/admin/users/${n.accountId}`}>{n.storeName || n.accountId}</Link> : <span className="muted">umum</span>}</td>}<td>{n.author}</td><td>{n.body || <span className="muted">–</span>}</td></tr>) : <tr><td colSpan={superAdmin ? 5 : 4} className="muted">Belum ada catatan.</td></tr>}</tbody></table>
       </div>
     </>
   );

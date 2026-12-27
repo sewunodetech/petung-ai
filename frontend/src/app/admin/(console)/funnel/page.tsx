@@ -11,7 +11,7 @@ export default async function Funnel({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <h1>Funnel</h1>
-      <p className="sub">Landing → daftar → transaksi pertama → kembali → berbayar · periode {[30, 90, 365].map((d) => <Link key={d} href={`/admin/funnel?days=${d}`} style={{ marginLeft: 6, fontWeight: d === days ? 800 : 400 }}>{d} hari</Link>)}</p>
+      <p className="sub">Alur dari kunjungan sampai transaksi pertama · {[30, 90, 365].map((d) => <Link key={d} href={`/admin/funnel?days=${d}`} style={{ marginLeft: 6, fontWeight: d === days ? 800 : 400 }}>{d} hari</Link>)}</p>
       <div className="adm-card" style={{ marginBottom: 16 }}>
         {f.steps.map((s, i) => (
           <div className="funnel-row" key={s.key}>
@@ -26,7 +26,7 @@ export default async function Funnel({ searchParams }: { searchParams: Promise<{
       <div className="adm-card">
         <h2>Konversi per bulan daftar</h2>
         <table><thead><tr><th>Bulan</th><th className="n">Daftar</th><th className="n">Transaksi pertama</th><th className="n">%</th><th className="n">Berbayar</th><th className="n">%</th></tr></thead>
-          <tbody>{f.byMonth.map((m) => <tr key={m.month}><td>{m.month}</td><td className="n">{m.signups}</td><td className="n">{m.activated}</td><td className="n">{pct(m.signups ? m.activated / m.signups : 0)}</td><td className="n">{m.paid}</td><td className="n">{pct(m.signups ? m.paid / m.signups : 0)}</td></tr>)}</tbody>
+          <tbody>{f.byMonth.length ? f.byMonth.map((m) => <tr key={m.month}><td>{m.month}</td><td className="n">{m.signups}</td><td className="n">{m.activated}</td><td className="n">{pct(m.signups ? m.activated / m.signups : 0)}</td><td className="n">{m.paid}</td><td className="n">{pct(m.signups ? m.paid / m.signups : 0)}</td></tr>) : <tr><td colSpan={6} className="muted">Belum ada data.</td></tr>}</tbody>
         </table>
       </div>
     </>

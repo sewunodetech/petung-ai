@@ -9,10 +9,10 @@ export default async function Errors() {
   return (
     <>
       <h1>Error & uptime</h1>
-      <p className="sub">Uptime dari heartbeat tiap 5 menit ke database pelanggan. Error dari event <span className="mono">error.client</span> (browser) dan <span className="mono">error.api</span> (respons 5xx).</p>
+      <p className="sub">Ringkasan uptime dan error aplikasi.</p>
       <div className="adm-grid">
         <Kpi label="Uptime 24 jam" value={up(e.uptime.d1)} hint={`latensi rata-rata ${e.uptime.d1.latency} ms`} />
-        <Kpi label="Uptime 7 hari" value={up(e.uptime.d7)} hint={`${e.uptime.d7.total} heartbeat`} />
+        <Kpi label="Uptime 7 hari" value={up(e.uptime.d7)} hint={`${e.uptime.d7.total} pengecekan`} />
         <Kpi label="Uptime 30 hari" value={up(e.uptime.d30)} hint={`${e.incidents.length} insiden`} />
       </div>
       <div className="adm-card" style={{ marginBottom: 16 }}>
@@ -22,7 +22,7 @@ export default async function Errors() {
       <div className="adm-two">
         <div className="adm-card"><h2>Error teratas (7 hari)</h2>
           <table><thead><tr><th>Jenis</th><th>Pesan</th><th className="n">Jumlah</th><th className="n">Akun</th></tr></thead>
-            <tbody>{e.top.map((t) => <tr key={t.name + t.detail}><td className="mono">{t.name}</td><td className="small">{t.detail || "–"}</td><td className="n">{t.count}</td><td className="n">{t.accounts}</td></tr>)}</tbody></table>
+            <tbody>{e.top.length ? e.top.map((t) => <tr key={t.name + t.detail}><td>{t.name}</td><td>{t.detail || "–"}</td><td className="n">{t.count}</td><td className="n">{t.accounts}</td></tr>) : <tr><td colSpan={4} className="muted">Tidak ada error.</td></tr>}</tbody></table>
         </div>
         <div className="adm-card"><h2>Insiden (30 hari)</h2>
           {e.incidents.length ? <table><thead><tr><th>Mulai</th><th>Pulih</th><th className="n">Menit</th></tr></thead>

@@ -15,7 +15,7 @@ export default async function AdminLogin({ searchParams }: { searchParams: Promi
         <input id="p" name="password" type="password" autoComplete="current-password" required maxLength={200} />
         {error && <div className="err" role="alert">Login gagal. Periksa username dan password.</div>}
         <button type="submit">Masuk</button>
-        <p className="small muted" style={{ marginTop: 14 }}>Akses dicatat di log audit.</p>
+        <p className="small muted" style={{ marginTop: 14 }}>Aktivitas admin tercatat.</p>
       </form>
     </div>
   );

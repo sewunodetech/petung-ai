@@ -16,10 +16,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
   return (
     <>
       <h1>Produk terlaris</h1>
-      <p className="sub">
-        Gabungan semua warung dari transaksi penjualan tercatat. Anonim: produk tampil hanya bila dijual ≥{r.minProductStores} warung,
-        filter kota hanya untuk kota dengan ≥{r.minGroup} warung. Rincian per warung khusus super admin dan dicatat di log akses.
-      </p>
+      <p className="sub">Gabungan penjualan semua warung. Produk tampil jika terjual di minimal {r.minProductStores} warung; filter kota butuh minimal {r.minGroup} warung.</p>
       <form className="inline adm-card" style={{ marginBottom: 14 }}>
         <select name="days" defaultValue={String(r.days)} aria-label="Periode">{PERIODS.map((d) => <option key={d} value={d}>{d} hari terakhir</option>)}</select>
         <select name="category" defaultValue={r.category} aria-label="Kategori"><option value="">Semua kategori</option>{PRODUCT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>

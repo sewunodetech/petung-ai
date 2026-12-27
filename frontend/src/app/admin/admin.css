@@ -269,3 +269,62 @@
   .adm .adm-support-layout { grid-template-columns: 1fr; }
   .adm .adm-ticket-detail { min-height: 0; }
 }
+
+/* Responsive stacked rows for feature tables on phones */
+.adm .show-sm { display: none; }
+@media (max-width: 760px) {
+  .adm .show-sm { display: block; }
+  .adm .hide-sm { display: none !important; }
+  .adm .adm-table-stack, .adm .adm-table-stack tbody, .adm .adm-table-stack tr, .adm .adm-table-stack td { display: block; width: 100%; box-sizing: border-box; }
+  .adm .adm-table-stack thead { display: none; }
+  .adm .adm-table-stack tr { padding: 12px 0; border-bottom: 1px solid #1f2731; }
+  .adm .adm-table-stack tr:first-child { padding-top: 2px; }
+  .adm .adm-table-stack tr:last-child { border-bottom: 0; padding-bottom: 2px; }
+  .adm .adm-table-stack td { border: 0; padding: 3px 0; text-align: left !important; font-size: 13px; }
+  .adm .adm-table-stack td::before { content: attr(data-label); display: block; margin-bottom: 1px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+  .adm .adm-table-stack td[data-label=""]::before, .adm .adm-table-stack td.adm-table-empty::before { display: none; }
+  .adm .adm-table-stack td.adm-table-empty { text-align: center !important; padding: 16px 8px; }
+  .adm .adm-table-stack tr:hover td { background: transparent; }
+  .adm .adm-table-stack td .adm-actions { margin-top: 2px; }
+  .adm .adm-ticket-detail:has(.adm-detail-placeholder) { display: none; }
+  .adm .adm-table-stack td[data-label="Aksi"]::before { margin-bottom: 5px; }
+}
+
+/* Loading and error states */
+.adm .adm-skel { border-radius: 6px; background: linear-gradient(90deg, #1b232d 0%, #24303e 50%, #1b232d 100%); background-size: 200% 100%; animation: admShimmer 1.3s ease-in-out infinite; }
+.adm .adm-skel-title { height: 26px; width: 200px; margin-bottom: 10px; }
+.adm .adm-skel-sub { height: 14px; width: min(460px, 80%); margin-bottom: 4px; }
+.adm .adm-skel-line { height: 13px; width: 55%; margin-bottom: 14px; }
+.adm .adm-skel-line.short { width: 35%; margin: 10px 0 0; }
+.adm .adm-skel-kpi { height: 30px; width: 90px; margin-bottom: 4px; }
+.adm .adm-skel-row { height: 38px; margin-top: 10px; border-radius: 6px; }
+@keyframes admShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.adm .adm-error-card { max-width: 520px; }
+.adm .adm-error-card .sub { margin-bottom: 16px; }
+@media (prefers-reduced-motion: reduce) { .adm .adm-skel { animation: none; } }
+
+/* Touch targets, placeholders and tablet table stacking */
+.adm ::placeholder { color: #7f8c9b; opacity: 1; }
+@media (max-width: 760px) {
+  .adm-side { gap: 6px; }
+  .adm-side a { min-height: 38px; padding: 8px 12px; display: inline-flex; align-items: center; }
+  .adm-side .who button { min-height: 36px; padding: 6px 12px; }
+  .adm .adm-tabs button { min-height: 40px; }
+  .adm button.sm { min-height: 36px; }
+  .adm .adm-ticket-item { min-height: 56px; }
+  .adm .adm-toolbar button { min-height: 40px; }
+}
+@media (max-width: 1100px) {
+  .adm .adm-table-stack, .adm .adm-table-stack tbody, .adm .adm-table-stack tr, .adm .adm-table-stack td { display: block; width: 100%; box-sizing: border-box; }
+  .adm .adm-table-stack thead { display: none; }
+  .adm .adm-table-stack tr { padding: 12px 0; border-bottom: 1px solid #1f2731; }
+  .adm .adm-table-stack tr:first-child { padding-top: 2px; }
+  .adm .adm-table-stack tr:last-child { border-bottom: 0; padding-bottom: 2px; }
+  .adm .adm-table-stack td { border: 0; padding: 3px 0; text-align: left !important; font-size: 13px; }
+  .adm .adm-table-stack td::before { content: attr(data-label); display: block; margin-bottom: 1px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+  .adm .adm-table-stack td[data-label=""]::before, .adm .adm-table-stack td.adm-table-empty::before { display: none; }
+  .adm .adm-table-stack td.adm-table-empty { text-align: center !important; padding: 16px 8px; }
+  .adm .adm-table-stack tr:hover td { background: transparent; }
+  .adm .adm-table-stack td .adm-actions { margin-top: 2px; }
+  .adm .adm-table-stack td[data-label="Aksi"]::before { margin-bottom: 5px; }
+}
