@@ -52,6 +52,17 @@ test("proxy serves landing publicly on sebut.id root and redirects app paths to 
     const appRootRes = proxy(new NextRequest("https://app.sebut.id/", { headers: { host: "app.sebut.id" } }));
     assert.equal(appRootRes.status, 307);
     assert.equal(appRootRes.headers.get("location"), "https://app.sebut.id/login");
+
+    // Admin console has its own separate session; customer login redirect must not block it.
+    for (const adminPath of ["/admin", "/admin/login", "/admin/vouchers"]) {
+      const adminRes = proxy(new NextRequest(`https://app.sebut.id${adminPath}`, { headers: { host: "app.sebut.id" } }));
+      assert.notEqual(adminRes.status, 307, adminPath);
+      assert.equal(adminRes.headers.get("location"), null, adminPath);
+    }
+    // Public referral invite links must work without login.
+    const inviteRes = proxy(new NextRequest("https://app.sebut.id/r/ABCDEFGH", { headers: { host: "app.sebut.id" } }));
+    assert.notEqual(inviteRes.status, 307);
+    assert.equal(inviteRes.headers.get("location"), null);
   } finally {
     if (prevId === undefined) delete process.env.GOOGLE_CLIENT_ID;
     else process.env.GOOGLE_CLIENT_ID = prevId;
