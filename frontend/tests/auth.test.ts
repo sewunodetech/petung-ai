@@ -221,15 +221,15 @@ test("maintenance allowlist rejects old sessions without deleting rows and empty
   assert.equal(await getSessionUser(req, emptyEnv), null);
 });
 
-test("OAuth behind the www.sebut.id proxy uses the public callback, secure host cookie and post-login redirect", async () => {
+test("OAuth behind the app.sebut.id proxy uses the public callback, secure host cookie and post-login redirect", async () => {
   const proxied = {
-    "x-forwarded-host": "www.sebut.id",
+    "x-forwarded-host": "app.sebut.id",
     "x-forwarded-proto": "https",
   };
   const startRes = startGoogleOAuth(new Request("http://internal/api/auth/google?next=%2Fkasir", { headers: proxied }), ENV);
   assert.equal(startRes.status, 302);
   const authUrl = new URL(startRes.headers.get("location")!);
-  assert.equal(authUrl.searchParams.get("redirect_uri"), "https://www.sebut.id/api/auth/google/callback");
+  assert.equal(authUrl.searchParams.get("redirect_uri"), "https://app.sebut.id/api/auth/google/callback");
   const state = authUrl.searchParams.get("state")!;
   const oauthCookie = extractCookie(startRes, OAUTH_COOKIE);
   const oauthHeader = (startRes.headers.getSetCookie?.() ?? [startRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${OAUTH_COOKIE}=`))!;
@@ -263,8 +263,8 @@ test("OAuth behind the www.sebut.id proxy uses the public callback, secure host 
     mockFetch,
   );
   assert.equal(cbRes.status, 302);
-  assert.equal(cbRes.headers.get("location"), "https://www.sebut.id/kasir");
-  assert.equal(new URLSearchParams(tokenBody).get("redirect_uri"), "https://www.sebut.id/api/auth/google/callback");
+  assert.equal(cbRes.headers.get("location"), "https://app.sebut.id/kasir");
+  assert.equal(new URLSearchParams(tokenBody).get("redirect_uri"), "https://app.sebut.id/api/auth/google/callback");
   const sessionHeader = (cbRes.headers.getSetCookie?.() ?? [cbRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${SESSION_COOKIE}=`))!;
   assert.match(sessionHeader, /; Secure/);
   assert.match(sessionHeader, /; HttpOnly/);

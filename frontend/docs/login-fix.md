@@ -2,71 +2,81 @@
 
 ## Akar masalah (live, 27 Des 2026)
 
-- Deployment production Vercel project `frontend` (root `frontend/`) punya env `NEXT_PUBLIC_APP_HOST` yang mengarah ke `petung-ai.vercel.app`.
-- Alias `petung-ai.vercel.app` di-redirect 301 oleh Vercel ke `www.sebut.id`. Akibatnya:
+- Deployment production Vercel project `frontend` (root `frontend/`) punya env `NEXT_PUBLIC_APP_HOST=petung-ai.vercel.app`.
+- Alias `petung-ai.vercel.app` di-redirect 301 oleh Vercel ke `www.sebut.id`, padahal `www.sebut.id` adalah landing. Akibatnya:
   - `www.sebut.id/login` -> proxy landing host (307) ke `https://petung-ai.vercel.app/login` -> Vercel 301 ke `www.sebut.id/login` -> loop.
   - Semua tautan `appUrl(...)` di landing (`Buka Aplikasi`, `Coba Gratis`, `InstallAppButton`, tautan bantuan) menunjuk `petung-ai.vercel.app` lalu terlempar balik ke landing.
-- `app.sebut.id` dan `dashboard.sebut.id` belum punya record DNS (NS `sebut.id` di Masterweb, bukan Vercel).
-- Callback OAuth dihitung dari request origin (`<origin>/api/auth/google/callback`); host app yang benar harus terdaftar di Google Cloud OAuth client.
+- `app.sebut.id` belum ada di DNS maupun di project Vercel. **Landing tetap di `www.sebut.id`** (redirect apex `sebut.id` -> `www.sebut.id` dibiarkan seperti sekarang).
 
-## Perubahan di branch ini
+## Perubahan kode di branch ini
 
 - `src/lib/hosts.ts`: `safeRedirectTarget()` menolak target redirect yang kembali ke host yang sama atau ke landing host, sehingga salah konfigurasi host tidak bisa membuat loop redirect 307.
 - `src/proxy.ts`: redirect dari landing host memakai `safeRedirectTarget()`; bila target tidak aman, request dilayani di host saat ini (tanpa loop).
-- `tests/hosts.test.ts`, `tests/auth.test.ts`: test loop redirect, callback OAuth di belakang proxy `www.sebut.id`, cookie `Secure/HttpOnly/SameSite=Lax`, `AUTH_COOKIE_DOMAIN=.sebut.id`, redirect setelah login (`/kasir`), dan logout.
-- `.env.example`: dokumentasi dua opsi env production.
+- `tests/hosts.test.ts`, `tests/auth.test.ts`: test loop redirect; callback OAuth di belakang proxy `app.sebut.id`; cookie `Secure/HttpOnly/SameSite=Lax`; `AUTH_COOKIE_DOMAIN=.sebut.id`; redirect setelah login (`/kasir`); logout.
+- `.env.example`: dokumentasi env app `app.sebut.id`, landing `www.sebut.id`.
 
-## Opsi env production
+## Perubahan yang perlu dieksekusi owner (belum dilakukan)
 
-### Opsi A — cepat, tanpa DNS baru: app di `www.sebut.id`, landing di `sebut.id`
+### 1. DNS di panel Masterweb untuk `sebut.id`
 
-Vercel project `frontend` (Production):
+Tambahkan **satu** record:
 
-| Env | Nilai |
+| Type | Name/Host | Value/Target | TTL |
+| --- | --- | --- | --- |
+| `CNAME` | `app` (menjadi `app.sebut.id`) | `cname.vercel-dns.com.` | Otomatis/default |
+
+Jangan ubah record apex `sebut.id` (A `216.198.79.1`) maupun `www` (CNAME ke `sebut.id`) yang sekarang. Setelah record tersimpan, cek: `dig +short CNAME app.sebut.id` harus berisi `cname.vercel-dns.com.`.
+
+### 2. Domain di Vercel (project `frontend`)
+
+- Project Settings -> Domains -> Add: `app.sebut.id` (tanpa redirect ke domain lain).
+- Biarkan `www.sebut.id` dan `sebut.id -> www.sebut.id (308)` seperti sekarang. Jangan tambahkan redirect apex/app baru.
+
+### 3. Environment Variable Production (project `frontend`)
+
+| Env | Nilai baru |
 | --- | --- |
-| `NEXT_PUBLIC_APP_HOST` | `www.sebut.id` (ganti dari `petung-ai.vercel.app`) |
-| `NEXT_PUBLIC_LANDING_HOST` | `sebut.id` (tambahkan; default lama `sebut.id,www.sebut.id`) |
-| `NEXT_PUBLIC_LANDING_URL` | `https://sebut.id` (opsional, default sudah ini) |
-| `NEXT_PUBLIC_APP_URL` | kosongkan/tidak dipakai |
-| `NEXT_PUBLIC_DASHBOARD_HOST` | biarkan nilai yang sekarang (dashboard terpisah) |
-| `GOOGLE_REDIRECT_URI` | kosongkan; otomatis `https://www.sebut.id/api/auth/google/callback` |
-| `AUTH_COOKIE_DOMAIN` | kosongkan (cookie host-only `www.sebut.id`), atau `.sebut.id` bila ingin sesi dibagi ke dashboard nanti |
+| `NEXT_PUBLIC_APP_HOST` | `app.sebut.id` (ganti dari `petung-ai.vercel.app`) |
+| `NEXT_PUBLIC_APP_URL` | (kosongkan; tidak dipakai) |
+| `NEXT_PUBLIC_LANDING_HOST` | (kosongkan; default `sebut.id,www.sebut.id`) |
+| `NEXT_PUBLIC_DASHBOARD_HOST` | biarkan nilai yang sekarang |
+| `GOOGLE_REDIRECT_URI` | (kosongkan; otomatis `https://app.sebut.id/api/auth/google/callback`) |
+| `AUTH_COOKIE_DOMAIN` | (kosongkan; cookie host-only `app.sebut.id`) |
 
-Langkah Vercel:
-1. Project `frontend` -> Settings -> Domains: pada `sebut.id`, matikan redirect 308 ke `www.sebut.id` sehingga `sebut.id` melayani landing langsung. `www.sebut.id` tetap domain utama app.
-2. Ubah env Production di atas lalu redeploy production (env `NEXT_PUBLIC_*` di-inline saat build, jadi wajib redeploy).
-3. Google Cloud Console (wajib dicek owner; jangan diubah tanpa izin): OAuth 2.0 Client ID -> Authorized redirect URIs harus memuat `https://www.sebut.id/api/auth/google/callback` (dan `https://www.sebut.id/api/auth/google` bukan URI callback). Bila belum ada, BERHENTI dan lapor Mandor/owner; tanpa itu Google mengembalikan `redirect_uri_mismatch`.
+Env `NEXT_PUBLIC_*` di-inline saat build, jadi wajib redeploy production setelah mengubahnya.
 
-### Opsi B — arsitektur default kode (perlu DNS)
+### 4. Google Cloud Console (satu callback baru)
 
-Vercel: tambahkan domain `app.sebut.id` dan `dashboard.sebut.id` ke project `frontend`; di Masterweb buat record DNS sesuai petunjuk Vercel (biasanya `A app -> 76.76.21.21` / `CNAME app -> cname.vercel-dns.com`, dan sama untuk `dashboard`). Env Production:
+Di OAuth 2.0 Client ID yang dipakai `GOOGLE_CLIENT_ID`, tambahkan tepat satu Authorized redirect URI:
 
-- `NEXT_PUBLIC_APP_HOST=app.sebut.id`
-- `NEXT_PUBLIC_DASHBOARD_HOST=dashboard.sebut.id`
-- `NEXT_PUBLIC_LANDING_HOST=sebut.id,www.sebut.id` (default, boleh dihapus)
-- `GOOGLE_REDIRECT_URI=` (otomatis `https://app.sebut.id/api/auth/google/callback`)
-- `AUTH_COOKIE_DOMAIN=.sebut.id` bila sesi ingin dibagi app + dashboard
-- Google Cloud: Authorized redirect URI `https://app.sebut.id/api/auth/google/callback`.
-
-## Verifikasi setelah deploy (dari luar)
-
-```bash
-# landing di sebut.id, tautan app menuju host app yang benar
-curl -sI https://sebut.id/ | grep -i '^HTTP'
-curl -s https://sebut.id/ | grep -o 'https://[a-z.]*sebut[^" ]*' | sort -u | head
-# login harus 200 (bukan 307 ke petung-ai.vercel.app)
-curl -sI https://www.sebut.id/login | grep -iE '^HTTP|^location'
-# callback redirect URI di auth URL harus host app
-curl -sI 'https://www.sebut.id/api/auth/google?next=%2Fkasir' | grep -i '^location'
-# tidak ada loop
-curl -sIL --max-redirs 5 https://www.sebut.id/login | grep -iE '^HTTP|^location'
+```
+https://app.sebut.id/api/auth/google/callback
 ```
 
-Manual: buka `https://www.sebut.id/login` di browser -> Masuk dengan Google -> setujui -> harus kembali ke `https://www.sebut.id/kasir` (atau `next`), cookie `petung_session` HttpOnly/Secure/Lax, lalu buka `/owner`, `/dashboard`, `/settings`; refresh tetap login; logout mengembalikan ke `/login`. Bila dashboard host terpisah, login dashboard terpisah kecuali `AUTH_COOKIE_DOMAIN` diisi.
+(URI lama `petung-ai.vercel.app` / `petung-ai-dashboard.vercel.app` boleh dibiarkan; jangan hapus sampai verifikasi selesai.) Tanpa URI ini Google mengembalikan `redirect_uri_mismatch`. Karena ini setelan Google Cloud, owner/Mandor yang mengeksekusi; jangan diedit otomatis.
+
+## Verifikasi setelah eksekusi
+
+```bash
+# DNS
+dig +short CNAME app.sebut.id
+# landing tetap hidup di www
+curl -sI https://www.sebut.id/ | grep -i '^HTTP'
+curl -s https://www.sebut.id/ | grep -o 'https://app.sebut.id[^" ]*' | sort -u | head
+# app login tidak loop
+curl -sI https://app.sebut.id/login | grep -iE '^HTTP|^location'
+curl -sIL --max-redirs 5 https://app.sebut.id/login | grep -iE '^HTTP|^location'
+# auth URL memakai callback app.sebut.id
+curl -sI 'https://app.sebut.id/api/auth/google?next=%2Fkasir' | grep -i '^location'
+# API tanpa sesi tetap 401
+curl -s -o /dev/null -w '%{http_code}\n' https://app.sebut.id/api/v1/transactions
+```
+
+Manual: buka `https://www.sebut.id/` (landing normal, link mengarah `app.sebut.id`) -> `Buka Aplikasi` -> login Google -> kembali ke `https://app.sebut.id/kasir`; buka `/owner`, `/dashboard`, `/settings`; refresh tetap login; logout kembali ke `/login`.
 
 ## Rollback
 
-- Vercel: Deployments -> pilih deployment production sebelumnya (`frontend-e4eslrfu8...` / deployment 23 Des) -> Promote to Production; atau kembalikan env `NEXT_PUBLIC_APP_HOST` ke nilai sebelumnya dan hapus `NEXT_PUBLIC_LANDING_HOST`, lalu redeploy.
-- Vercel domain: bila Opsi A, aktifkan kembali redirect `sebut.id` -> `www.sebut.id`.
-- Google Cloud: tidak perlu diubah untuk rollback; hapus URI callback baru hanya bila owner mau.
-- Kode: branch ini hanya menyentuh proxy/hosts/test/dokumentasi tanpa perubahan database; rollback kode cukup merge revert commit atau deploy commit `4a5af65`.
+- Vercel: Deployments -> pilih deployment production sebelumnya (`frontend-6ijqysod7` saat hotfix allowlist; atau `frontend-e4eslrfu8` sebelum hotfix) -> Promote to Production.
+- Kembalikan env `NEXT_PUBLIC_APP_HOST` ke nilai sebelumnya lalu redeploy; domain `app.sebut.id` boleh dilepas/dibiarkan (tidak dipakai env lama).
+- Google Cloud: URI callback baru tidak mengganggu rollback; hapus hanya bila owner mau.
+- Kode: branch ini tidak menyentuh database; rollback cukup deploy commit `5be8d22` (main saat ini) atau revert commit branch.
