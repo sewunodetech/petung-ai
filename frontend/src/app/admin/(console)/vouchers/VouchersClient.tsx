@@ -18,7 +18,8 @@ type Referral = {
 
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
 const dateInput = (iso: string) => iso ? new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10) : "";
-const STATUS_LABEL: Record<string, string> = { active: "Aktif", expired: "Habis", cancelled: "Dibatalkan", revoked: "Dicabut", pending: "Menunggu transaksi pertama", rewarded: "Hadiah masuk" };
+const REDEEM_STATUS_LABEL: Record<string, string> = { active: "Aktif", expired: "Habis", cancelled: "Dibatalkan", revoked: "Dicabut" };
+const REFERRAL_STATUS_LABEL: Record<string, string> = { pending: "Menunggu transaksi pertama", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -27,9 +28,24 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-const emptyVoucher = { code: "", days: 7, maxUses: "", validFrom: "", validUntil: "", active: true };
+type VoucherForm = { code: string; days: number; maxUses: string; validFrom: string; validUntil: string; active: boolean };
+const emptyVoucher: VoucherForm = { code: "", days: 7, maxUses: "", validFrom: "", validUntil: "", active: true };
+
+function VoucherFields({ form, setForm, prefix }: { form: VoucherForm; setForm: (next: VoucherForm) => void; prefix: string }) {
+  return (
+    <>
+      <label htmlFor={`${prefix}-code`}>Kode<input id={`${prefix}-code`} required maxLength={64} placeholder="mis. PROMO7" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
+      <label htmlFor={`${prefix}-days`}>Lama (hari)<input id={`${prefix}-days`} type="number" min={1} max={365} required value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} /></label>
+      <label htmlFor={`${prefix}-max`}>Kuota<input id={`${prefix}-max`} type="number" min={1} placeholder="Tanpa batas" value={form.maxUses} onChange={(e) => setForm({ ...form, maxUses: e.target.value })} /></label>
+      <label htmlFor={`${prefix}-from`}>Mulai<input id={`${prefix}-from`} type="date" value={form.validFrom} onChange={(e) => setForm({ ...form, validFrom: e.target.value })} /></label>
+      <label htmlFor={`${prefix}-until`}>Sampai<input id={`${prefix}-until`} type="date" value={form.validUntil} onChange={(e) => setForm({ ...form, validUntil: e.target.value })} /></label>
+      <label className="check" htmlFor={`${prefix}-active`}><input id={`${prefix}-active`} type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />Aktif</label>
+    </>
+  );
+}
 
 export function VouchersClient() {
+  const [tab, setTab] = useState<"voucher" | "referral">("voucher");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -40,9 +56,9 @@ export function VouchersClient() {
   const [rewardDays, setRewardDays] = useState(14);
   const [rewardOptions, setRewardOptions] = useState<number[]>([14, 30]);
   const [inviteDays, setInviteDays] = useState(7);
-  const [createForm, setCreateForm] = useState(emptyVoucher);
+  const [createForm, setCreateForm] = useState<VoucherForm>(emptyVoucher);
   const [editId, setEditId] = useState("");
-  const [editForm, setEditForm] = useState(emptyVoucher);
+  const [editForm, setEditForm] = useState<VoucherForm>(emptyVoucher);
   const [cancelId, setCancelId] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [filterVoucher, setFilterVoucher] = useState("");
@@ -76,7 +92,7 @@ export function VouchersClient() {
     finally { setBusy(false); }
   };
 
-  const payload = (form: typeof emptyVoucher) => ({
+  const payload = (form: VoucherForm) => ({
     code: form.code, days: Number(form.days), active: form.active,
     maxUses: form.maxUses === "" ? null : Number(form.maxUses),
     validFrom: form.validFrom, validUntil: form.validUntil,
@@ -87,179 +103,203 @@ export function VouchersClient() {
     void run(async () => {
       await api("/api/admin/vouchers", { method: "POST", body: JSON.stringify(payload(createForm)) });
       setCreateForm(emptyVoucher);
-    }, "Voucher dibuat.");
+    }, "Voucher berhasil dibuat.");
   };
 
-  const saveEdit = (id: string) => {
+  const startEdit = (v: Voucher) => {
+    setEditId(v.id);
+    setEditForm({ code: v.code, days: v.days, maxUses: v.maxUses === null ? "" : String(v.maxUses), validFrom: dateInput(v.validFrom), validUntil: dateInput(v.validUntil), active: v.active });
+  };
+
+  const saveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = editId;
     void run(async () => {
       await api(`/api/admin/vouchers/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload(editForm)) });
       setEditId("");
-    }, "Voucher diperbarui.");
+    }, "Voucher berhasil diperbarui.");
   };
 
   const toggle = (v: Voucher) => {
     void run(async () => {
       await api(`/api/admin/vouchers/${encodeURIComponent(v.id)}`, { method: "PATCH", body: JSON.stringify({ active: !v.active }) });
+      if (editId === v.id) setEditId("");
     }, v.active ? "Voucher dimatikan." : "Voucher diaktifkan.");
   };
 
   const saveRewardDays = () => {
     void run(async () => {
       await api("/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays }) });
-    }, `Hadiah referral default disimpan (${rewardDays} hari). Hadiah yang sudah diberikan tidak berubah.`);
+    }, `Hadiah referral disimpan (${rewardDays} hari).`);
   };
 
-  const cancelReferral = (id: string) => {
+  const cancelReferral = () => {
     if (!cancelReason.trim() || cancelReason.trim().length < 3) { setError("Alasan pembatalan wajib diisi (minimal 3 karakter)."); return; }
-    if (!window.confirm("Batalkan referral ini dan tarik hadiahnya? Tindakan ini tercatat di log admin.")) return;
+    const target = referrals.find((r) => r.id === cancelId);
+    if (!window.confirm(`Batalkan ${target?.status === "pending" ? "ajakan" : "hadiah"} ini? Tindakan ini tercatat di log admin.`)) return;
+    const id = cancelId;
     void run(async () => {
       await api(`/api/admin/referrals/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason: cancelReason.trim() }) });
       setCancelId(""); setCancelReason("");
-    }, "Referral dibatalkan dan hadiah ditarik.");
+    }, "Referral dibatalkan dan hadiahnya ditarik.");
   };
 
   const shownRedemptions = filterVoucher ? redemptions.filter((r) => r.voucherId === filterVoucher) : redemptions;
+  const editing = vouchers.find((v) => v.id === editId) ?? null;
+  const cancelTarget = referrals.find((r) => r.id === cancelId) ?? null;
 
   return (
     <div className="adm-stack">
+      <div className="adm-tabs" role="tablist" aria-label="Voucher dan Referral">
+        <button type="button" role="tab" aria-selected={tab === "voucher"} className={tab === "voucher" ? "on" : ""} onClick={() => setTab("voucher")}>Voucher</button>
+        <button type="button" role="tab" aria-selected={tab === "referral"} className={tab === "referral" ? "on" : ""} onClick={() => setTab("referral")}>Referral</button>
+      </div>
       {error && <div className="adm-alert err" role="alert">{error}</div>}
       {notice && <div className="adm-alert ok" role="status">{notice}</div>}
       {loading && <p className="muted">Memuat…</p>}
 
-      <section className="adm-card">
-        <h2>Buat voucher</h2>
-        <p className="sub">Kode disimpan di database (tidak ditulis mati di kode). Pencocokan tidak peka huruf besar/kecil dan spasi. Satu akun/toko hanya bisa memakai satu voucher.</p>
-        <form className="adm-form" onSubmit={create}>
-          <label>Kode<input required maxLength={64} placeholder="mis. PROMO7" value={createForm.code} onChange={(e) => setCreateForm({ ...createForm, code: e.target.value })} /></label>
-          <label>Lama (hari)<input type="number" min={1} max={365} required value={createForm.days} onChange={(e) => setCreateForm({ ...createForm, days: Number(e.target.value) })} /></label>
-          <label>Batas pemakaian (kosong = tanpa batas)<input type="number" min={1} placeholder="∞" value={createForm.maxUses} onChange={(e) => setCreateForm({ ...createForm, maxUses: e.target.value })} /></label>
-          <label>Berlaku mulai<input type="date" value={createForm.validFrom} onChange={(e) => setCreateForm({ ...createForm, validFrom: e.target.value })} /></label>
-          <label>Berlaku sampai<input type="date" value={createForm.validUntil} onChange={(e) => setCreateForm({ ...createForm, validUntil: e.target.value })} /></label>
-          <label className="check"><input type="checkbox" checked={createForm.active} onChange={(e) => setCreateForm({ ...createForm, active: e.target.checked })} />Aktif</label>
-          <div><button disabled={busy} type="submit">Buat voucher</button></div>
-        </form>
-      </section>
+      {tab === "voucher" && (
+        <div className="adm-stack" role="tabpanel">
+          <section className="adm-card">
+            <h2>Buat voucher</h2>
+            <p className="small muted" style={{ margin: "-4px 0 14px" }}>Satu akun atau toko hanya bisa memakai satu kode voucher.</p>
+            <form className="adm-form voucher-form" onSubmit={create}>
+              <VoucherFields form={createForm} setForm={setCreateForm} prefix="new" />
+              <div className="voucher-form-action"><button disabled={busy} type="submit">Buat voucher</button></div>
+            </form>
+          </section>
 
-      <section className="adm-card">
-        <h2>Daftar voucher</h2>
-        <div className="adm-wrap">
-          <table>
-            <thead><tr><th>Kode</th><th className="n">Hari</th><th>Status</th><th className="n">Terpakai</th><th>Mulai</th><th>Sampai</th><th>Aksi</th></tr></thead>
-            <tbody>
-              {vouchers.map((v) => (
-                <tr key={v.id}>
-                  <td className="mono"><b>{v.code}</b></td>
-                  <td className="n">{v.days}</td>
-                  <td><span className={`adm-badge ${v.active ? "ok" : "bad"}`}>{v.active ? "Aktif" : "Mati"}</span></td>
-                  <td className="n">{v.usedCount}{v.maxUses !== null ? ` / ${v.maxUses}` : " / ∞"}</td>
-                  <td className="small">{v.validFrom ? fmt(v.validFrom) : "–"}</td>
-                  <td className="small">{v.validUntil ? fmt(v.validUntil) : "–"}</td>
-                  <td>
-                    <div className="adm-actions">
-                      <button className="ghost sm" disabled={busy} onClick={() => { setEditId(v.id); setEditForm({ code: v.code, days: v.days, maxUses: v.maxUses === null ? "" : String(v.maxUses), validFrom: dateInput(v.validFrom), validUntil: dateInput(v.validUntil), active: v.active }); }}>Ubah</button>
-                      <button className={`sm ${v.active ? "danger" : "ok"}`} disabled={busy} onClick={() => toggle(v)}>{v.active ? "Matikan" : "Aktifkan"}</button>
-                    </div>
-                    {editId === v.id && (
-                      <div className="adm-card adm-action-panel wide">
-                        <div className="adm-inline-edit">
-                          <label>Kode<input value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} /></label>
-                          <label>Hari<input type="number" min={1} max={365} value={editForm.days} onChange={(e) => setEditForm({ ...editForm, days: Number(e.target.value) })} /></label>
-                          <label>Batas<input type="number" min={1} value={editForm.maxUses} onChange={(e) => setEditForm({ ...editForm, maxUses: e.target.value })} /></label>
-                          <label>Mulai<input type="date" value={editForm.validFrom} onChange={(e) => setEditForm({ ...editForm, validFrom: e.target.value })} /></label>
-                          <label>Sampai<input type="date" value={editForm.validUntil} onChange={(e) => setEditForm({ ...editForm, validUntil: e.target.value })} /></label>
-                          <div className="adm-actions"><button className="sm" disabled={busy} onClick={() => saveEdit(v.id)}>Simpan</button><button className="ghost sm" onClick={() => setEditId("")}>Batal</button></div>
-                        </div>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {!vouchers.length && !loading && <tr><td colSpan={7} className="muted">Belum ada voucher.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="adm-card">
-        <div className="adm-actions" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-          <h2 style={{ margin: 0 }}>Akun pemakai voucher</h2>
-          <select aria-label="Filter voucher" value={filterVoucher} onChange={(e) => setFilterVoucher(e.target.value)}>
-            <option value="">Semua voucher</option>
-            {vouchers.map((v) => <option key={v.id} value={v.id}>{v.code}</option>)}
-          </select>
-        </div>
-        <div className="adm-wrap">
-          <table>
-            <thead><tr><th>Kode</th><th>Nama toko</th><th>Email</th><th>No. HP</th><th>Mulai</th><th>Habis</th><th className="n">Sisa hari</th><th>Status</th></tr></thead>
-            <tbody>
-              {shownRedemptions.map((r) => (
-                <tr key={r.id}>
-                  <td className="mono">{r.code}</td>
-                  <td><b>{r.storeName}</b></td>
-                  <td className="mono small">{r.emailMasked || "–"}</td>
-                  <td className="mono small">{r.phoneMasked || "–"}</td>
-                  <td className="small">{fmt(r.startsAt)}</td>
-                  <td className="small">{fmt(r.endsAt)}</td>
-                  <td className="n">{r.status === "active" ? r.remainingDays : 0}</td>
-                  <td><span className={`adm-badge ${r.status === "active" ? "ok" : r.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[r.status] ?? r.status}</span>{r.cancelReason && <div className="small muted">{r.cancelReason}</div>}</td>
-                </tr>
-              ))}
-              {!shownRedemptions.length && !loading && <tr><td colSpan={8} className="muted">Belum ada akun yang memakai voucher ini.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="adm-card">
-        <h2>Pengaturan referral</h2>
-        <p className="sub">Usaha baru yang daftar lewat link ajakan dapat {inviteDays} hari (tidak bisa digabung dengan kode voucher). Pengajak dapat hadiah setelah usaha baru mencatat transaksi pertama; sebelum itu statusnya menunggu. Hari gratis dari beberapa ajakan dijumlahkan ke masa akses yang masih berjalan.</p>
-        <div className="adm-actions">
-          <label className="small muted" htmlFor="rewardDays">Hadiah untuk pengajak</label>
-          <select id="rewardDays" value={rewardDays} onChange={(e) => setRewardDays(Number(e.target.value))}>
-            {rewardOptions.map((d) => <option key={d} value={d}>{d} hari</option>)}
-          </select>
-          <button disabled={busy} onClick={saveRewardDays}>Simpan pengaturan</button>
-          <span className="small muted">Default 14 atau 30 hari; hadiah yang sudah diberikan tidak berubah.</span>
-        </div>
-      </section>
-
-      <section className="adm-card">
-        <h2>Daftar referral (siapa mengajak siapa)</h2>
-        <div className="adm-wrap">
-          <table>
-            <thead><tr><th>Pengajak</th><th>Diajak</th><th>Status</th><th className="n">Hadiah</th><th>Dibuat</th><th>Aksi</th></tr></thead>
-            <tbody>
-              {referrals.map((r) => (
-                <tr key={r.id}>
-                  <td><b>{r.referrerStoreName}</b><div className="small mono muted">{r.referrerEmailMasked} {r.referrerPhoneMasked}</div></td>
-                  <td><b>{r.referredStoreName}</b><div className="small mono muted">{r.referredEmailMasked} {r.referredPhoneMasked}</div></td>
-                  <td>
-                    <span className={`adm-badge ${r.status === "rewarded" ? "ok" : r.status === "pending" ? "warn" : "bad"}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
-                    {r.status === "rewarded" && <div className="small muted">+{r.rewardDays} hari · sisa {r.rewardRemainingDays} hari</div>}
-                    {r.cancelReason && <div className="small muted">Alasan: {r.cancelReason}</div>}
-                  </td>
-                  <td className="n">{r.rewardDays ? `${r.rewardDays} hari` : "–"}</td>
-                  <td className="small">{fmt(r.createdAt)}</td>
-                  <td>
-                    {r.status !== "cancelled" && (cancelId === r.id ? (
-                      <div className="adm-stack">
-                        <input aria-label="Alasan pembatalan" placeholder="Alasan pembatalan" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={300} />
+          <section className="adm-card">
+            <h2>Daftar voucher</h2>
+            <div className="adm-wrap">
+              <table>
+                <thead><tr><th>Kode</th><th className="n">Hari</th><th>Status</th><th className="n">Terpakai</th><th>Mulai</th><th>Sampai</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  {vouchers.map((v) => (
+                    <tr key={v.id}>
+                      <td><b>{v.code}</b></td>
+                      <td className="n">{v.days}</td>
+                      <td><span className={`adm-badge ${v.active ? "ok" : "bad"}`}>{v.active ? "Aktif" : "Mati"}</span></td>
+                      <td className="n">{v.usedCount}{v.maxUses !== null ? ` / ${v.maxUses}` : " / ∞"}</td>
+                      <td className="nowrap">{v.validFrom ? fmt(v.validFrom) : "–"}</td>
+                      <td className="nowrap">{v.validUntil ? fmt(v.validUntil) : "–"}</td>
+                      <td>
                         <div className="adm-actions">
-                          <button className="danger sm" disabled={busy} onClick={() => cancelReferral(r.id)}>Konfirmasi batal</button>
-                          <button className="ghost sm" onClick={() => { setCancelId(""); setCancelReason(""); }}>Tutup</button>
+                          <button type="button" className="ghost sm" disabled={busy} onClick={() => startEdit(v)}>Ubah</button>
+                          <button type="button" className={`sm ${v.active ? "outline-danger" : "outline-ok"}`} disabled={busy} onClick={() => toggle(v)}>{v.active ? "Matikan" : "Aktifkan"}</button>
                         </div>
-                      </div>
-                    ) : (
-                      <button className="ghost sm" onClick={() => { setCancelId(r.id); setCancelReason(""); }}>Batalkan hadiah</button>
-                    ))}
-                  </td>
-                </tr>
-              ))}
-              {!referrals.length && !loading && <tr><td colSpan={6} className="muted">Belum ada referral.</td></tr>}
-            </tbody>
-          </table>
+                      </td>
+                    </tr>
+                  ))}
+                  {!vouchers.length && !loading && <tr><td colSpan={7} className="adm-table-empty">Belum ada voucher.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            {editing && (
+              <div className="adm-edit-panel">
+                <h2>Ubah voucher {editing.code}</h2>
+                <form className="adm-form voucher-form" onSubmit={saveEdit}>
+                  <VoucherFields form={editForm} setForm={setEditForm} prefix="edit" />
+                  <div className="voucher-form-action adm-actions">
+                    <button disabled={busy} type="submit">Simpan</button>
+                    <button type="button" className="ghost" onClick={() => setEditId("")}>Batal</button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </section>
+
+          <section className="adm-card">
+            <div className="adm-actions" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+              <h2 style={{ margin: 0 }}>Akun pemakai voucher</h2>
+              <select aria-label="Filter voucher" value={filterVoucher} onChange={(e) => setFilterVoucher(e.target.value)}>
+                <option value="">Semua voucher</option>
+                {vouchers.map((v) => <option key={v.id} value={v.id}>{v.code}</option>)}
+              </select>
+            </div>
+            <div className="adm-wrap">
+              <table>
+                <thead><tr><th>Kode</th><th>Nama toko</th><th>Email</th><th>No. HP</th><th>Mulai</th><th>Habis</th><th className="n">Sisa hari</th><th>Status</th></tr></thead>
+                <tbody>
+                  {shownRedemptions.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.code}</td>
+                      <td><b>{r.storeName}</b></td>
+                      <td>{r.emailMasked || "–"}</td>
+                      <td className="nowrap">{r.phoneMasked || "–"}</td>
+                      <td className="nowrap">{fmt(r.startsAt)}</td>
+                      <td className="nowrap">{fmt(r.endsAt)}</td>
+                      <td className="n">{r.status === "active" ? r.remainingDays : 0}</td>
+                      <td className="nowrap"><span className={`adm-badge ${r.status === "active" ? "ok" : r.status === "expired" ? "warn" : "bad"}`}>{REDEEM_STATUS_LABEL[r.status] ?? r.status}</span>{r.cancelReason && <div className="small muted">{r.cancelReason}</div>}</td>
+                    </tr>
+                  ))}
+                  {!shownRedemptions.length && !loading && <tr><td colSpan={8} className="adm-table-empty">Belum ada akun yang memakai voucher ini.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      </section>
+      )}
+
+      {tab === "referral" && (
+        <div className="adm-stack" role="tabpanel">
+          <section className="adm-card">
+            <h2>Pengaturan hadiah referral</h2>
+            <p className="small muted" style={{ margin: "-4px 0 14px" }}>Usaha baru yang daftar lewat link ajakan dapat {inviteDays} hari. Pengajak dapat hadiah setelah usaha baru itu mencatat transaksi pertama. Hadiah dari beberapa ajakan dijumlahkan.</p>
+            <div className="adm-actions">
+              <label className="small muted" htmlFor="rewardDays">Hadiah untuk pengajak</label>
+              <select id="rewardDays" value={rewardDays} onChange={(e) => setRewardDays(Number(e.target.value))}>
+                {rewardOptions.map((d) => <option key={d} value={d}>{d} hari</option>)}
+              </select>
+              <button disabled={busy} onClick={saveRewardDays}>Simpan</button>
+              <span className="small muted">Berlaku untuk ajakan berikutnya; hadiah yang sudah masuk tidak berubah.</span>
+            </div>
+          </section>
+
+          <section className="adm-card">
+            <h2>Daftar referral</h2>
+            <div className="adm-wrap">
+              <table>
+                <thead><tr><th>Pengajak</th><th>Diajak</th><th>Status</th><th className="n">Hadiah</th><th>Dibuat</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  {referrals.map((r) => (
+                    <tr key={r.id}>
+                      <td><b>{r.referrerStoreName}</b><div className="small muted">{r.referrerEmailMasked} · {r.referrerPhoneMasked}</div></td>
+                      <td><b>{r.referredStoreName}</b><div className="small muted">{r.referredEmailMasked} · {r.referredPhoneMasked}</div></td>
+                      <td>
+                        <span className={`adm-badge ${r.status === "rewarded" ? "ok" : r.status === "pending" ? "warn" : "bad"}`}>{REFERRAL_STATUS_LABEL[r.status] ?? r.status}</span>
+                        {r.status === "rewarded" && <div className="small muted" style={{ marginTop: 4 }}>+{r.rewardDays} hari · sisa {r.rewardRemainingDays} hari</div>}
+                        {r.cancelReason && <div className="small muted" style={{ marginTop: 4 }}>Alasan: {r.cancelReason}</div>}
+                      </td>
+                      <td className="n nowrap">{r.rewardDays ? `${r.rewardDays} hari` : "–"}</td>
+                      <td className="nowrap">{fmt(r.createdAt)}</td>
+                      <td>
+                        {r.status !== "cancelled" && (
+                          <button type="button" className="ghost sm" onClick={() => { setCancelId(r.id); setCancelReason(""); }}>{r.status === "pending" ? "Batalkan ajakan" : "Batalkan hadiah"}</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {!referrals.length && !loading && <tr><td colSpan={6} className="adm-table-empty">Belum ada referral.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            {cancelTarget && (
+              <div className="adm-edit-panel">
+                <h2>{cancelTarget.status === "pending" ? "Batalkan ajakan" : "Batalkan hadiah"}</h2>
+                <p className="small muted" style={{ margin: "-4px 0 12px" }}>{cancelTarget.referrerStoreName} → {cancelTarget.referredStoreName}{cancelTarget.status === "rewarded" ? ` · menarik +${cancelTarget.rewardDays} hari untuk pengajak` : " · belum ada hadiah yang masuk"}.</p>
+                <div className="adm-form referral-cancel-form">
+                  <label htmlFor="cancel-reason">Alasan pembatalan (wajib)<input id="cancel-reason" placeholder="mis. transaksi tidak wajar" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={300} /></label>
+                  <div className="adm-actions" style={{ paddingBottom: 2 }}>
+                    <button type="button" className="danger" disabled={busy} onClick={cancelReferral}>Ya, batalkan</button>
+                    <button type="button" className="ghost" onClick={() => { setCancelId(""); setCancelReason(""); }}>Batal</button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

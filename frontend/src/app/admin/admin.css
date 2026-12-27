@@ -195,3 +195,23 @@
   .adm .adm-form label.check { padding-bottom: 8px; }
   .adm th, .adm td { padding: 9px 8px; }
 }
+
+/* Voucher & Referral tab layout */
+.adm .adm-form.voucher-form { grid-template-columns: minmax(150px, 1.4fr) 96px 120px 136px 136px auto auto; align-items: end; }
+.adm .adm-form.voucher-form .check { padding-bottom: 9px; }
+.adm .voucher-form-action { display: flex; align-items: center; gap: 8px; }
+.adm .voucher-form-action button { width: 100%; }
+.adm .adm-edit-panel { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.adm .adm-edit-panel h2 { margin-bottom: 14px; }
+.adm .adm-form.referral-cancel-form { grid-template-columns: minmax(0, 1fr) auto; max-width: 620px; align-items: end; }
+.adm .referral-cancel-form .adm-actions { padding-bottom: 2px; }
+@media (max-width: 1100px) {
+  .adm .adm-form.voucher-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .adm .voucher-form-action { grid-column: span 2; }
+}
+@media (max-width: 760px) {
+  .adm .adm-form.voucher-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adm .adm-form.voucher-form .voucher-form-action { grid-column: span 2; }
+  .adm .adm-form.referral-cancel-form { grid-template-columns: 1fr; }
+  .adm .adm-edit-panel .adm-form { grid-template-columns: 1fr; }
+}

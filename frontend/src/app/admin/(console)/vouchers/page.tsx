@@ -6,7 +6,7 @@ export default async function VouchersPage() {
   return (
     <>
       <h1>Voucher &amp; Referral</h1>
-      <p className="sub">Kelola kode voucher, daftar pemakai, pengaturan hadiah referral, dan daftar pengajak. Semua aksi tercatat di log admin.</p>
+      <p className="sub">Kelola voucher dan program ajakan. Semua perubahan tercatat di log admin.</p>
       <VouchersClient />
     </>
   );
