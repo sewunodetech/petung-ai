@@ -213,8 +213,8 @@ test("legacy account is grandfathered and voice stays usable even when enforceme
   }
 });
 
-test("referral signup via invite link: new account gets 7 days, pending until first transaction, referrer gets 14 days, admin masks PII", async () => {
-  // Referrer logs in normally (existing/new account after migration -> not exempt).
+test("referral signup via invite link: attributed on signup, referrer gets 14 days only after invited account redeems a voucher", async () => {
+  // Referrer logs in normally (new account after migration -> not exempt).
   referrerCookie = await oauthLogin("kedua@warung.id", "2002");
   const refAccess = await callCookie(referrerCookie, "GET", "v1/access");
   assert.equal(refAccess.status, 200);
@@ -232,40 +232,60 @@ test("referral signup via invite link: new account gets 7 days, pending until fi
   newUserCookie = await oauthLogin("baru@warung.id", "3003", inviteCode);
   newUserUserId = String((await db.execute({ sql: "SELECT id FROM users WHERE email='baru@warung.id'" })).rows[0].id);
   const profilePut = await callCookie(newUserCookie, "PUT", "v1/settings/profile", { name: "Toko baru", openingTime: "07:00", closingTime: "21:00", whatsappNumber: "081234567890", onboardingComplete: true });
-  assert.equal(profilePut.status, 200);
+  assert.equal(profilePut.status, 200, "profile API remains allowed before voucher");
 
   const newAccess = await callCookie(newUserCookie, "GET", "v1/access");
   const data = newAccess.data as { access: { status: string; remainingDays: number; active: boolean }; voucher: { used: boolean }; referral: { code: string } };
-  assert.equal(data.access.active, true);
-  assert.equal(data.access.remainingDays, 7);
+  assert.equal(data.access.active, false);
+  assert.equal(data.access.status, "none");
+  assert.equal(data.access.remainingDays, 0);
   assert.equal(data.voucher.used, false);
-  // Referred account cannot combine with SEBUT7HARI.
-  const conflict = await callCookie(newUserCookie, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
-  assert.equal(conflict.status, 409);
-  assert.match(String((conflict.data as { error: string }).error), /bonus 7 hari dari referral/i);
+  assert.ok(data.referral.code.length === 8);
 
-  // Pending referral visible to referrer.
+  // Without access, feature APIs are rejected server-side (not just hidden buttons).
+  const blockedTx = await callCookie(newUserCookie, "POST", "v1/transactions", {
+    type: "sale", at: new Date().toISOString(), source: "manual",
+    items: [{ menuId: "nasi", name: "Nasi", qty: 1, price: 5000 }],
+  });
+  assert.equal(blockedTx.status, 403);
+  assert.match(String((blockedTx.data as { error: string }).error), /Masukkan kode voucher/i);
+  assert.equal((await callCookie(newUserCookie, "GET", "v1/menu")).status, 403);
+  assert.equal((await callCookie(newUserCookie, "GET", "v1/transactions")).status, 403);
+  assert.equal((await callCookie(newUserCookie, "GET", "v1/summary?range=daily")).status, 403);
+  assert.equal((await callCookie(newUserCookie, "POST", "v1/support", { subject: "Bantuan", message: "Tidak bisa pakai voucher" })).status, 201);
+  assert.equal((await callCookie(newUserCookie, "GET", "v1/support")).status, 200);
+
+  // Pending referral visible to referrer; empty/new account does not reward referrer yet.
   const pending = (await callCookie(referrerCookie, "GET", "v1/access")).data as { access: { active: boolean }; referral: { pendingCount: number; items: { status: string; rewardDays: number }[] } };
   assert.equal(pending.referral.pendingCount, 1);
   assert.equal(pending.referral.items[0].status, "pending");
   assert.equal(pending.access.active, false);
 
-  // Admin sees same referral pending; new user first transaction triggers referrer reward 14 days.
+  // Admin sees same referral pending.
   const beforeList = await callAdmin(referralsGet as never, superCookie, "/api/admin/referrals");
   const beforeItems = (beforeList.data as { items: { referredStoreId?: string; status: string; referredEmailMasked: string }[] }).items;
   const beforeItem = beforeItems.find((r) => Boolean(r.referredStoreId) && r.status === "pending");
   assert.ok(beforeItem);
   assert.ok(beforeItem.referredEmailMasked.includes("***"));
-  const createdTx = await callCookie(newUserCookie, "POST", "v1/transactions", {
-    type: "sale", at: new Date().toISOString(), source: "manual",
-    items: [{ menuId: "nasi", name: "Nasi", qty: 1, price: 5000 }],
-  });
-  assert.equal(createdTx.status, 201);
+
+  // Redeeming SEBUT7HARI opens the invited account (7 days) and triggers the referrer reward (14 days).
+  const redeem = await callCookie(newUserCookie, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
+  assert.equal(redeem.status, 200);
+  const redeemed = redeem.data as { access: { active: boolean; remainingDays: number }; referralReward: { rewardDays: number } | null };
+  assert.equal(redeemed.access.active, true);
+  assert.equal(redeemed.access.remainingDays, 7);
+  assert.equal(redeemed.referralReward?.rewardDays, 14);
+  assert.equal((await callCookie(newUserCookie, "GET", "v1/menu")).status, 200);
   const afterRef = (await callCookie(referrerCookie, "GET", "v1/access")).data as { access: { active: boolean; remainingDays: number }; referral: { pendingCount: number; rewardedCount: number; rewardDaysDefault: number } };
   assert.equal(afterRef.access.active, true);
   assert.equal(afterRef.access.remainingDays, 14);
   assert.equal(afterRef.referral.pendingCount, 0);
   assert.equal(afterRef.referral.rewardedCount, 1);
+
+  // Reusing the code is rejected with a clear message.
+  const reuse = await callCookie(newUserCookie, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
+  assert.equal(reuse.status, 409);
+  assert.match(String((reuse.data as { error: string }).error), /sudah pernah dipakai/i);
 
   // Changing the default in admin does not change an already granted reward.
   const settings = await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 30 }) });
@@ -288,7 +308,7 @@ test("referral signup via invite link: new account gets 7 days, pending until fi
   assert.ok(!JSON.stringify(usersList.data).includes("081234567890"));
   assert.equal((await callAdmin(userGet as never, superCookie, `/api/admin/users/${newUserUserId}`)).status, 200);
 
-  // Admin cancel referral with reason withdraws the referrer's reward.
+  // Admin cancel referral with reason withdraws the referrer's reward, but invited account keeps its voucher days.
   const refList = await callAdmin(referralsGet as never, superCookie, "/api/admin/referrals");
   const row = (refList.data as { items: { id: string; status: string; referredStoreId: string }[] }).items.find((r) => r.status === "rewarded");
   assert.ok(row);
@@ -298,6 +318,9 @@ test("referral signup via invite link: new account gets 7 days, pending until fi
   assert.equal(afterCancel.access.active, false);
   assert.equal(afterCancel.referral.items[0].status, "cancelled");
   assert.equal(afterCancel.referral.items[0].cancelReason, "uji pembatalan");
+  const invitedAfterCancel = (await callCookie(newUserCookie, "GET", "v1/access")).data as { access: { active: boolean; remainingDays: number } };
+  assert.equal(invitedAfterCancel.access.active, true);
+  assert.equal(invitedAfterCancel.access.remainingDays, 7);
 });
 
 test("voucher redeem via API enforces validation and admin voucher endpoints work", async () => {
@@ -392,43 +415,48 @@ test("support via APIs: user sends, admin lists masked, replies and changes stat
   assert.equal(invalid.status, 400);
 });
 
-test("access enforcement switch (default off): when on, expired account loses voice capture endpoints but keeps data reads", async () => {
+test("access gating is always enforced: expired account is read-only (history opens, new recordings are locked)", async () => {
   // Expired user was revoked in previous test (non-exempt, no active access).
+  delete process.env.ACCESS_ENFORCEMENT_ENABLED;
   assert.equal((await callCookie(expiredCookie, "GET", "v1/transactions")).status, 200);
   assert.equal((await callCookie(expiredCookie, "GET", "v1/menu")).status, 200);
 
-  process.env.ACCESS_ENFORCEMENT_ENABLED = "1";
-  try {
-    // Data reads and history remain available.
-    assert.equal((await callCookie(expiredCookie, "GET", "v1/transactions")).status, 200);
-    assert.equal((await callCookie(expiredCookie, "GET", "v1/summary?range=daily")).status, 200);
-    assert.equal((await callCookie(expiredCookie, "GET", "v1/support")).status, 200);
-    const voiceEventsRead = await voiceEvents(new Request("http://localhost/api/v1/voice-events", {
-      headers: { cookie: expiredCookie, "x-voice-key": "c".repeat(64), origin: "http://localhost" },
-    }));
-    assert.equal(voiceEventsRead.status, 200);
+  // Data reads and history remain available without any env switch.
+  assert.equal((await callCookie(expiredCookie, "GET", "v1/summary?range=daily")).status, 200);
+  assert.equal((await callCookie(expiredCookie, "GET", "v1/support")).status, 200);
+  assert.equal((await callCookie(expiredCookie, "GET", "v1/access")).status, 200);
+  assert.equal((await callCookie(expiredCookie, "PUT", "v1/settings/profile", { name: "Toko Kedaluwarsa", openingTime: "07:00", closingTime: "21:00", whatsappNumber: "", onboardingComplete: true })).status, 200);
+  const voiceEventsRead = await voiceEvents(new Request("http://localhost/api/v1/voice-events", {
+    headers: { cookie: expiredCookie, "x-voice-key": "c".repeat(64), origin: "http://localhost" },
+  }));
+  assert.equal(voiceEventsRead.status, 200);
 
-    const parse = await callCookie(expiredCookie, "POST", "v1/orders/parse", { text: "nasi satu", context: "kasir" });
-    assert.equal(parse.status, 403);
-    assert.match(String((parse.data as { error: string }).error), /mencatat pakai suara dikunci/i);
-    const batch = await callCookie(expiredCookie, "POST", "v1/owner/batches", { batchId: "x", at: new Date().toISOString(), transcript: "nasi", catalog: [], entries: [] });
-    assert.equal(batch.status, 403);
-    const summarize = await callCookie(expiredCookie, "POST", "v1/owner/batches/summarize", { batchId: "x", text: "nasi", catalog: [] });
-    assert.equal(summarize.status, 403);
-    const voiceTx = await callCookie(expiredCookie, "POST", "v1/transactions", { type: "sale", at: new Date().toISOString(), source: "voice", items: [{ menuId: "nasi", name: "Nasi", qty: 1, price: 5000 }] });
-    assert.equal(voiceTx.status, 403);
+  // Writes/new recordings are blocked (even when ACCESS_ENFORCEMENT_ENABLED is explicitly 0).
+  process.env.ACCESS_ENFORCEMENT_ENABLED = "0";
+  try {
+    for (const [endpoint, body] of [
+      ["v1/orders/parse", { text: "nasi satu", context: "kasir" }],
+      ["v1/owner/batches", { batchId: "x", at: new Date().toISOString(), transcript: "nasi", catalog: [], entries: [] }],
+      ["v1/owner/batches/summarize", { batchId: "x", text: "nasi", catalog: [] }],
+      ["v1/transactions", { type: "sale", at: new Date().toISOString(), source: "voice", items: [{ menuId: "nasi", name: "Nasi", qty: 1, price: 5000 }] }],
+      ["v1/transactions", { type: "sale", at: new Date().toISOString(), source: "manual", items: [{ menuId: "nasi", name: "Nasi", qty: 1, price: 5000 }] }],
+      ["v1/transactions", { type: "belanja_modal", at: new Date().toISOString(), source: "receipt", items: [{ name: "Beras", qty: 1, price: 10000 }] }],
+      ["v1/menu", { items: [] }],
+      ["v1/stores", { name: "Toko Baru", city: "", openingTime: "07:00", closingTime: "21:00" }],
+    ] as const) {
+      const res = await callCookie(expiredCookie, endpoint === "v1/menu" ? "PUT" : "POST", endpoint, body);
+      assert.equal(res.status, 403, `${endpoint} should be read-only`);
+      assert.match(String((res.data as { error: string }).error), /Masa gratis sudah habis/i);
+    }
     const transcribe = await transcribePost(new Request("http://localhost/api/v1/transcribe", { method: "POST", headers: { cookie: expiredCookie } }));
     assert.equal(transcribe.status, 403);
+    assert.match(String((await transcribe.json() as { error: string }).error), /Masa gratis sudah habis/i);
+    const receipt = await POST(new Request("http://localhost/api/v1/receipts/parse", { method: "POST", headers: { cookie: expiredCookie }, body: new FormData() }), {
+      params: Promise.resolve({ path: ["v1", "receipts", "parse"] }),
+    });
+    assert.equal(receipt.status, 403);
     assert.equal((await transcribeGet(new Request("http://localhost/api/v1/transcribe", { headers: { cookie: expiredCookie } }))).status, 200);
-    // Manual transaction is not voice capture -> allowed.
-    const manual = await callCookie(expiredCookie, "POST", "v1/transactions", { type: "sale", at: new Date().toISOString(), source: "manual", items: [{ menuId: "nasi", name: "Nasi", qty: 1, price: 5000 }] });
-    assert.equal(manual.status, 201);
   } finally {
     delete process.env.ACCESS_ENFORCEMENT_ENABLED;
   }
-  // Switch off again: voice parse is no longer blocked by access (fails later on missing LLM config instead).
-  delete process.env.LLM_URL;
-  delete process.env.LLM_FALLBACK_URL;
-  const parseOff = await callCookie(expiredCookie, "POST", "v1/orders/parse", { text: "nasi satu", context: "kasir" });
-  assert.notEqual(parseOff.status, 403);
 });

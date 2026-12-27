@@ -133,7 +133,7 @@ test("voucher codes validate inactive, date window, quota, and limit wrong attem
   assert.equal(redemptions[0].status, "active");
 });
 
-test("referral: 7 days for invited store, pending until first transaction, 14 default then 30, summing, no self/duplicate", async () => {
+test("referral: attributed at signup, referrer rewarded 14 days only after invited account redeems a voucher; default 14 then 30, summing, no self/duplicate", async () => {
   await referral.setReferralRewardDays(14);
   const { ctx: referrer } = await account("RefA");
   const profile = await referral.ensureReferralProfile(referrer);
@@ -147,24 +147,25 @@ test("referral: 7 days for invited store, pending until first transaction, 14 de
   const { ctx: invited } = await account("RefB");
   const attributed = await referral.attributeReferralForNewUser(invited.userId, profile.code.toLowerCase());
   assert.equal(attributed.attributed, true);
-  assert.equal(attributed.inviteDays, 7);
-  assert.equal((await access.getAccessState(invited)).remainingDays, 7);
+  assert.equal(attributed.inviteDays, 0);
+  const invitedBefore = await access.getAccessState(invited);
+  assert.equal(invitedBefore.active, false);
+  assert.equal(invitedBefore.status, "none");
   // Duplicate attribution is ignored.
   const duplicate = await referral.attributeReferralForNewUser(invited.userId, profile.code);
   assert.equal(duplicate.attributed, false);
-  // Pending is visible to the referrer before the first transaction.
+
+  // Pending is visible to the referrer before the invited account redeems a voucher.
   let summary = await referral.getReferralSummary(referrer);
   assert.equal(summary.pendingCount, 1);
   assert.equal(summary.items[0].status, "pending");
   assert.equal(summary.rewardDaysDefault, 14);
+  assert.equal((await access.getAccessState(referrer)).active, false, "empty invited account must not reward referrer");
 
-  // Invited store cannot combine with a voucher code.
-  await assert.rejects(voucher.redeemVoucher(invited, "SEBUT7HARI"), /bonus 7 hari dari referral/i);
-  // Referrer has no reward access yet.
-  assert.equal((await access.getAccessState(referrer)).active, false);
-
-  // First transaction triggers the 14-day reward for the referrer.
-  await sell(invited);
+  // The invited account uses the voucher: it gets 7 days and the referrer gets 14 days.
+  const redeemed = await voucher.redeemVoucher(invited, "SEBUT7HARI");
+  assert.equal(redeemed.access.remainingDays, 7);
+  assert.equal(redeemed.referralReward?.rewardDays, 14);
   summary = await referral.getReferralSummary(referrer);
   assert.equal(summary.pendingCount, 0);
   assert.equal(summary.items[0].status, "rewarded");
@@ -174,8 +175,9 @@ test("referral: 7 days for invited store, pending until first transaction, 14 de
   assert.equal(after14.remainingDays, 14);
   const endsAfter14 = Date.parse(after14.endsAt!);
 
-  // Additional transactions don't double-reward.
+  // Additional transactions don't double-reward; voucher cannot be reused.
   await sell(invited);
+  await assert.rejects(voucher.redeemVoucher(invited, "SEBUT7HARI"), /sudah pernah dipakai/i);
   assert.equal((await access.getAccessState(referrer)).remainingDays, 14);
   assert.equal((await referral.getReferralSummary(referrer)).rewardedCount, 1);
 
@@ -186,11 +188,12 @@ test("referral: 7 days for invited store, pending until first transaction, 14 de
   assert.equal((await access.getAccessState(referrer)).remainingDays, 14);
   assert.equal(Date.parse((await access.getAccessState(referrer)).endsAt!), endsAfter14);
 
-  // New referral under default 30: referrer gets +30 days.
+  // New referral under default 30: referrer gets +30 days after that account redeems a voucher.
   const { ctx: invited2 } = await account("RefC");
-  assert.equal((await referral.attributeReferralForNewUser(invited2.userId, profile.code)).inviteDays, 7);
-  assert.equal((await access.getAccessState(referrer)).remainingDays, 14, "still pending before transaction");
-  await sell(invited2);
+  assert.equal((await referral.attributeReferralForNewUser(invited2.userId, profile.code)).inviteDays, 0);
+  assert.equal((await access.getAccessState(referrer)).remainingDays, 14, "still pending before voucher");
+  const redeemed2 = await voucher.redeemVoucher(invited2, "SEBUT7HARI");
+  assert.equal(redeemed2.referralReward?.rewardDays, 30);
   const after30 = await access.getAccessState(referrer);
   assert.equal(after30.remainingDays, 44, "14 + 30 days are summed onto running access");
   const endsAfter30 = Date.parse(after30.endsAt!);
@@ -202,20 +205,18 @@ test("referral: 7 days for invited store, pending until first transaction, 14 de
   // Another referral under 30 sums again.
   const { ctx: invited3 } = await account("RefD");
   await referral.attributeReferralForNewUser(invited3.userId, profile.code);
-  await sell(invited3);
+  assert.equal((await access.getAccessState(referrer)).remainingDays, 44);
+  await voucher.redeemVoucher(invited3, "SEBUT7HARI");
   assert.equal((await access.getAccessState(referrer)).remainingDays, 74);
-
-  // Invited store voucher conflict: invited2 also got referral 7 days -> blocked.
-  await assert.rejects(voucher.redeemVoucher(invited2, "SEBUT7HARI"), /bonus 7 hari dari referral/i);
 });
 
-test("admin can cancel pending or rewarded referral with reason; days are subtracted", async () => {
+test("admin can cancel pending or rewarded referral with reason; referrer reward is subtracted, invited voucher stays", async () => {
   await referral.setReferralRewardDays(30);
   const { ctx: referrer } = await account("CancelRef");
   const profile = await referral.ensureReferralProfile(referrer);
   const { ctx: invited } = await account("CancelInvited");
   await referral.attributeReferralForNewUser(invited.userId, profile.code);
-  await sell(invited);
+  await voucher.redeemVoucher(invited, "SEBUT7HARI");
   assert.equal((await access.getAccessState(referrer)).remainingDays, 30);
   assert.equal((await access.getAccessState(invited)).remainingDays, 7);
   const row = (await referral.listReferralsAdmin()).find((r) => r.referrerStoreId === referrer.storeId)!;
@@ -225,33 +226,36 @@ test("admin can cancel pending or rewarded referral with reason; days are subtra
   assert.equal(cancelled.status, "cancelled");
   assert.equal(cancelled.cancelReason, "transaksi mencurigakan");
   assert.equal((await access.getAccessState(referrer)).active, false, "30-day reward removed");
-  assert.equal((await access.getAccessState(invited)).active, false, "invited 7-day bonus removed");
+  assert.equal((await access.getAccessState(invited)).remainingDays, 7, "invited account's voucher stays active");
   await assert.rejects(referral.cancelReferral(row.id, "admin", "lagi"), /sudah dibatalkan/i);
 
-  // Pending referral can also be cancelled; no reward is created.
+  // Pending referral can also be cancelled; no reward is created even after voucher redemption.
   const { ctx: invited2 } = await account("CancelInvited2");
   await referral.attributeReferralForNewUser(invited2.userId, profile.code);
   const pendingRow = (await referral.listReferralsAdmin()).find((r) => r.referredStoreId === invited2.storeId)!;
   assert.equal(pendingRow.status, "pending");
-  assert.equal((await access.getAccessState(invited2)).remainingDays, 7);
-  await referral.cancelReferral(pendingRow.id, "admin", "akun palsu");
-  await sell(invited2);
-  assert.equal((await access.getAccessState(referrer)).active, false, "cancelled pending referral must not reward");
   assert.equal((await access.getAccessState(invited2)).active, false);
+  await referral.cancelReferral(pendingRow.id, "admin", "akun palsu");
+  await voucher.redeemVoucher(invited2, "SEBUT7HARI");
+  assert.equal((await access.getAccessState(referrer)).active, false, "cancelled pending referral must not reward");
+  assert.equal((await access.getAccessState(invited2)).remainingDays, 7, "voucher still works for the invited account");
 });
 
-test("admin extend/revoke access and masked user list; enforcement switch default off and blocks voice when on", async () => {
+test("admin extend/revoke access and masked user list; access gating is always enforced", async () => {
   const { ctx, email } = await account("AccessUser", "rahasia.user@warung.id");
   const admin = "super-test";
-  // Expired/no access user.
+  // New account after migration has no access yet.
   assert.equal((await access.getAccessState(ctx)).active, false);
-  await access.assertVoiceAllowed(ctx); // switch off by default -> allowed
+  assert.equal((await access.getAccessState(ctx)).status, "none");
+  await assert.rejects(access.assertAccessAllowed(ctx, "read"), (err: { status?: number; message?: string }) => err.status === 403 && /Masukkan kode voucher/i.test(String(err.message)));
+  await assert.rejects(access.assertVoiceAllowed(ctx), (err: { status?: number; message?: string }) => err.status === 403 && /Masukkan kode voucher/i.test(String(err.message)));
 
   const extended = await users.extendAccountAccess(ctx.userId, 5, "kompensasi gangguan", admin);
   assert.equal(extended.access.active, true);
   assert.equal(extended.access.remainingDays, 5);
   const extendedAgain = await users.extendAccountAccess(ctx.userId, 2, "bonus", admin);
   assert.equal(extendedAgain.access.remainingDays, 7, "extensions sum");
+  await access.assertVoiceAllowed(ctx);
   await users.revokeAccountAccess(ctx.userId, "penyalahgunaan", admin);
   const revoked = await access.getAccessState(ctx);
   assert.equal(revoked.active, false);
@@ -267,18 +271,20 @@ test("admin extend/revoke access and masked user list; enforcement switch defaul
   assert.ok(!JSON.stringify(list).includes(email));
   assert.ok(!JSON.stringify(list).includes("081234567890"));
 
-  // Enforcement switch: default off, when on blocks expired without deleting data.
-  process.env.ACCESS_ENFORCEMENT_ENABLED = "1";
+  // Expired accounts keep read-only history; writes/new recordings are locked. Env var cannot disable this.
+  await access.assertAccessAllowed(ctx, "read");
+  await assert.rejects(access.assertAccessAllowed(ctx, "write"), (err: { status?: number; message?: string }) => err.status === 403 && /Masa gratis sudah habis/i.test(String(err.message)));
+  process.env.ACCESS_ENFORCEMENT_ENABLED = "0";
   try {
     assert.equal(access.isEnforcementEnabled(), true);
     assert.equal((await access.getAccessState(ctx)).enforcementEnabled, true);
-    await assert.rejects(access.assertVoiceAllowed(ctx), (err: { status?: number; message?: string }) => err.status === 403 && /mencatat pakai suara dikunci/i.test(String(err.message)));
+    await assert.rejects(access.assertVoiceAllowed(ctx), (err: { status?: number; message?: string }) => err.status === 403 && /Masa gratis sudah habis/i.test(String(err.message)));
     await users.extendAccountAccess(ctx.userId, 1, "aktif lagi", admin);
     await access.assertVoiceAllowed(ctx);
   } finally {
     delete process.env.ACCESS_ENFORCEMENT_ENABLED;
   }
-  assert.equal(access.isEnforcementEnabled(), false);
+  assert.equal(access.isEnforcementEnabled(), true);
 });
 
 test("support tickets: user sends, admin sees masked identity, replies and changes status", async () => {

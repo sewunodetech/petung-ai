@@ -54,7 +54,10 @@ Semua angka berasal dari tabel yang sudah ada (`users`, `stores`, `store_profile
 - `store_access` menyimpan `expires_at`, `revoked_at`, `revoke_reason`; `access_grants` ledger hak akses; `access_exempt` mencatat akun yang sudah ada sebelum migrasi `growth_v1` (tidak ikut terkunci).
 - `GET /api/admin/users?q=`, `GET /api/admin/users/:id`, `POST /api/admin/users/:id/access` `{action:"extend",days,reason}` atau `{action:"revoke",reason}` (wajib alasan; UI konfirmasi).
 - `GET /api/v1/access` untuk pengguna: status akses, sisa hari, info voucher, kode/link referral, daftar ajakan (menunggu/masuk/dibatalkan).
-- Saklar pembatasan `ACCESS_ENFORCEMENT_ENABLED` default **mati** (env). Saat `1/true/on/yes`, akun non-exempt tanpa akses aktif ditolak di endpoint pencatatan suara di server (`/api/v1/transcribe` POST, `/api/v1/orders/parse`, `/api/v1/owner/batches`, `/api/v1/owner/batches/summarize`, `POST /api/v1/transactions` dengan `source:"voice"`) dengan 403; baca data/riwayat/menu/support tetap jalan. Transaksi manual/struk tidak dikunci.
+- Pembatasan akses selalu aktif di server (env `ACCESS_ENFORCEMENT_ENABLED` diabaikan): akun `none` ditolak di semua API fitur (kecuali voucher, support, profil, logout); akun `expired` hanya bisa membaca riwayat/menu/laporan/support dan ditolak saat mencatat/mengubah data. Akun `exempt`/`active` bebas. Lihat `docs/open-login-voucher.md`.
+- Login admin bisa diaktifkan owner lewat env Vercel `ADMIN_PASSWORD` (min 12 karakter, opsional `ADMIN_USERNAME`, default `admin`). Selama kosong dan belum ada akun DB, login admin tertutup.
+- Mode login pelanggan: `LOGIN_ACCESS_MODE=open` membuka untuk semua email Google terverifikasi; kosong/salah tetap allowlist (`ALLOWED_LOGIN_EMAILS`).
+- Voucher wajib untuk akun baru; referral reward diberikan saat akun diajak memakai voucher; batas AI harian 100 suara / 30 foto struk per akun (tabel `ai_usage`, migrasi `ai_limits_v1`).
 
 ## Support
 
