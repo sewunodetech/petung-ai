@@ -8,7 +8,7 @@ const OPS = [
 ] as const;
 const DATA = [
   ["/admin/acquisition", "Akuisisi"], ["/admin/funnel", "Funnel"], ["/admin/features", "Pemakaian fitur"], ["/admin/retention", "Retensi kohort"],
-  ["/admin/products", "Produk terlaris"], ["/admin/regions", "Wilayah"], ["/admin/errors", "Error & uptime"], ["/admin/feedback", "Feedback & catatan"],
+  ["/admin/products", "Produk terlaris"], ["/admin/feedback", "Feedback & catatan"],
 ] as const;
 const SUPER = [["/admin/access-log", "Log akses"]] as const;
 

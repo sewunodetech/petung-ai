@@ -386,3 +386,8 @@
 .adm input[type="time"]::-webkit-calendar-picker-indicator,
 .adm input[type="datetime-local"]::-webkit-calendar-picker-indicator { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: 0; cursor: pointer; width: 28px; height: 28px; margin: 0; padding: 0; }
 .adm .adm-toolbar select { padding-right: 38px !important; }
+
+/* Source/freshness note and demo badge */
+.adm .data-note { margin: -10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.adm .data-note + .adm-card, .adm .data-note + .adm-grid, .adm .data-note + .adm-two, .adm .data-note + .adm-stack, .adm .data-note + form.adm-card { margin-top: 18px !important; }
+.adm .adm-badge.demo { color: #d2a8ff; border-color: #6e40c9; }

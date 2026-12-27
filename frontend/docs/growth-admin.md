@@ -13,10 +13,24 @@ Branch `feat/admin-growth` (di atas `feat/store-isolation`). Semua data disimpan
 
 ## Menu
 
-- Operasional: Ringkasan, **Voucher & Referral**, **Pengguna**, **Support**.
-- Data & pengambilan data (dipisah): **Akuisisi** (menu asli di `feat/internal-admin-dashboard` yang mengambil/menampilkan data; tidak ada label "Pengambilan Data" di kode lama), Funnel, Pemakaian fitur, Retensi kohort, Produk terlaris, Wilayah, Error & uptime, Feedback & catatan.
+- Operasional: Ringkasan, **Voucher & Referral**, **Pengguna**, **Bantuan**.
+- Data: **Akuisisi**, **Funnel**, **Pemakaian fitur**, **Retensi kohort**, **Produk terlaris**, **Feedback & catatan**.
 - Sistem: Log akses.
-- Halaman data lama diport dari `feat/internal-admin-dashboard` tanpa seed; tabel analitik lama dibuat kosong (belum ada tracking event di main ini).
+- **Wilayah** dan **Error & uptime** disembunyikan dari menu (file dan route lama tetap ada, tidak dihapus, memakai tabel analitik lama).
+- Setiap halaman admin menampilkan baris sumber data + waktu pembaruan (WIB) dan jumlah toko demo yang dikecualikan (halaman analitik).
+
+## Halaman data dari tabel nyata
+
+Semua angka berasal dari tabel yang sudah ada (`users`, `stores`, `store_profiles`, `transactions`, `referrals`, `voucher_redemptions`, `support_tickets`, `support_messages`, `store_menu_items`), bukan data contoh. Implementasi di `src/lib/server/admin/real-metrics.ts`; tanpa tracking kunjungan/UTM baru dan tanpa data pribadi baru. Hari dihitung WIB (UTC+7); minggu retensi mulai Senin 00:00 WIB. Transaksi valid = `review_status` bukan `pending`/`discarded`.
+
+- **Akuisisi** (30 hari WIB): pendaftar per hari dan asal (ajakan > voucher > langsung).
+- **Funnel** (30/90/365 hari): Daftar -> Toko siap (`store_profiles.onboardingComplete`) -> Transaksi pertama -> Aktif 7 hari; median hari ke transaksi pertama; rincian per bulan.
+- **Pemakaian fitur** (30 hari): `transactions.source`; suara = `voice`, ketik/manual = `kasir`+`manual`, struk = `receipt`; dibanding 30 hari sebelumnya + jangkauan toko aktif.
+- **Retensi kohort** (8 minggu): % akun per kohort minggu pendaftaran yang punya transaksi di minggu ke-N; sel minggu yang belum berjalan kosong.
+- **Produk terlaris** (7/30/90 hari, filter kategori): agregat unit/omzet per produk; hanya produk yang terjual di **minimal 3 toko**; tidak ada rincian per warung (route `/admin/products/stores` dihapus).
+- **Feedback & catatan**: menghitung dan menampilkan laporan dari menu Bantuan (`support_tickets`/`support_messages`); super admin melihat rincian (email tersamar), analyst hanya agregat.
+- **Toko demo**: `stores.is_demo` (migrasi aditif `admin_metrics_v1`). Toko demo dikecualikan dari semua halaman data di atas, Ringkasan, dan jumlahnya ditampilkan. Tandai lewat halaman Pengguna (super admin, tercatat `user.demo.set` di log admin) atau CLI:
+  `node --env-file=.env.local scripts/mark-demo-store.mjs --email <email-owner>` / `--store-id <id>` (tambah `--off` untuk melepas).
 
 ## Voucher
 
@@ -47,4 +61,4 @@ Branch `feat/admin-growth` (di atas `feat/store-isolation`). Semua data disimpan
 
 ## Rollback
 
-`growth_v1` hanya menambah tabel; `DROP TABLE` tabel baru dan hapus penanda `growth_v1` dari `migrations`. Tabel lama (`users`, `sessions`, `transactions`, `stores`, dll.) tidak diubah oleh growth. Saklar pembatasan cukup dihapus/dikosongkan.
+`growth_v1` hanya menambah tabel; `DROP TABLE` tabel baru dan hapus penanda `growth_v1` dari `migrations`. `admin_metrics_v1` hanya menambah kolom `stores.is_demo INTEGER NOT NULL DEFAULT 0`; kode lama mengabaikannya (kolom boleh dibiarkan, atau `ALTER TABLE stores DROP COLUMN is_demo` lalu hapus penanda `admin_metrics_v1`). Tabel lama (`users`, `sessions`, `transactions`, `stores`, dll.) tidak diubah oleh growth. Saklar pembatasan cukup dihapus/dikosongkan.

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 type Access = { active: boolean; status: string; source: string; endsAt: string | null; remainingDays: number | null; revokedAt: string | null; revokeReason: string };
-type Account = { userId: string; displayName: string; storeId: string; storeName: string; emailMasked: string; phoneMasked: string; createdAt: string; access: Access };
+type Account = { userId: string; displayName: string; storeId: string; storeName: string; emailMasked: string; phoneMasked: string; createdAt: string; isDemo: boolean; access: Access };
 type Grant = { id: string; kind: string; days: number; startsAt: string; endsAt: string; status: string; cancelReason: string; createdAt: string };
 type Action = { userId: string; mode: "extend" | "revoke" };
 
@@ -84,6 +84,21 @@ export function UsersClient() {
     } catch (err) { setError((err as Error).message); }
   };
 
+  const toggleDemo = async (account: Account) => {
+    const next = !account.isDemo;
+    const text = next
+      ? "Tandai toko ini sebagai demo? Toko demo dikecualikan dari semua analitik admin. Tindakan tercatat di log admin."
+      : "Lepas tanda demo toko ini? Toko akan dihitung lagi di analitik admin. Tindakan tercatat di log admin.";
+    if (!window.confirm(text)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api(`/api/admin/users/${encodeURIComponent(account.userId)}/demo`, { method: "POST", body: JSON.stringify({ demo: next }) });
+      setNotice(next ? "Toko ditandai demo dan dikecualikan dari analitik." : "Tanda demo dilepas; toko dihitung lagi di analitik.");
+      await load(query);
+    } catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  };
+
   const actionAccount = action ? items.find((a) => a.userId === action.userId) : null;
 
   return (
@@ -103,7 +118,7 @@ export function UsersClient() {
             <tbody>
               {items.map((a) => (
                 <tr key={a.userId}>
-                  <td data-label="Akun / Toko"><b>{a.storeName}</b><div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
+                  <td data-label="Akun / Toko"><b>{a.storeName}</b>{a.isDemo && <span className="adm-badge demo" style={{ marginLeft: 6 }}>Demo</span>}<div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
                   <td className="nowrap" data-label="Email">{a.emailMasked || "–"}</td>
                   <td className="nowrap" data-label="No. HP">{a.phoneMasked || "–"}</td>
                   <td data-label="Status akses">
@@ -116,6 +131,7 @@ export function UsersClient() {
                     <div className="adm-actions">
                       {a.access.status !== "exempt" && <button type="button" className="ghost sm" onClick={() => openAction(a.userId, "extend")}>Perpanjang</button>}
                       {a.access.status === "active" && <button type="button" className="outline-danger sm" onClick={() => openAction(a.userId, "revoke")}>Cabut</button>}
+                      <button type="button" className="ghost sm" disabled={busy} onClick={() => void toggleDemo(a)}>{a.isDemo ? "Bukan demo" : "Tandai demo"}</button>
                       <button type="button" className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
                     </div>
                   </td>
@@ -134,7 +150,7 @@ export function UsersClient() {
             return (
               <div key={`m-${a.userId}`} className="adm-mcard">
                 <div className="adm-mcard-top">
-                  <span className="adm-mcard-title">{a.storeName}</span>
+                  <span className="adm-mcard-title">{a.storeName}{a.isDemo && <span className="adm-badge demo" style={{ marginLeft: 6 }}>Demo</span>}</span>
                   <span className={`adm-badge ${a.access.status === "active" || a.access.status === "exempt" ? "ok" : a.access.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[a.access.status] ?? a.access.status}</span>
                 </div>
                 <div className="adm-mcard-sub">{[a.emailMasked, a.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
@@ -143,6 +159,7 @@ export function UsersClient() {
                 <div className="adm-mcard-actions">
                   {a.access.status !== "exempt" && <button type="button" className="ghost sm" onClick={() => openAction(a.userId, "extend")}>Perpanjang</button>}
                   {a.access.status === "active" && <button type="button" className="outline-danger sm" onClick={() => openAction(a.userId, "revoke")}>Cabut</button>}
+                  <button type="button" className="ghost sm" disabled={busy} onClick={() => void toggleDemo(a)}>{a.isDemo ? "Bukan demo" : "Tandai demo"}</button>
                   <button type="button" className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
                 </div>
               </div>

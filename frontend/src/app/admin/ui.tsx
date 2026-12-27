@@ -3,6 +3,7 @@ export const fmt = (v: number) => v.toLocaleString("id-ID");
 export const rp = (v: number) => `Rp${Math.round(v).toLocaleString("id-ID")}`;
 export const pct = (v: number | null, digits = 0) => (v == null ? "–" : `${(v * 100).toFixed(digits)}%`);
 export const dt = (iso: string) => (iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
+export const dtLong = (iso: string) => (iso ? `${new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} WIB` : "–");
 export const ago = (iso: string, now = Date.now()) => {
   if (!iso) return "–";
   const d = (now - Date.parse(iso)) / 86_400_000;
@@ -92,4 +93,13 @@ export function Trend({ value }: { value: number | null }) {
   if (value == null) return <span className="flat small">baru</span>;
   const cls = value > 0.005 ? "up" : value < -0.005 ? "down" : "flat";
   return <span className={`${cls} small`}>{value >= 0 ? "▲" : "▼"} {Math.abs(value * 100).toFixed(0)}%</span>;
+}
+
+/** Source and freshness line shown under every admin page title. */
+export function DataNote({ source, updatedAt, demoStores }: { source: string; updatedAt: string; demoStores?: number }) {
+  return (
+    <p className="data-note" role="note">
+      Sumber data: {source} · Diperbarui {dtLong(updatedAt)}{typeof demoStores === "number" ? ` · ${demoStores} toko demo dikecualikan` : ""}
+    </p>
+  );
 }

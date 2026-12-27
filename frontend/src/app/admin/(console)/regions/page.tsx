@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/server/admin/guard";
 import { regions } from "@/lib/server/admin/metrics";
-import { Meter, fmt, pct, rp } from "../../ui";
+import { DataNote, Meter, fmt, pct, rp } from "../../ui";
 
 type City = Awaited<ReturnType<typeof regions>>["cities"][number];
 type Box = { minLng: number; maxLng: number; minLat: number; maxLat: number };
@@ -47,6 +47,7 @@ export default async function Regions() {
     <>
       <h1>Wilayah</h1>
       <p className="sub">Jumlah warung dan aktivitas per kota. Peta memakai titik tengah kota, bukan pin warung. {fmt(total)} warung di {r.cities.length} kota.</p>
+      <DataNote source="accounts, events, product_sales (menu lama, disembunyikan dari navigasi)" updatedAt={new Date().toISOString()} />
       <div className="adm-card" style={{ marginBottom: 16 }}>
         <h2>Sebaran warung</h2>
         <div className="adm-two" style={{ marginBottom: 0 }}>
