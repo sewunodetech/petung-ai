@@ -4,6 +4,7 @@ import { storeIdForUser } from "../ids";
 import type { StoreContext } from "../tenancy";
 import { grantAccess, getAccessState, revokeAccess, type AccessState } from "./access";
 import { growthDatabase } from "./db";
+import { migrateAdminMetricsV1 } from "../migrations/admin-metrics-v1";
 import { maskEmail, maskPhone, remainingDays } from "./util";
 
 export interface AdminAccountRow {
@@ -14,16 +15,18 @@ export interface AdminAccountRow {
   emailMasked: string;
   phoneMasked: string;
   createdAt: string;
+  isDemo: boolean;
   access: AccessState;
 }
 
 export async function listAccountsAdmin(query?: string): Promise<AdminAccountRow[]> {
   const db = await growthDatabase();
+  await migrateAdminMetricsV1(db);
   const q = String(query ?? "").trim().toLowerCase().slice(0, 80);
   const like = `%${q.replace(/[%_]/g, "\\$&")}%`;
   const res = await db.execute({
     sql: `SELECT u.id AS user_id, u.name AS user_name, u.email, u.created_at,
-            s.id AS store_id, s.name AS store_name, p.value AS profile_value,
+            s.id AS store_id, s.name AS store_name, COALESCE(s.is_demo,0) AS is_demo, p.value AS profile_value,
             sa.expires_at, sa.revoked_at, sa.revoke_reason,
             CASE WHEN e.user_id IS NULL THEN 0 ELSE 1 END AS exempt
           FROM users u
@@ -65,6 +68,7 @@ export async function listAccountsAdmin(query?: string): Promise<AdminAccountRow
       emailMasked: maskEmail(String(row.email ?? "")),
       phoneMasked: maskPhone(profile.whatsappNumber ?? ""),
       createdAt: String(row.created_at ?? ""),
+      isDemo: Number(row.is_demo) === 1,
       access,
     };
   });
@@ -72,6 +76,7 @@ export async function listAccountsAdmin(query?: string): Promise<AdminAccountRow
 
 async function accountContext(userId: string): Promise<{ ctx: StoreContext; user: { id: string; email: string; name: string } }> {
   const db = await growthDatabase();
+  await migrateAdminMetricsV1(db);
   const userRow = (await db.execute({ sql: "SELECT id,email,name FROM users WHERE id=?", args: [userId] })).rows[0];
   if (!userRow) throw new ApiError(404, "Akun tidak ditemukan");
   const storeRow = (await db.execute({ sql: "SELECT id FROM stores WHERE user_id=? LIMIT 1", args: [userId] })).rows[0];
@@ -85,13 +90,14 @@ async function accountContext(userId: string): Promise<{ ctx: StoreContext; user
 export async function getAccountAdmin(userId: string): Promise<AdminAccountRow & { recentGrants: { id: string; kind: string; days: number; startsAt: string; endsAt: string; status: string; cancelReason: string; createdAt: string }[] }> {
   const { ctx } = await accountContext(userId);
   const db = await growthDatabase();
+  await migrateAdminMetricsV1(db);
   const list = await listAccountsAdmin(userId);
   // Search by user id is exact; when not found via LIKE (masked), build from direct row.
   let base = list.find((row) => row.userId === userId);
   if (!base) {
     const rows = await db.execute({
       sql: `SELECT u.id AS user_id, u.name AS user_name, u.email, u.created_at,
-              s.id AS store_id, s.name AS store_name, p.value AS profile_value,
+              s.id AS store_id, s.name AS store_name, COALESCE(s.is_demo,0) AS is_demo, p.value AS profile_value,
               sa.expires_at, sa.revoked_at, sa.revoke_reason,
               CASE WHEN e.user_id IS NULL THEN 0 ELSE 1 END AS exempt
             FROM users u LEFT JOIN stores s ON s.user_id=u.id LEFT JOIN store_profiles p ON p.store_id=s.id
@@ -115,6 +121,7 @@ export async function getAccountAdmin(userId: string): Promise<AdminAccountRow &
       emailMasked: maskEmail(String(raw.email ?? "")),
       phoneMasked: maskPhone(profile.whatsappNumber ?? ""),
       createdAt: String(raw.created_at ?? ""),
+      isDemo: Number(raw.is_demo) === 1,
       access: {
         active,
         status: exempt ? "exempt" : active ? "active" : Number.isFinite(endsMs) ? "expired" : "none",
@@ -167,3 +174,14 @@ export async function revokeAccountAccess(userId: string, rawReason: unknown, ac
 }
 
 export { remainingDays };
+
+/** Mark/unmark the account's store as demo so analytics exclude it. */
+export async function setStoreDemo(userId: string, demo: boolean): Promise<{ storeId: string; isDemo: boolean }> {
+  const db = await growthDatabase();
+  await migrateAdminMetricsV1(db);
+  const store = (await db.execute({ sql: "SELECT id FROM stores WHERE user_id=? LIMIT 1", args: [userId] })).rows[0];
+  if (!store) throw new ApiError(404, "Toko untuk akun ini belum ada");
+  const storeId = String(store.id);
+  await db.execute({ sql: "UPDATE stores SET is_demo=? WHERE id=?", args: [demo ? 1 : 0, storeId] });
+  return { storeId, isDemo: demo };
+}
