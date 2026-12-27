@@ -13,6 +13,7 @@
 | --- | --- |
 | Inisialisasi database Next.js | [frontend/src/lib/server/db.ts](frontend/src/lib/server/db.ts) |
 | Autentikasi Google & sesi | [frontend/src/lib/server/auth.ts](frontend/src/lib/server/auth.ts) |
+| Isolasi data per toko (`tenancy_v1`) | [frontend/src/lib/server/tenancy.ts](frontend/src/lib/server/tenancy.ts), [frontend/src/lib/server/migrations/tenancy-v1.ts](frontend/src/lib/server/migrations/tenancy-v1.ts) |
 | Transaksi dan ringkasan Next.js | [frontend/src/lib/server/store.ts](frontend/src/lib/server/store.ts) |
 | Menu dari database | [frontend/src/lib/server/menu.ts](frontend/src/lib/server/menu.ts) |
 | Validasi transaksi dan item | [frontend/src/lib/server/validation.ts](frontend/src/lib/server/validation.ts) |
@@ -140,7 +141,7 @@ Tabel `sessions`:
 | `expires_at` | `INTEGER NOT NULL` | Waktu kedaluwarsa sesi dalam milidetik Unix (TTL 30 hari). Sesi kedaluwarsa dibersihkan saat login baru atau saat dicek. |
 | `created_at` | `TEXT NOT NULL` | Waktu pembuatan sesi dalam ISO 8601 UTC. |
 
-Autentikasi memakai Google OAuth 2.0 Authorization Code + PKCE (`S256`) melalui `/api/auth/google`, `/api/auth/google/callback`, `/api/auth/me`, dan `/api/auth/logout`, dengan cookie `petung_oauth` (10 menit) dan `petung_session` (30 hari, `HttpOnly`, `SameSite=Lax`, `Secure` di HTTPS). Proteksi aktif otomatis ketika `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` terisi di environment server (`frontend/.env.example`): `proxy.ts` mengalihkan semua halaman selain `/login` dan `/landing` ke `/login`, sedangkan `/api/v1/*` (termasuk `/api/v1/transcribe` dan `/api/v1/voice-events`) memverifikasi sesi ke tabel `sessions` dan mengembalikan `401` bila belum login (`/api/healthz` tetap publik). Environment opsional: `GOOGLE_REDIRECT_URI` (override callback URL), `AUTH_ALLOWED_EMAILS` (daftar email Google yang diizinkan dipisahkan koma), dan `AUTH_COOKIE_DOMAIN` (mis. `.petung.id` untuk berbagi sesi antar host PWA dan dashboard).
+Autentikasi memakai Google OAuth 2.0 Authorization Code + PKCE (`S256`) melalui `/api/auth/google`, `/api/auth/google/callback`, `/api/auth/me`, dan `/api/auth/logout`, dengan cookie `petung_oauth` (10 menit) dan `petung_session` (30 hari, `HttpOnly`, `SameSite=Lax`, `Secure` di HTTPS). Proteksi aktif otomatis ketika `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` terisi di environment server (`frontend/.env.example`): `proxy.ts` mengalihkan semua halaman selain `/login` dan `/landing` ke `/login`, sedangkan `/api/v1/*` (termasuk `/api/v1/transcribe` dan `/api/v1/voice-events`) memverifikasi sesi ke tabel `sessions` dan mengembalikan `401` bila belum login (`/api/healthz` tetap publik). Environment opsional: `GOOGLE_REDIRECT_URI` (override callback URL), `AUTH_ALLOWED_EMAILS` (daftar email Google yang diizinkan dipisahkan koma), dan `AUTH_COOKIE_DOMAIN` (mis. `.petung.id` untuk berbagi sesi antar host PWA dan dashboard). `ALLOWED_LOGIN_EMAILS` adalah allowlist maintenance (wajib, dipisahkan koma): dicek di callback Google dan di setiap `getSessionUser`/`requireSession`; kosong/hilang berarti semua akun ditolak (callback redirect `error=not_allowed`, pesan "Sebut AI sedang diperbaiki, sementara belum bisa dibuka."). Sesi lama akun di luar allowlist diabaikan tanpa menghapus baris `sessions`.
 
 ### `stores` (direncanakan, belum aktif)
 
@@ -176,6 +177,17 @@ Penanda `menu_seed_v1` digunakan Next.js untuk seed menu. Penanda `schema_ready_
 
 Profil toko memakai key localStorage `petung.store.profile.v1`, sedangkan katalog perangkat disimpan di `petung.store.catalog.v1` sebagai cache lokal yang disinkronkan dengan `menu_items` di Turso melalui `GET/PUT /api/v1/menu`; draft, snapshot, dan status dismiss overlay Tutup Hari berada di localStorage dengan key `petung.close.drafts.v1`, `petung.close.snapshots.v1`, dan `petung.close.overlay.dismissed.v1` melalui `frontend/src/lib/closing.ts`. Go tetap tidak memakai database.
 
+
+## Isolasi data per toko (`tenancy_v1`)
+
+Branch `feat/store-isolation` menambahkan kepemilikan per akun dengan `store_id`/`user_id` dari sesi server (`resolveStoreContext`), bukan input klien (`storeId` query diabaikan). Migrasi lazy `migrateTenancyV1` ([tenancy-v1.ts](frontend/src/lib/server/migrations/tenancy-v1.ts)) hanya menambah tabel/kolom/indeks; data lama tidak ditebak pemiliknya (lihat [docs/tenancy-v1.md](frontend/docs/tenancy-v1.md) untuk rollback).
+
+- `stores`: `id` TEXT PK (`local` untuk fallback tanpa auth; `w`+15 hex untuk akun dari hash `google:<sub>`), `user_id` TEXT pemilik, `name`, `city`, `opening_time`, `closing_time`, `created_at`; unique parsial `stores_user(user_id) WHERE user_id <> ''` (satu akun satu toko; `POST /v1/stores` kedua -> 409).
+- `store_profiles`: `store_id` TEXT PK, `user_id` pencatat, `value` JSON profil (sama dengan format `store_profile`), `updated_at`.
+- `store_menu_items`: PK `(store_id, id)`, `user_id` pencatat, `name`, `price`, `category`, `aliases` JSON, `position`, `active`, `archived_at`; indeks `store_menu_items_store(store_id, position)`; tiap toko baru di-seed dari `SEED_MENU`.
+- `transactions`: tambah kolom `store_id TEXT NOT NULL DEFAULT ''` dan `user_id TEXT NOT NULL DEFAULT ''`; indeks `transactions_store_at(store_id, at_utc)`; indeks unik batch `transactions_store_batch_id(store_id, batch_id) WHERE batch_id <> ''` (menggantikan `transactions_batch_id`). Baris lama `store_id=''`/`user_id=''` tidak terlihat akun mana pun.
+- `voice_events`: tambah `store_id`/`user_id` DEFAULT ''; indeks `voice_events_store(store_id, device, seq DESC)`; `device` = SHA-256 `store_id:user_id:x-voice-key`; baris lama tidak terlihat.
+- Tabel lama `menu_items`, `settings.store_profile`, `users`, `sessions` tidak diubah. Laporan angka legacy: `node --env-file=.env.local frontend/scripts/legacy-counts.mjs` (hanya angka).
 
 ## Relasi dan perbedaan implementasi Go
 

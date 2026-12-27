@@ -11,6 +11,7 @@ import { receiptTimestamp } from "../src/lib/date";
 import { createClient } from "@libsql/client";
 import { database, migrateCreatedAt } from "../src/lib/server/db";
 import { summarize } from "../src/lib/server/store";
+import { localStoreContext } from "../src/lib/server/tenancy";
 import { timeKey } from "../src/lib/server/validation";
 import type { Transaction } from "../src/lib/api/types";
 import { liveApi } from "../src/lib/api/live";
@@ -89,14 +90,14 @@ test("summary uses WIB day boundaries and staff meal costs", async () => {
   for (const [type, at] of [["sale", "2026-12-05T16:59:59Z"], ["staff_meal", "2026-12-05T17:00:00Z"], ["belanja_modal", "2026-12-06T00:00:00Z"]]) {
     txs.push(await (await call("POST", "v1/transactions", { ...sale, type, at })).json());
   }
-  const summary = await summarize("daily", new Date("2026-12-06T05:00:00Z"));
+  const summary = await summarize(await localStoreContext(), "daily", new Date("2026-12-06T05:00:00Z"));
   assert.equal(summary.buckets[5].revenue, 10000);
   assert.equal(summary.buckets[6].start, "2026-12-06T00:00:00+07:00");
   assert.equal(summary.buckets[6].operasional, 10000);
   assert.equal(summary.totals.staffMeals, 10000);
   assert.equal(summary.totals.profit, -10000);
   assert.equal(summary.totals.saleCount, 1);
-  const weekly = await summarize("weekly", new Date("2026-12-06T05:00:00Z"));
+  const weekly = await summarize(await localStoreContext(), "weekly", new Date("2026-12-06T05:00:00Z"));
   assert.equal(weekly.buckets.length, 2);
   assert.equal(weekly.totals.profit, -10000);
   for (const tx of txs) await call("DELETE", `v1/transactions/${tx.id}`);
@@ -273,17 +274,18 @@ test("transcribe route: groq by default, server fallback without key, 429 passth
 
 test("database menu drives LLM context, cached parsing, and fresh checkout prices", async () => {
   const db = await database();
+  const ctx = await localStoreContext();
   await db.execute({
-    sql: "INSERT INTO menu_items (id,name,price,category,aliases,position) VALUES (?,?,?,?,?,?)",
-    args: ["soto-test", "Soto Ayam", 7000, "lauk", JSON.stringify(["soto", "soto ayam"]), 100],
+    sql: "INSERT INTO store_menu_items (store_id,id,user_id,name,price,category,aliases,position) VALUES (?,?,?,?,?,?,?,?)",
+    args: [ctx.storeId, "soto-test", ctx.userId, "Soto Ayam", 7000, "lauk", JSON.stringify(["soto", "soto ayam"]), 100],
   });
   try {
-    const loading = getMenu({ fresh: true });
-    assert.equal(loading, getMenu({ fresh: true }), "concurrent loads must share one query");
+    const loading = getMenu(ctx, { fresh: true });
+    assert.equal(loading, getMenu(ctx, { fresh: true }), "concurrent loads must share one query");
     await loading;
     const menu = await (await call("GET", "v1/menu")).json();
     assert.equal(menu.find((item: { id: string }) => item.id === "soto-test").price, 7000);
-    await db.execute("UPDATE menu_items SET price=7500 WHERE id='soto-test'");
+    await db.execute("UPDATE store_menu_items SET price=7500 WHERE store_id='local' AND id='soto-test'");
     let providerCalls = 0;
     process.env.LLM_URL = await provider(async (req, res) => {
       providerCalls++;
@@ -307,36 +309,37 @@ test("database menu drives LLM context, cached parsing, and fresh checkout price
     const saved = await savedResponse.json();
     assert.equal(saved.total, 15000, "checkout must refresh prices even while parsing cache is warm");
     assert.equal(saved.items[0].price, 7500);
-    await db.execute("DELETE FROM menu_items WHERE id='soto-test'");
+    await db.execute("DELETE FROM store_menu_items WHERE id='soto-test'");
     const patched = await call("PATCH", `v1/transactions/${saved.id}`, { note: "Harga historis" });
     assert.equal(patched.status, 200);
     assert.equal((await patched.json()).total, 15000, "metadata edits must preserve historical items after menu deletion");
     await call("DELETE", `v1/transactions/${saved.id}`);
   } finally {
-    await db.execute("DELETE FROM menu_items WHERE id='soto-test'");
-    await getMenu({ fresh: true });
+    await db.execute("DELETE FROM store_menu_items WHERE id='soto-test'");
+    await getMenu(ctx, { fresh: true });
   }
 });
 
 test("menu cache expires after 30 seconds and recovers from a failed refresh", async () => {
   const db = await database();
-  const original = await getMenu({ fresh: true });
+  const ctx = await localStoreContext();
+  const original = await getMenu(ctx, { fresh: true });
   const now = Date.now;
   try {
-    await db.execute("UPDATE menu_items SET price=6500 WHERE id='nasi'");
-    assert.equal(await getMenu(), original);
+    await db.execute("UPDATE store_menu_items SET price=6500 WHERE store_id='local' AND id='nasi'");
+    assert.equal(await getMenu(ctx), original);
     Date.now = () => now() + 30001;
-    const refreshed = await getMenu();
+    const refreshed = await getMenu(ctx);
     assert.equal(refreshed.find((item) => item.id === "nasi")?.price, 6500);
     Date.now = now;
-    await db.execute("ALTER TABLE menu_items RENAME TO menu_temporarily_unavailable");
-    await assert.rejects(getMenu({ fresh: true }));
-    await db.execute("ALTER TABLE menu_temporarily_unavailable RENAME TO menu_items");
-    assert.equal((await getMenu({ fresh: true })).find((item) => item.id === "nasi")?.price, 6500);
+    await db.execute("ALTER TABLE store_menu_items RENAME TO menu_temporarily_unavailable");
+    await assert.rejects(getMenu(ctx, { fresh: true }));
+    await db.execute("ALTER TABLE menu_temporarily_unavailable RENAME TO store_menu_items");
+    assert.equal((await getMenu(ctx, { fresh: true })).find((item) => item.id === "nasi")?.price, 6500);
   } finally {
     Date.now = now;
-    await db.execute("UPDATE menu_items SET price=5000 WHERE id='nasi'");
-    await getMenu({ fresh: true });
+    await db.execute("UPDATE store_menu_items SET price=5000 WHERE store_id='local' AND id='nasi'");
+    await getMenu(ctx, { fresh: true });
   }
 });
 
@@ -350,7 +353,7 @@ test("receipt business dates drive WIB reports while server insertion time remai
   const tx = await response.json();
   assert.equal(tx.at, "2026-12-04T00:00:00+07:00");
   assert(Date.parse(tx.createdAt) >= before && Date.parse(tx.createdAt) <= Date.now());
-  const summary = await summarize("daily", new Date("2026-12-05T05:00:00Z"));
+  const summary = await summarize(await localStoreContext(), "daily", new Date("2026-12-05T05:00:00Z"));
   assert.equal(summary.buckets[5].belanjaModal, 10000);
   assert.equal(summary.buckets[6].belanjaModal, 0);
   const changed = await call("PATCH", `v1/transactions/${tx.id}`, { at: receiptTimestamp("2026-12-03") });
@@ -390,11 +393,11 @@ test("expense limit applies in SQL before the response size guard", async () => 
   const db = await database();
   await db.execute({
     sql: `WITH RECURSIVE sequence(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM sequence WHERE n<6000)
-      INSERT INTO transactions (id,type,at,at_utc,items,total,source,note,transcript,payment_method,created_at)
+      INSERT INTO transactions (id,type,at,at_utc,items,total,source,note,transcript,payment_method,created_at,store_id,user_id)
       SELECT printf('%032x',1000000+n), CASE WHEN n%2=0 THEN 'belanja_modal' ELSE 'operasional' END,
         strftime('%Y-%m-%dT%H:%M:%SZ','2026-12-01','+'||n||' seconds'),
         strftime('%Y-%m-%dT%H:%M:%S.000000000Z','2026-12-01','+'||n||' seconds'),
-        ?,5000,'receipt','recent-expense-fixture',printf('%0600d',0),'','2026-12-05T00:00:00Z'
+        ?,5000,'receipt','recent-expense-fixture',printf('%0600d',0),'','2026-12-05T00:00:00Z','local',''
       FROM sequence`,
     args: [JSON.stringify([{ name: "Beras", qty: 1, price: 5000 }])],
   });

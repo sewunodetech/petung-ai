@@ -4,11 +4,12 @@ import type { InValue, Row } from "@libsql/client";
 import type { Summary, SummaryRange, Transaction } from "../api/types";
 import { getMenu } from "./menu";
 import { database } from "./db";
+import type { StoreContext } from "./tenancy";
 import { MAX_VOICE_ENTRIES, voiceBatchKeys, voiceEntryKey, type VoiceSaveResult } from "../api/voice-submission";
 import { ApiError, fields, object } from "./http";
 import { text, timeKey, txFields, txTypes, validateTransaction } from "./validation";
 
-const columns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary, catalog";
+const columns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary, catalog, store_id, user_id";
 const listColumns = "id, type, at, items, total, source, note, transcript, payment_method, created_at, review_status, unmatched, is_demo, batch_id, batch_summary";
 const idPattern = /^[a-f0-9]{32}$/;
 
@@ -37,17 +38,19 @@ function decode(row: Row): Transaction {
   };
 }
 
-function values(tx: Transaction): InValue[] {
+function values(tx: Transaction, ctx: StoreContext): InValue[] {
   return [tx.id, tx.type, tx.at, JSON.stringify(tx.items), tx.total, tx.source,
     tx.note ?? "", tx.transcript ?? "", tx.paymentMethod ?? "", tx.createdAt,
     tx.reviewStatus ?? "", JSON.stringify(tx.unmatched ?? []), tx.isDemo ? 1 : 0,
-    tx.batchId ?? "", tx.batchSummary ?? "", JSON.stringify(tx.catalog ?? []), timeKey(tx.at)];
+    tx.batchId ?? "", tx.batchSummary ?? "", JSON.stringify(tx.catalog ?? []),
+    ctx.storeId, ctx.userId, timeKey(tx.at)];
 }
 
-const batchTransactionId = (key: string) => createHash("sha256").update(key).digest("hex").slice(0, 32);
+const batchTransactionId = (storeId: string, key: string) =>
+  createHash("sha256").update(`${storeId}:${key}`).digest("hex").slice(0, 32);
 
 // A single write transaction serializes overlapping retries across Next.js instances.
-export async function saveVoiceBatch(body: Record<string, unknown>): Promise<VoiceSaveResult> {
+export async function saveVoiceBatch(ctx: StoreContext, body: Record<string, unknown>): Promise<VoiceSaveResult> {
   fields(body, ["batchId", "at", "transcript", "catalog", "entries"]);
   const root = text(body.batchId, 97);
   const entries = body.entries;
@@ -64,24 +67,24 @@ export async function saveVoiceBatch(body: Record<string, unknown>): Promise<Voi
       ...entry, batchId, source: "voice", at: body.at, transcript: body.transcript,
       catalog: body.catalog ?? [],
     }, []);
-    return { ...tx, id: batchTransactionId(batchId), createdAt: new Date().toISOString() };
+    return { ...tx, id: batchTransactionId(ctx.storeId, batchId), createdAt: new Date().toISOString() };
   });
 
   return serializeWrite(async () => {
     const db = await database();
     const write = await db.transaction("write");
     try {
-      const ids = voiceBatchKeys(root).map(batchTransactionId);
+      const ids = voiceBatchKeys(root).map((key) => batchTransactionId(ctx.storeId, key));
       const existing = await write.execute({
-        sql: `SELECT ${listColumns} FROM transactions WHERE id IN (${ids.map(() => "?").join(",")}) ORDER BY length(batch_id), batch_id`,
-        args: ids,
+        sql: `SELECT ${listColumns} FROM transactions WHERE store_id=? AND id IN (${ids.map(() => "?").join(",")}) ORDER BY length(batch_id), batch_id`,
+        args: [ctx.storeId, ...ids],
       });
       if (existing.rows.length) {
         await write.commit();
         return { transactions: existing.rows.map(decode), replayed: true };
       }
-      const statements = prepared.map(tx => {
-        const args = values(tx);
+      const statements = prepared.map((tx) => {
+        const args = values(tx, ctx);
         return { sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${args.map(() => "?").join(",")})`, args };
       });
       await write.batch(statements);
@@ -93,45 +96,62 @@ export async function saveVoiceBatch(body: Record<string, unknown>): Promise<Voi
   });
 }
 
-export async function createTransaction(body: Record<string, unknown>) {
+export async function createTransaction(ctx: StoreContext, body: Record<string, unknown>) {
   return serializeWrite(async () => {
-    const menu = await getMenu({ fresh: true, includeArchived: true });
+    const menu = await getMenu(ctx, { fresh: true, includeArchived: true });
     const validated = validateTransaction(body, menu);
     const tx: Transaction = {
       ...validated,
-      id: validated.batchId ? batchTransactionId(validated.batchId) : randomBytes(16).toString("hex"),
+      id: validated.batchId ? batchTransactionId(ctx.storeId, validated.batchId) : randomBytes(16).toString("hex"),
       createdAt: new Date().toISOString(),
     };
     const db = await database();
+    const args = values(tx, ctx);
+    const placeholders = args.map(() => "?").join(",");
     if (tx.batchId) {
-      await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${values(tx).map(() => "?").join(",")}) ON CONFLICT(id) DO NOTHING`, args: values(tx) });
-      const existing = await db.execute({ sql: `SELECT ${columns} FROM transactions WHERE id = ?`, args: [tx.id] });
+      await db.execute({
+        sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${placeholders}) ON CONFLICT(id) DO NOTHING`,
+        args,
+      });
+      const existing = await db.execute({
+        sql: `SELECT ${columns} FROM transactions WHERE id = ? AND store_id = ?`,
+        args: [tx.id, ctx.storeId],
+      });
+      if (!existing.rows.length) throw new ApiError(409, "ID transaksi bentrok; coba lagi");
       return decode(existing.rows[0]);
     }
-    await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${values(tx).map(() => "?").join(",")})`, args: values(tx) });
+    await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${placeholders})`, args });
     return tx;
   });
 }
 
-export async function patchTransaction(id: string, patch: Record<string, unknown>) {
+export async function patchTransaction(ctx: StoreContext, id: string, patch: Record<string, unknown>) {
   return serializeWrite(async () => {
     if (!idPattern.test(id)) throw new ApiError(404, "transaksi tidak ditemukan");
     fields(patch, txFields);
     if (!Object.keys(patch).length || Object.values(patch).some((value) => value === null)) {
       throw new ApiError(400, "patch wajib diisi dan field tidak boleh null");
     }
-    const menu = patch.items === undefined ? [] : await getMenu({ fresh: true, includeArchived: true });
+    const menu = patch.items === undefined ? [] : await getMenu(ctx, { fresh: true, includeArchived: true });
     const db = await database();
     const transaction = await db.transaction("write");
     try {
-      const result = await transaction.execute({ sql: `SELECT ${columns} FROM transactions WHERE id = ?`, args: [id] });
+      const result = await transaction.execute({
+        sql: `SELECT ${columns} FROM transactions WHERE id = ? AND store_id = ?`,
+        args: [id, ctx.storeId],
+      });
       if (!result.rows.length) throw new ApiError(404, "transaksi tidak ditemukan");
       const { id: savedId, createdAt, ...saved } = decode(result.rows[0]);
-      const tx: Transaction = { ...validateTransaction({ ...saved, ...patch }, menu, patch.items === undefined ? saved.items : undefined), id: savedId, createdAt };
-      const args = values(tx);
+      const tx: Transaction = {
+        ...validateTransaction({ ...saved, ...patch }, menu, patch.items === undefined ? saved.items : undefined),
+        id: savedId, createdAt,
+      };
+      const args = values(tx, ctx);
       await transaction.execute({
-        sql: "UPDATE transactions SET type=?, at=?, items=?, total=?, source=?, note=?, transcript=?, payment_method=?, created_at=?, review_status=?, unmatched=?, is_demo=?, batch_id=?, batch_summary=?, catalog=?, at_utc=? WHERE id=?",
-        args: [...args.slice(1), id],
+        sql: `UPDATE transactions SET type=?, at=?, items=?, total=?, source=?, note=?, transcript=?, payment_method=?,
+          created_at=?, review_status=?, unmatched=?, is_demo=?, batch_id=?, batch_summary=?, catalog=?, at_utc=?
+          WHERE id=? AND store_id=?`,
+        args: [...args.slice(1, 16), args[18], id, ctx.storeId],
       });
       await transaction.commit();
       return tx;
@@ -141,16 +161,19 @@ export async function patchTransaction(id: string, patch: Record<string, unknown
   });
 }
 
-export async function deleteTransaction(id: string) {
+export async function deleteTransaction(ctx: StoreContext, id: string) {
   return serializeWrite(async () => {
     if (!idPattern.test(id)) throw new ApiError(404, "transaksi tidak ditemukan");
     const db = await database();
-    const result = await db.execute({ sql: "DELETE FROM transactions WHERE id = ?", args: [id] });
+    const result = await db.execute({
+      sql: "DELETE FROM transactions WHERE id = ? AND store_id = ?",
+      args: [id, ctx.storeId],
+    });
     if (!result.rowsAffected) throw new ApiError(404, "transaksi tidak ditemukan");
   });
 }
 
-export async function listTransactions(params: URLSearchParams) {
+export async function listTransactions(ctx: StoreContext, params: URLSearchParams) {
   const from = params.get("from");
   const to = params.get("to");
   const kind = params.get("type");
@@ -162,8 +185,8 @@ export async function listTransactions(params: URLSearchParams) {
   }
   if (kind && multiple !== null) throw new ApiError(400, "gunakan salah satu type atau types");
   const kinds = multiple === null ? (kind ? [kind] : []) : multiple.split(",");
-  const clauses: string[] = [];
-  const args: InValue[] = [];
+  const clauses: string[] = ["store_id = ?"];
+  const args: InValue[] = [ctx.storeId];
   const fromKey = from ? timeKey(from) : "";
   const toKey = to ? timeKey(to) : "";
   if (fromKey && toKey && fromKey >= toKey) throw new ApiError(400, "from harus sebelum to");
@@ -177,9 +200,7 @@ export async function listTransactions(params: URLSearchParams) {
     args.push(...kinds);
   }
   const db = await database();
-  // Batch size guard + row fetch into a single read pipeline (1 HTTP round-trip instead of 4)
-  // and omit the large menu snapshot (`catalog`) which list views never display.
-  const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
+  const where = " WHERE " + clauses.join(" AND ");
   const selection = `FROM transactions${where} ORDER BY at_utc DESC, created_at DESC, id`;
   const bounded = limit === undefined ? selection : selection + " LIMIT ?";
   const boundedArgs = limit === undefined ? args : [...args, limit];
@@ -199,7 +220,7 @@ export async function listTransactions(params: URLSearchParams) {
   return result.rows.map(decode);
 }
 
-export async function summarize(range: SummaryRange, now = new Date()): Promise<Summary> {
+export async function summarize(ctx: StoreContext, range: SummaryRange, now = new Date()): Promise<Summary> {
   const day = 86400000;
   const wibOffset = 7 * 3600000;
   const today = Math.floor((now.getTime() + wibOffset) / day) * day - wibOffset;
@@ -230,10 +251,10 @@ export async function summarize(range: SummaryRange, now = new Date()): Promise<
       coalesce(sum(CASE WHEN type='sale' AND payment_method='tunai' THEN total ELSE 0 END),0) AS tunai,
       coalesce(sum(CASE WHEN type='sale' AND payment_method='qris' THEN total ELSE 0 END),0) AS qris,
       count(CASE WHEN type='sale' THEN 1 END) AS sales
-      FROM transactions WHERE at_utc >= ? AND at_utc < ?
+      FROM transactions WHERE store_id = ? AND at_utc >= ? AND at_utc < ?
       AND review_status NOT IN ('pending','discarded') AND is_demo=0
       GROUP BY bucket_idx`,
-    args: [...keys.slice(1, count), keys[0], keys[count]],
+    args: [...keys.slice(1, count), ctx.storeId, keys[0], keys[count]],
   });
   const byBucket = new Map<number, Row>();
   for (const row of result.rows) byBucket.set(Number(row.bucket_idx), row);

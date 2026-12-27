@@ -10,6 +10,7 @@ import { handleTranscribe } from "../src/lib/server/transcribe";
 import { TranscriptBatcher } from "../src/lib/transcript-batcher";
 import { HISTORY_REVIEW, voiceReview } from "../src/lib/voice-batches";
 import { saveVoiceBatch } from "../src/lib/server/store";
+import { localStoreContext } from "../src/lib/server/tenancy";
 import { SEED_MENU } from "../src/lib/menu";
 
 const dir = mkdtempSync(join(tmpdir(), "voice-history-"));
@@ -104,8 +105,8 @@ test("replaying a corrected filtered clip twice creates one pending transaction"
     type: "sale", items: [{ menuId: "es-teh", qty: 1 }], ...voiceReview(clip, []),
   };
   const submission = { batchId: clip.id, at: clip.createdAt, transcript: correction, catalog: SEED_MENU, entries: [entry] };
-  const first = await saveVoiceBatch(submission);
-  const retry = await saveVoiceBatch(submission);
+  const first = await saveVoiceBatch(await localStoreContext(), submission);
+  const retry = await saveVoiceBatch(await localStoreContext(), submission);
   assert.equal(first.transactions[0].reviewStatus, "pending");
   assert.deepEqual(first.transactions[0].unmatched, [HISTORY_REVIEW]);
   assert.equal(retry.replayed, true);
