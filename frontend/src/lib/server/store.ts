@@ -4,7 +4,6 @@ import type { InValue, Row } from "@libsql/client";
 import type { Summary, SummaryRange, Transaction } from "../api/types";
 import { getMenu } from "./menu";
 import { database } from "./db";
-import { rewardReferralForFirstTransaction } from "./growth/referral";
 import type { StoreContext } from "./tenancy";
 import { MAX_VOICE_ENTRIES, voiceBatchKeys, voiceEntryKey, type VoiceSaveResult } from "../api/voice-submission";
 import { ApiError, fields, object } from "./http";
@@ -89,16 +88,11 @@ export async function saveVoiceBatch(ctx: StoreContext, body: Record<string, unk
       write.close();
     }
   });
-  if (!result.replayed) {
-    await rewardReferralForFirstTransaction(ctx).catch((error) => {
-      console.error("referral reward failed", error instanceof Error ? error.name : "unknown");
-    });
-  }
   return result;
 }
 
 export async function createTransaction(ctx: StoreContext, body: Record<string, unknown>) {
-  const created = await serializeWrite(async () => {
+  return serializeWrite(async () => {
     const menu = await getMenu(ctx, { fresh: true, includeArchived: true });
     const validated = validateTransaction(body, menu);
     const tx: Transaction = {
@@ -124,10 +118,6 @@ export async function createTransaction(ctx: StoreContext, body: Record<string, 
     await db.execute({ sql: `INSERT INTO transactions (${columns}, at_utc) VALUES (${placeholders})`, args });
     return tx;
   });
-  await rewardReferralForFirstTransaction(ctx).catch((error) => {
-    console.error("referral reward failed", error instanceof Error ? error.name : "unknown");
-  });
-  return created;
 }
 
 export async function patchTransaction(ctx: StoreContext, id: string, patch: Record<string, unknown>) {

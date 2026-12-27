@@ -4,6 +4,8 @@ import { database } from "./db";
 import { ApiError, json } from "./http";
 import { growthDatabase } from "./growth/db";
 import { attributeReferralForNewUser, REFERRAL_COOKIE } from "./growth/referral";
+import { getAccessState } from "./growth/access";
+import { storeIdForUser } from "./ids";
 
 export const SESSION_COOKIE = "petung_session";
 export const OAUTH_COOKIE = "petung_oauth";
@@ -125,7 +127,14 @@ export async function ensureAuthTables() {
   return db;
 }
 
-/** Maintenance allowlist: missing/empty ALLOWED_LOGIN_EMAILS denies every account. */
+export type LoginAccessMode = "open" | "allowlist";
+
+/** Explicit switch: LOGIN_ACCESS_MODE=open opens login to all verified Google accounts. Empty/invalid -> allowlist. */
+export function loginAccessMode(env: Env = process.env): LoginAccessMode {
+  return String(env.LOGIN_ACCESS_MODE ?? "").trim().toLowerCase() === "open" ? "open" : "allowlist";
+}
+
+/** Allowlist (default): missing/empty ALLOWED_LOGIN_EMAILS denies every account. Open mode ignores the allowlist. */
 export function allowedLoginEmails(env: Env = process.env): string[] {
   const raw = env.ALLOWED_LOGIN_EMAILS?.trim();
   if (!raw) return [];
@@ -135,6 +144,7 @@ export function allowedLoginEmails(env: Env = process.env): string[] {
 export function isLoginAllowed(email: string | null | undefined, env: Env = process.env): boolean {
   const normalized = String(email ?? "").trim().toLowerCase();
   if (!normalized) return false;
+  if (loginAccessMode(env) === "open") return true;
   return allowedLoginEmails(env).includes(normalized);
 }
 
@@ -191,7 +201,7 @@ export function startGoogleOAuth(request: Request, env: Env = process.env): Resp
   if (!clientId || !clientSecret) {
     return Response.redirect(`${origin}/login?error=not_configured`, 302);
   }
-  if (!allowedLoginEmails(env).length) {
+  if (loginAccessMode(env) === "allowlist" && !allowedLoginEmails(env).length) {
     const headers = new Headers({ Location: `${origin}/login?error=not_allowed`, "Cache-Control": "no-store" });
     return new Response(null, { status: 302, headers });
   }
@@ -355,8 +365,15 @@ export async function handleGoogleCallback(
   }
 
   const next = sanitizeNext(parsed.next);
+  let destination = next;
+  try {
+    const access = await getAccessState({ storeId: storeIdForUser(userId), userId }, nowMs);
+    if (access.status === "none") destination = "/voucher";
+  } catch {
+    destination = "/voucher";
+  }
   const headers = new Headers({
-    Location: `${origin}${next}`,
+    Location: `${origin}${destination}`,
     "Cache-Control": "no-store",
   });
   headers.append("Set-Cookie", clearOAuthCookie);

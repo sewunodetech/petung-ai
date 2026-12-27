@@ -172,21 +172,10 @@ export async function attributeReferralForNewUser(userId: string, rawCode: unkno
               VALUES (?,?,?,?,?,?,'pending',0,?)`,
         args: [id, referrerStoreId, referrerUserId, referredStoreId, userId, code, nowIso],
       });
-      const redeemed = await tx.execute({
-        sql: "SELECT 1 FROM voucher_redemptions WHERE store_id=? OR user_id=? LIMIT 1",
-        args: [referredStoreId, userId],
-      });
-      let inviteDays = 0;
-      if (!redeemed.rows.length) {
-        const grant = await applyGrant(tx, {
-          storeId: referredStoreId, userId, kind: "referral_invite", days: REFERRAL_INVITE_DAYS,
-          sourceId: id, createdBy: "referral",
-        }, now);
-        await tx.execute({ sql: "UPDATE referrals SET invite_grant_id=? WHERE id=?", args: [grant.grantId, id] });
-        inviteDays = REFERRAL_INVITE_DAYS;
-      }
+      // No immediate free days for the invited account: it must redeem a voucher first.
+      // The referrer reward is granted when that voucher is redeemed (rewardReferralForVoucherInTx).
       await tx.commit();
-      return { attributed: true, referralId: id, inviteDays };
+      return { attributed: true, referralId: id, inviteDays: 0 };
     } catch (error) {
       try { await tx.rollback(); } catch {}
       throw error;
@@ -196,42 +185,34 @@ export async function attributeReferralForNewUser(userId: string, rawCode: unkno
   });
 }
 
-/** Pending referral reward is granted once the referred store records its first transaction. */
-export async function rewardReferralForFirstTransaction(ctx: StoreContext, now = Date.now()) {
-  const db = await growthDatabase();
-  const tx = await db.transaction("write");
-  try {
-    const ref = (await tx.execute({
-      sql: "SELECT * FROM referrals WHERE referred_store_id=? AND status='pending' LIMIT 1",
-      args: [ctx.storeId],
-    })).rows[0];
-    if (!ref) {
-      await tx.commit();
-      return null;
-    }
-    const rewardDays = await getReferralRewardDays(tx);
-    const nowIso = new Date(now).toISOString();
-    const updated = await tx.execute({
-      sql: "UPDATE referrals SET status='rewarded', reward_days=?, rewarded_at=? WHERE id=? AND status='pending'",
-      args: [rewardDays, nowIso, String(ref.id)],
-    });
-    if (!updated.rowsAffected) {
-      await tx.commit();
-      return null;
-    }
-    const grant = await applyGrant(tx, {
-      storeId: String(ref.referrer_store_id), userId: String(ref.referrer_user_id),
-      kind: "referral_reward", days: rewardDays, sourceId: String(ref.id), createdBy: "referral",
-    }, now);
-    await tx.execute({ sql: "UPDATE referrals SET reward_grant_id=? WHERE id=?", args: [grant.grantId, String(ref.id)] });
-    await tx.commit();
-    return { referralId: String(ref.id), rewardDays, grant };
-  } catch (error) {
-    try { await tx.rollback(); } catch {}
-    throw error;
-  } finally {
-    tx.close();
-  }
+/**
+ * Pending referral reward is granted once the referred account redeems a voucher.
+ * Must run inside the voucher redemption write transaction so both commit or roll back together.
+ */
+export async function rewardReferralForVoucherInTx(
+  tx: SqlExecutor,
+  referredStoreId: string,
+  sourceId: string,
+  now = Date.now(),
+): Promise<{ referralId: string; rewardDays: number } | null> {
+  const ref = (await tx.execute({
+    sql: "SELECT * FROM referrals WHERE referred_store_id=? AND status='pending' LIMIT 1",
+    args: [referredStoreId],
+  })).rows[0];
+  if (!ref) return null;
+  const rewardDays = await getReferralRewardDays(tx);
+  const nowIso = new Date(now).toISOString();
+  const updated = await tx.execute({
+    sql: "UPDATE referrals SET status='rewarded', reward_days=?, rewarded_at=? WHERE id=? AND status='pending'",
+    args: [rewardDays, nowIso, String(ref.id)],
+  });
+  if (!updated.rowsAffected) return null;
+  const grant = await applyGrant(tx, {
+    storeId: String(ref.referrer_store_id), userId: String(ref.referrer_user_id),
+    kind: "referral_reward", days: rewardDays, sourceId, createdBy: "referral",
+  }, now);
+  await tx.execute({ sql: "UPDATE referrals SET reward_grant_id=? WHERE id=?", args: [grant.grantId, String(ref.id)] });
+  return { referralId: String(ref.id), rewardDays };
 }
 
 export interface AdminReferralRow {

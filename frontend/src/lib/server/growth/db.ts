@@ -3,6 +3,8 @@ import type { Client, Transaction } from "@libsql/client";
 import { database } from "../db";
 import { migrateGrowthV1 } from "../migrations/growth-v1";
 import { migrateTenancyV1 } from "../migrations/tenancy-v1";
+import { migrateAiLimitsV1 } from "../migrations/ai-limits-v1";
+import { migrateAccessGrandfatherV1 } from "../migrations/access-grandfather-v1";
 
 let ready: Promise<void> | undefined;
 
@@ -13,6 +15,8 @@ export async function growthDatabase(): Promise<Client> {
     // Growth tables join stores/users, so the additive tenancy schema must exist first.
     await migrateTenancyV1(db);
     await migrateGrowthV1(db);
+    await migrateAiLimitsV1(db);
+    await migrateAccessGrandfatherV1(db);
   })().catch((error) => {
     ready = undefined;
     throw error;

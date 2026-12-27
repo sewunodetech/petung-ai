@@ -5,6 +5,7 @@ import { serializeWrite } from "../write-queue";
 import { growthDatabase } from "./db";
 import { applyGrant, getAccessState, type AccessState, type GrantResult } from "./access";
 import { DAY_MS, isValidCode, maskEmail, maskPhone, newId, normalizeBoundary, normalizeCode, remainingDays } from "./util";
+import { rewardReferralForVoucherInTx } from "./referral";
 
 export const VOUCHER_MAX_ATTEMPTS = 5;
 export const VOUCHER_WINDOW_MS = 15 * 60_000;
@@ -118,6 +119,7 @@ export interface RedeemResult {
   voucher: { id: string; code: string; days: number };
   grant: GrantResult;
   access: AccessState;
+  referralReward: { referralId: string; rewardDays: number } | null;
 }
 
 export async function redeemVoucher(ctx: StoreContext, rawCode: unknown): Promise<RedeemResult> {
@@ -174,15 +176,6 @@ export async function redeemVoucher(ctx: StoreContext, rawCode: unknown): Promis
       });
       if (already.rows.length) throw new ApiError(409, "Kode voucher sudah pernah dipakai akun atau toko ini.");
 
-      const referralGrant = await tx.execute({
-        sql: `SELECT 1 FROM access_grants WHERE store_id=? AND kind='referral_invite' AND status='active'
-              UNION ALL SELECT 1 FROM referrals WHERE referred_store_id=? AND status IN ('pending','rewarded') LIMIT 1`,
-        args: [ctx.storeId, ctx.storeId],
-      });
-      if (referralGrant.rows.length) {
-        throw new ApiError(409, "Akun ini sudah mendapat bonus 7 hari dari referral, tidak bisa digabung dengan kode voucher.");
-      }
-
       const grant = await applyGrant(tx, {
         storeId: ctx.storeId, userId: ctx.userId, kind: "voucher", days: voucher.days,
         sourceId: voucher.id, createdBy: `voucher:${voucher.code}`,
@@ -193,6 +186,7 @@ export async function redeemVoucher(ctx: StoreContext, rawCode: unknown): Promis
         args: [redemptionId, voucher.id, voucher.code, ctx.storeId, ctx.userId, voucher.days, new Date(now).toISOString(), grant.grantId],
       });
       await tx.execute({ sql: "UPDATE vouchers SET used_count=used_count+1, updated_at=? WHERE id=?", args: [new Date(now).toISOString(), voucher.id] });
+      const referralReward = await rewardReferralForVoucherInTx(tx, ctx.storeId, `voucher:${redemptionId}`, now);
       await tx.execute({ sql: "DELETE FROM voucher_attempts WHERE store_id=?", args: [ctx.storeId] });
       await tx.commit();
       const access = await getAccessState(ctx, now);
@@ -201,6 +195,7 @@ export async function redeemVoucher(ctx: StoreContext, rawCode: unknown): Promis
         voucher: { id: voucher.id, code: voucher.code, days: voucher.days },
         grant,
         access,
+        referralReward,
       };
     } catch (error) {
       try { await tx.rollback(); } catch {}

@@ -3,7 +3,8 @@ import { getProfile, saveProfile } from "@/lib/server/profile";
 import { createStore, listStores, updateStore } from "@/lib/server/stores";
 import { parseOrder, parseReceipt, summarizeOwnerBatch } from "@/lib/server/ai";
 import { resolveStoreContext } from "@/lib/server/tenancy";
-import { assertVoiceAllowed } from "@/lib/server/growth/access";
+import { assertAccessAllowed } from "@/lib/server/growth/access";
+import { consumeAiLimit } from "@/lib/server/ai-limits";
 import { createSupportTicket, listSupportTicketsForUser, replySupportTicketAsUser } from "@/lib/server/growth/support";
 import { redeemVoucher } from "@/lib/server/growth/voucher";
 import { getAccountOverview } from "@/lib/server/growth/account";
@@ -32,6 +33,10 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
     const params = new URL(request.url).searchParams;
     if (endpoint === "healthz" && method === "GET") return json({ status: "ok", llmConfigured: Boolean(process.env.LLM_URL || process.env.LLM_FALLBACK_URL) });
     const ctx = await resolveStoreContext(request);
+    const alwaysAllowed = endpoint === "v1/access" || endpoint === "v1/vouchers/redeem" || endpoint === "v1/support"
+      || (path.length === 4 && path[0] === "v1" && path[1] === "support" && path[3] === "messages")
+      || endpoint === "v1/settings/profile";
+    if (!alwaysAllowed) await assertAccessAllowed(ctx, method === "GET" ? "read" : "write");
     if (endpoint === "v1/menu") {
       if (method === "GET") {
         const includeArchived = params.get("includeArchived") === "1" || params.get("includeArchived") === "true";
@@ -52,15 +57,14 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
       if (method === "POST") return json(await createStore(ctx, await readJSON(request)), 201);
     }
     if (path.length === 3 && path[0] === "v1" && path[1] === "stores" && method === "PATCH") return json(await updateStore(ctx, path[2], await readJSON(request)));
-    if (endpoint === "v1/orders/parse" && method === "POST") { await assertVoiceAllowed(ctx); return json(await parseOrder(ctx, await readJSON(request), request.signal)); }
-    if (endpoint === "v1/owner/batches" && method === "POST") { await assertVoiceAllowed(ctx); return json(await saveVoiceBatch(ctx, await readJSON(request)), 201); }
-    if (endpoint === "v1/owner/batches/summarize" && method === "POST") { await assertVoiceAllowed(ctx); return json(await summarizeOwnerBatch(await readJSON(request), request.signal)); }
-    if (endpoint === "v1/receipts/parse" && method === "POST") return json(await parseReceipt(request));
+    if (endpoint === "v1/orders/parse" && method === "POST") { await consumeAiLimit(ctx, "voice"); return json(await parseOrder(ctx, await readJSON(request), request.signal)); }
+    if (endpoint === "v1/owner/batches" && method === "POST") return json(await saveVoiceBatch(ctx, await readJSON(request)), 201);
+    if (endpoint === "v1/owner/batches/summarize" && method === "POST") { await consumeAiLimit(ctx, "voice"); return json(await summarizeOwnerBatch(await readJSON(request), request.signal)); }
+    if (endpoint === "v1/receipts/parse" && method === "POST") { await consumeAiLimit(ctx, "receipt"); return json(await parseReceipt(request)); }
     if (endpoint === "v1/transactions") {
       if (method === "GET") return json(await listTransactions(ctx, params));
       if (method === "POST") {
         const body = await readJSON(request);
-        if (body.source === "voice") await assertVoiceAllowed(ctx);
         return json(await createTransaction(ctx, body), 201);
       }
     }

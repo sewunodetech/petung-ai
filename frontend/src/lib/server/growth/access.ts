@@ -8,8 +8,9 @@ import { DAY_MS, newId } from "./util";
 export const ACCESS_ENFORCEMENT_ENV = "ACCESS_ENFORCEMENT_ENABLED";
 export type GrantKind = "voucher" | "referral_invite" | "referral_reward" | "admin_extend";
 
-export function isEnforcementEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return /^(1|true|on|yes)$/i.test(String(env[ACCESS_ENFORCEMENT_ENV] ?? "").trim());
+/** Access gating is always on for real accounts; env cannot disable it. */
+export function isEnforcementEnabled(): boolean {
+  return true;
 }
 
 export interface AccessState {
@@ -25,13 +26,15 @@ export interface AccessState {
 }
 
 export async function getAccessState(ctx: Pick<StoreContext, "storeId" | "userId">, now = Date.now()): Promise<AccessState> {
-  const db = await growthDatabase();
   const enforcementEnabled = isEnforcementEnabled();
-  if (ctx.userId) {
-    const exempt = await db.execute({ sql: "SELECT 1 FROM access_exempt WHERE user_id=?", args: [ctx.userId] });
-    if (exempt.rows.length) {
-      return { active: true, status: "exempt", source: "legacy", endsAt: null, remainingDays: null, remainingMs: null, revokedAt: null, revokeReason: "", enforcementEnabled };
-    }
+  if (!ctx.userId) {
+    // Auth-disabled local fallback/tests only; real Google accounts always have a userId.
+    return { active: true, status: "exempt", source: "legacy", endsAt: null, remainingDays: null, remainingMs: null, revokedAt: null, revokeReason: "", enforcementEnabled };
+  }
+  const db = await growthDatabase();
+  const exempt = await db.execute({ sql: "SELECT 1 FROM access_exempt WHERE user_id=?", args: [ctx.userId] });
+  if (exempt.rows.length) {
+    return { active: true, status: "exempt", source: "legacy", endsAt: null, remainingDays: null, remainingMs: null, revokedAt: null, revokeReason: "", enforcementEnabled };
   }
   const row = (await db.execute({
     sql: "SELECT expires_at, revoked_at, revoke_reason FROM store_access WHERE store_id=?",
@@ -202,11 +205,23 @@ export async function revokeAccess(ctx: StoreContext, actor: string, reason: str
   return getAccessState(ctx, now);
 }
 
-/** Server-side gate for voice capture when ACCESS_ENFORCEMENT_ENABLED is on (default off). */
-export async function assertVoiceAllowed(ctx: StoreContext): Promise<void> {
-  if (!isEnforcementEnabled()) return;
-  const access = await getAccessState(ctx);
-  if (!access.active) {
-    throw new ApiError(403, "Masa gratis sudah habis. Data dan riwayat tetap bisa dibuka, tetapi mencatat pakai suara dikunci.");
+/**
+ * Server-side gate for feature APIs. Always enforced (no env switch):
+ * - none: no feature access until a voucher is redeemed.
+ * - expired: read-only history; writes/new recordings are locked.
+ * - active/exempt: full access.
+ */
+export async function assertAccessAllowed(ctx: StoreContext, mode: "read" | "write" = "read", now = Date.now()): Promise<AccessState> {
+  const access = await getAccessState(ctx, now);
+  if (access.active) return access;
+  if (access.status === "none") {
+    throw new ApiError(403, "Masukkan kode voucher terlebih dahulu untuk memakai fitur ini.");
   }
+  if (access.status === "expired" && mode === "read") return access;
+  throw new ApiError(403, "Masa gratis sudah habis. Riwayat tetap bisa dibuka, tetapi mencatat atau mengubah data baru dikunci.");
+}
+
+/** Backwards-compatible name for write/voice gates. */
+export async function assertVoiceAllowed(ctx: StoreContext): Promise<void> {
+  await assertAccessAllowed(ctx, "write");
 }

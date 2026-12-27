@@ -6,6 +6,7 @@ import { redactPii } from "../redact";
 import { outcomes } from "../voice-events";
 import { serializeWrite } from "./store";
 import { resolveStoreContext } from "./tenancy";
+import { assertAccessAllowed } from "./growth/access";
 
 const ttl = 7 * 86400000;
 let windowStart = 0;
@@ -69,6 +70,7 @@ function payload(body: Record<string, unknown>) {
 export async function voiceEvents(req: Request) {
   try {
     const ctx = await resolveStoreContext(req);
+    await assertAccessAllowed(ctx, req.method === "GET" ? "read" : "write");
     const url = new URL(req.url);
     const key = req.headers.get("x-voice-key") || "";
     const origin = req.headers.get("origin");
