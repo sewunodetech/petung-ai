@@ -27,6 +27,11 @@ export function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(appUrl(`${pathname}${search}`)), 307);
   }
 
+  // Admin console has its own separate login/session (never the customer Google session).
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) return NextResponse.next();
+  // Referral invite links are public and only set a short-lived capture cookie before login.
+  if (pathname.startsWith("/r/")) return NextResponse.next();
+
   const isPublic = PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/");
 
   if (isAuthActive() && !isPublic && !req.cookies.get("petung_session")?.value) {

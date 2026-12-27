@@ -1,0 +1,50 @@
+# Admin internal, Voucher, Referral, Pengguna & Support
+
+Branch `feat/admin-growth` (di atas `feat/store-isolation`). Semua data disimpan di database customer (Turso/libSQL) lewat migrasi aditif `growth_v1`; tidak ada data seed/demo.
+
+## Admin terpisah dari akun pengguna
+
+- Tabel `admin_users` (scrypt, role `super_admin`/`analyst`), `admin_sessions` (12 jam), `access_log` (append-only trigger) — terpisah dari `users`/`sessions` Google.
+- Cookie `sebut_admin_session` (`HttpOnly`, `SameSite=Strict`, `Secure` di production), bukan `petung_session`. Login pengguna biasa tidak bisa membuka `/admin` maupun `/api/admin/*`.
+- Semua route `/api/admin/*` dicek di server (`requireAdminApi`): tanpa sesi admin 401, role analyst pada menu sensitif 403. Proxy tidak mengalihkan `/admin` ke login Google.
+- Aksi admin (login, lihat daftar, buat/ubah voucher, ubah setelan referral, batalkan referral, perpanjang/cabut akses, balas/ubah status support, lihat pengguna) ditulis ke `access_log`.
+- Buat admin lokal tanpa seed: `ADMIN_PASSWORD='minimal-12-karakter' npm run admin:create -- <username> [super_admin|analyst]`.
+- Email/nomor ponsel di daftar admin disamarkan di server (`maskEmail`, `maskPhone`).
+
+## Menu
+
+- Operasional: Ringkasan, **Voucher & Referral**, **Pengguna**, **Support**.
+- Data & pengambilan data (dipisah): **Akuisisi** (menu asli di `feat/internal-admin-dashboard` yang mengambil/menampilkan data; tidak ada label "Pengambilan Data" di kode lama), Funnel, Pemakaian fitur, Retensi kohort, Produk terlaris, Wilayah, Error & uptime, Feedback & catatan.
+- Sistem: Log akses.
+- Halaman data lama diport dari `feat/internal-admin-dashboard` tanpa seed; tabel analitik lama dibuat kosong (belum ada tracking event di main ini).
+
+## Voucher
+
+- Tabel `vouchers` menyimpan kode di database; default `SEBUT7HARI` (7 hari) di-seed oleh migrasi (runtime tidak hardcode kode). Pencocokan abaikan huruf besar/kecil dan semua spasi.
+- `voucher_redemptions` unik per `store_id` dan `user_id` (satu akun/toko hanya sekali), `voucher_attempts` membatasi 5 percobaan/15 menit per toko.
+- `POST /api/v1/vouchers/redeem` `{code}`: transaksi SQL, cek aktif/tanggal/kuota/pemakaian ganda/konflik referral, lalu `access_grants` kind `voucher` 7×24 jam sejak dipakai. Data toko tidak pernah dihapus saat habis.
+- Admin `GET/POST /api/admin/vouchers`, `PATCH /api/admin/vouchers/:id`: buat, ubah, aktif/mati, batas pemakaian, tanggal berlaku; daftar pemakai berisi nama toko, email/HP tersamar, waktu mulai/habis, sisa hari, status.
+
+## Referral
+
+- Tiap akun punya `referral_profiles.code` (8 karakter) dan link `/r/<code>` (route publik menyimpan cookie `sebut_ref` 30 hari).
+- Akun baru (hanya user baru pada callback Google) dengan cookie referral dicatat `referrals.status='pending'`; akun diajak dapat 7 hari (`referral_invite`) dan tidak bisa digabung dengan voucher.
+- Setelah akun diajak mencatat transaksi pertama, pengajak dapat hadiah `referral_reward` sebesar default di `app_settings.referral_reward_days` (14 atau 30; diubah di admin Voucher & Referral), disimpan sebagai snapshot `reward_days` sehingga hadiah lama tidak berubah. Hari dari beberapa referral dijumlahkan ke masa akses berjalan (`store_access.expires_at`).
+- Tidak ada batas per bulan; tidak bisa mengajak diri sendiri; satu akun hanya bisa diajak sekali (`UNIQUE referred_store_id/referred_user_id`).
+- Admin bisa membatalkan referral (pending/rewarded) dengan alasan wajib; `cancelReferral` menarik grant terkait dan mengurangi masa akses.
+- Status "menunggu" terlihat oleh pengajak (`GET /api/v1/access`) dan admin (`GET /api/admin/referrals`).
+
+## Pengguna & akses
+
+- `store_access` menyimpan `expires_at`, `revoked_at`, `revoke_reason`; `access_grants` ledger hak akses; `access_exempt` mencatat akun yang sudah ada sebelum migrasi `growth_v1` (tidak ikut terkunci).
+- `GET /api/admin/users?q=`, `GET /api/admin/users/:id`, `POST /api/admin/users/:id/access` `{action:"extend",days,reason}` atau `{action:"revoke",reason}` (wajib alasan; UI konfirmasi).
+- `GET /api/v1/access` untuk pengguna: status akses, sisa hari, info voucher, kode/link referral, daftar ajakan (menunggu/masuk/dibatalkan).
+- Saklar pembatasan `ACCESS_ENFORCEMENT_ENABLED` default **mati** (env). Saat `1/true/on/yes`, akun non-exempt tanpa akses aktif ditolak di endpoint pencatatan suara di server (`/api/v1/transcribe` POST, `/api/v1/orders/parse`, `/api/v1/owner/batches`, `/api/v1/owner/batches/summarize`, `POST /api/v1/transactions` dengan `source:"voice"`) dengan 403; baca data/riwayat/menu/support tetap jalan. Transaksi manual/struk tidak dikunci.
+
+## Support
+
+- `support_tickets` + `support_messages`: pengguna `GET/POST /api/v1/support`, `POST /api/v1/support/:id/messages`; admin `GET /api/admin/support?status=`, `POST /api/admin/support/:id/reply`, `POST /api/admin/support/:id/status` (`new`/`in_progress`/`done`). Balasan admin dari status baru mengubah ke `in_progress`; balasan pengguna pada tiket `done` membuka kembali ke `new`.
+
+## Rollback
+
+`growth_v1` hanya menambah tabel; `DROP TABLE` tabel baru dan hapus penanda `growth_v1` dari `migrations`. Tabel lama (`users`, `sessions`, `transactions`, `stores`, dll.) tidak diubah oleh growth. Saklar pembatasan cukup dihapus/dikosongkan.

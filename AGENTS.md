@@ -14,6 +14,8 @@
 | Inisialisasi database Next.js | [frontend/src/lib/server/db.ts](frontend/src/lib/server/db.ts) |
 | Autentikasi Google & sesi | [frontend/src/lib/server/auth.ts](frontend/src/lib/server/auth.ts) |
 | Isolasi data per toko (`tenancy_v1`) | [frontend/src/lib/server/tenancy.ts](frontend/src/lib/server/tenancy.ts), [frontend/src/lib/server/migrations/tenancy-v1.ts](frontend/src/lib/server/migrations/tenancy-v1.ts) |
+| Growth: voucher, referral, akses, support | [frontend/src/lib/server/migrations/growth-v1.ts](frontend/src/lib/server/migrations/growth-v1.ts), [frontend/src/lib/server/growth/](frontend/src/lib/server/growth/) |
+| Admin internal | [frontend/src/lib/server/admin/](frontend/src/lib/server/admin/), [frontend/src/app/admin/](frontend/src/app/admin/) |
 | Transaksi dan ringkasan Next.js | [frontend/src/lib/server/store.ts](frontend/src/lib/server/store.ts) |
 | Menu dari database | [frontend/src/lib/server/menu.ts](frontend/src/lib/server/menu.ts) |
 | Validasi transaksi dan item | [frontend/src/lib/server/validation.ts](frontend/src/lib/server/validation.ts) |
@@ -188,6 +190,28 @@ Branch `feat/store-isolation` menambahkan kepemilikan per akun dengan `store_id`
 - `transactions`: tambah kolom `store_id TEXT NOT NULL DEFAULT ''` dan `user_id TEXT NOT NULL DEFAULT ''`; indeks `transactions_store_at(store_id, at_utc)`; indeks unik batch `transactions_store_batch_id(store_id, batch_id) WHERE batch_id <> ''` (menggantikan `transactions_batch_id`). Baris lama `store_id=''`/`user_id=''` tidak terlihat akun mana pun.
 - `voice_events`: tambah `store_id`/`user_id` DEFAULT ''; indeks `voice_events_store(store_id, device, seq DESC)`; `device` = SHA-256 `store_id:user_id:x-voice-key`; baris lama tidak terlihat.
 - Tabel lama `menu_items`, `settings.store_profile`, `users`, `sessions` tidak diubah. Laporan angka legacy: `node --env-file=.env.local frontend/scripts/legacy-counts.mjs` (hanya angka).
+
+## Admin internal, growth (voucher, referral, akses, support)
+
+Kode admin di `frontend/src/app/admin/` dan `frontend/src/lib/server/admin/` memakai database customer (bukan ADMIN_DATABASE_URL) dengan tabel terpisah `admin_users`, `admin_sessions`, `accounts`, `events`, `visits`, `product_sales`, `payments`, `uptime_pings`, `feedback`, `access_log` (append-only) yang dibuat `adminDatabase()` tanpa data seed. Cookie admin `sebut_admin_session` terpisah dari `petung_session`; `/admin` dikecualikan dari redirect login Google di `proxy.ts`. Semua `/api/admin/*` dicek `requireAdminApi` (401 tanpa sesi admin; 403 analyst pada menu sensitif). Admin lokal dibuat dengan `npm run admin:create -- <username> [super_admin|analyst]` + env `ADMIN_PASSWORD`.
+
+Migrasi aditif `growth_v1` ([growth-v1.ts](frontend/src/lib/server/migrations/growth-v1.ts)) membuat:
+
+| Tabel | Isi dan aturan |
+| --- | --- |
+| `app_settings` | key-value; default `referral_reward_days='14'` (boleh 14/30). |
+| `vouchers` | `code_norm` UNIQUE (disimpan di DB; default seed `SEBUT7HARI` 7 hari), `code_display`, `days` 1–365, `active`, `max_uses` NULL/≥1, `used_count`, `valid_from`, `valid_until`, `created_at/updated_at/updated_by`. |
+| `voucher_redemptions` | `voucher_id`, `store_id` UNIQUE, `user_id` UNIQUE, `days`, `redeemed_at`, `grant_id`; satu akun/toko hanya sekali. |
+| `voucher_attempts` | `store_id` PK, `window_start`, `count`; maks 5 percobaan/15 menit (dipersistensi, tidak ikut rollback saat redeem gagal). |
+| `store_access` | `store_id` PK, `user_id`, `expires_at`, `revoked_at`, `revoke_reason`, `updated_at`. |
+| `access_grants` | ledger `id`, `store_id`, `user_id`, `kind` (`voucher`,`referral_invite`,`referral_reward`,`admin_extend`), `source_id`, `days`, `starts_at`, `ends_at`, `status` (`active`/`cancelled`), `created_by`, pembatalan + alasan. Hari baru dijumlahkan ke `store_access.expires_at` berjalan. |
+| `access_exempt` | `user_id` PK; diisi dari `users` yang sudah ada saat migrasi (pengguna lama tidak dikunci). |
+| `referral_profiles` | `store_id` PK, `user_id` UNIQUE, `code` UNIQUE (8 karakter), `created_at`; link `/r/<code>` set cookie `sebut_ref` 30 hari. |
+| `referrals` | pengajak (`referrer_store_id`/`referrer_user_id`), diajak (`referred_store_id`/`referred_user_id` UNIQUE), `code`, `status` (`pending`,`rewarded`,`cancelled`), `reward_days` snapshot, `invite_grant_id`, `reward_grant_id`, waktu + `cancel_reason`. Hadiah pengajak diberikan saat transaksi pertama toko diajak (`createTransaction`/`saveVoiceBatch`). |
+| `support_tickets` | `id`, `store_id`, `user_id`, `subject`, `message`, `status` (`new`,`in_progress`,`done`), `created_at/updated_at`. |
+| `support_messages` | `ticket_id`, `sender` (`user`/`admin`), `admin_id`, `body`, `created_at`. |
+
+Env `ACCESS_ENFORCEMENT_ENABLED` default mati; bila `1/true/on/yes`, `assertVoiceAllowed` menolak endpoint pencatatan suara (transcribe POST, orders/parse, owner/batches, owner/batches/summarize, transaksi `source:"voice"`) untuk akun non-exempt tanpa akses aktif; baca data/riwayat tetap boleh. Detail: [docs/growth-admin.md](frontend/docs/growth-admin.md).
 
 ## Relasi dan perbedaan implementasi Go
 
