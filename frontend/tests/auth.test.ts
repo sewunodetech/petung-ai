@@ -6,9 +6,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { database } from "../src/lib/server/db";
 import {
+  getSessionUser,
   handleAuthMe,
   handleGoogleCallback,
   handleLogout,
+  isLoginAllowed,
   OAUTH_COOKIE,
   requireSession,
   sanitizeNext,
@@ -23,6 +25,7 @@ process.env.TURSO_DATABASE_URL = `file:${folder}/petung.db`;
 const ENV = {
   GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
   GOOGLE_CLIENT_SECRET: "test-client-secret",
+  ALLOWED_LOGIN_EMAILS: "pemilik@warung.id, proxy@warung.id, shared@warung.id, lama@warung.id",
 };
 
 function extractCookie(response: Response, name: string): string {
@@ -150,8 +153,76 @@ test("Google OAuth PKCE flow creates user + session, enforces 401, and revokes o
   );
 });
 
+test("maintenance allowlist rejects unlisted callback accounts with the friendly message code", async () => {
+  assert.equal(isLoginAllowed("pemilik@warung.id", ENV), true);
+  assert.equal(isLoginAllowed(" PEMILIK@warung.id ", ENV), true);
+  assert.equal(isLoginAllowed("other@warung.id", ENV), false);
+  assert.equal(isLoginAllowed("pemilik@warung.id", { ...ENV, ALLOWED_LOGIN_EMAILS: "" }), false);
+  assert.equal(isLoginAllowed("pemilik@warung.id", { GOOGLE_CLIENT_ID: ENV.GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: ENV.GOOGLE_CLIENT_SECRET }), false);
+
+  const startRes = startGoogleOAuth(new Request("https://www.sebut.id/api/auth/google"), ENV);
+  const state = new URL(startRes.headers.get("location")!).searchParams.get("state")!;
+  const oauthCookie = extractCookie(startRes, OAUTH_COOKIE);
+  const cbRes = await handleGoogleCallback(
+    new Request(`https://www.sebut.id/api/auth/google/callback?code=other&state=${state}`, {
+      headers: { cookie: oauthCookie },
+    }),
+    ENV,
+    async (input) => {
+      if (String(input).includes("/token")) return Response.json({ access_token: "ya29.other" });
+      return Response.json({ sub: "777000111", email: "other@warung.id", email_verified: true, name: "Orang Lain" });
+    },
+  );
+  assert.equal(cbRes.status, 302);
+  assert.equal(cbRes.headers.get("location"), "https://www.sebut.id/login?error=not_allowed");
+  assert.equal(extractCookie(cbRes, SESSION_COOKIE), "");
+  const db = await (await import("../src/lib/server/db")).database();
+  const created = await db.execute("SELECT count(*) n FROM users WHERE email='other@warung.id'");
+  assert.equal(Number(created.rows[0].n), 0);
+});
+
+test("maintenance allowlist rejects old sessions without deleting rows and empty env denies all", async () => {
+  const startRes = startGoogleOAuth(new Request("https://www.sebut.id/api/auth/google"), ENV);
+  const state = new URL(startRes.headers.get("location")!).searchParams.get("state")!;
+  const oauthCookie = extractCookie(startRes, OAUTH_COOKIE);
+  const cbRes = await handleGoogleCallback(
+    new Request(`https://www.sebut.id/api/auth/google/callback?code=old&state=${state}`, {
+      headers: { cookie: oauthCookie },
+    }),
+    ENV,
+    async (input) => {
+      if (String(input).includes("/token")) return Response.json({ access_token: "ya29.old" });
+      return Response.json({ sub: "888000222", email: "lama@warung.id", email_verified: true, name: "Akun Lama" });
+    },
+  );
+  const cookie = extractCookie(cbRes, SESSION_COOKIE);
+  assert.ok(cookie.startsWith(`${SESSION_COOKIE}=`));
+  const meAllowed = await handleAuthMe(new Request("https://www.sebut.id/api/auth/me", { headers: { cookie } }), ENV);
+  assert.equal((await meAllowed.json() as { authenticated: boolean }).authenticated, true);
+
+  const removedEnv = { ...ENV, ALLOWED_LOGIN_EMAILS: "someone.else@warung.id" };
+  const req = new Request("https://www.sebut.id/api/v1/transactions", { headers: { cookie } });
+  assert.equal(await getSessionUser(req, removedEnv), null);
+  await assert.rejects(requireSession(req, removedEnv), (err: { status?: number }) => err.status === 401);
+  const meBlocked = await handleAuthMe(new Request("https://www.sebut.id/api/auth/me", { headers: { cookie } }), removedEnv);
+  const meJson = await meBlocked.json() as { authenticated: boolean; user: unknown };
+  assert.equal(meJson.authenticated, false);
+  assert.equal(meJson.user, null);
+  // Old session row stays in the database; it is only ignored.
+  const db = await (await import("../src/lib/server/db")).database();
+  const sessions = await db.execute("SELECT count(*) n FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email='lama@warung.id'");
+  assert.ok(Number(sessions.rows[0].n) >= 1);
+
+  const emptyEnv = { GOOGLE_CLIENT_ID: ENV.GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: ENV.GOOGLE_CLIENT_SECRET };
+  await assert.rejects(requireSession(req, emptyEnv), (err: { status?: number }) => err.status === 401);
+  const startEmpty = startGoogleOAuth(new Request("https://www.sebut.id/api/auth/google"), emptyEnv);
+  assert.equal(startEmpty.status, 302);
+  assert.equal(startEmpty.headers.get("location"), "https://www.sebut.id/login?error=not_allowed");
+  assert.equal(await getSessionUser(req, emptyEnv), null);
+});
+
 test("AUTH_ALLOWED_EMAILS blocks unlisted Google accounts", async () => {
-  const restrictedEnv = { ...ENV, AUTH_ALLOWED_EMAILS: "owner@petung.id, admin@petung.id" };
+  const restrictedEnv = { ...ENV, ALLOWED_LOGIN_EMAILS: "owner@petung.id, admin@petung.id, stranger@gmail.com", AUTH_ALLOWED_EMAILS: "owner@petung.id, admin@petung.id" };
   const startRes = startGoogleOAuth(new Request("http://localhost:3107/api/auth/google"), restrictedEnv);
   const state = new URL(startRes.headers.get("location")!).searchParams.get("state")!;
   const oauthCookie = extractCookie(startRes, OAUTH_COOKIE);

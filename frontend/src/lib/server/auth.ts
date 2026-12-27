@@ -123,6 +123,19 @@ export async function ensureAuthTables() {
   return db;
 }
 
+/** Maintenance allowlist: missing/empty ALLOWED_LOGIN_EMAILS denies every account. */
+export function allowedLoginEmails(env: Env = process.env): string[] {
+  const raw = env.ALLOWED_LOGIN_EMAILS?.trim();
+  if (!raw) return [];
+  return raw.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+}
+
+export function isLoginAllowed(email: string | null | undefined, env: Env = process.env): boolean {
+  const normalized = String(email ?? "").trim().toLowerCase();
+  if (!normalized) return false;
+  return allowedLoginEmails(env).includes(normalized);
+}
+
 export function isEmailAllowed(email: string, env: Env = process.env): boolean {
   const raw = env.AUTH_ALLOWED_EMAILS?.trim();
   if (!raw) return true;
@@ -131,7 +144,7 @@ export function isEmailAllowed(email: string, env: Env = process.env): boolean {
   return allowed.includes(email.trim().toLowerCase());
 }
 
-export async function getSessionUser(request: Request): Promise<AuthUser | null> {
+export async function getSessionUser(request: Request, env: Env = process.env): Promise<AuthUser | null> {
   const cookies = parseCookies(request.headers.get("cookie"));
   const token = cookies[SESSION_COOKIE];
   if (!token || token.length < 32) return null;
@@ -150,6 +163,9 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
     await db.execute({ sql: "DELETE FROM sessions WHERE token_hash = ?", args: [hash] }).catch(() => {});
     return null;
   }
+  // Old sessions of accounts outside the maintenance allowlist stop working immediately,
+  // without deleting their session rows. Empty allowlist denies everyone.
+  if (!isLoginAllowed(String(row.email ?? ""), env)) return null;
   return {
     id: String(row.id),
     email: String(row.email),
@@ -161,7 +177,7 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
 /** Enforces a valid Google session on protected API routes whenever Google OAuth is configured. */
 export async function requireSession(request: Request, env: Env = process.env): Promise<AuthUser | null> {
   if (!isAuthEnabled(env)) return null;
-  const user = await getSessionUser(request);
+  const user = await getSessionUser(request, env);
   if (!user) throw new ApiError(401, "Silakan login dengan akun Google terlebih dahulu.");
   return user;
 }
@@ -172,6 +188,10 @@ export function startGoogleOAuth(request: Request, env: Env = process.env): Resp
   const origin = requestOrigin(request);
   if (!clientId || !clientSecret) {
     return Response.redirect(`${origin}/login?error=not_configured`, 302);
+  }
+  if (!allowedLoginEmails(env).length) {
+    const headers = new Headers({ Location: `${origin}/login?error=not_allowed`, "Cache-Control": "no-store" });
+    return new Response(null, { status: 302, headers });
   }
   const url = new URL(request.url);
   const next = sanitizeNext(url.searchParams.get("next"));
@@ -286,6 +306,7 @@ export async function handleGoogleCallback(
   const sub = typeof profile.sub === "string" ? profile.sub.trim() : "";
   const email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : "";
   if (!sub || !email || profile.email_verified !== true) return fail("unverified_email");
+  if (!isLoginAllowed(email, env)) return fail("not_allowed");
   if (!isEmailAllowed(email, env)) return fail("unauthorized_email");
 
   const userId = `google:${sub}`;
@@ -339,7 +360,7 @@ export async function handleGoogleCallback(
 export async function handleAuthMe(request: Request, env: Env = process.env): Promise<Response> {
   const authEnabled = isAuthEnabled(env);
   try {
-    const user = await getSessionUser(request);
+    const user = await getSessionUser(request, env);
     return json({ authenticated: Boolean(user), authEnabled, user });
   } catch {
     return json({ authenticated: false, authEnabled, user: null });
