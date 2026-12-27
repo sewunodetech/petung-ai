@@ -22,21 +22,26 @@ export default async function Overview() {
     <>
       <h1>Ringkasan</h1>
       <p className="sub">Ringkasan akun, akses, voucher, dan laporan bantuan.</p>
-      <div className="adm-grid">
-        <div className="adm-card kpi"><div className="label">Akun terdaftar</div><div className="value">{users}</div><div className="small muted">{stores} toko · {exempt} akun lama tetap terbuka</div></div>
-        <div className="adm-card kpi"><div className="label">Akses aktif</div><div className="value">{activeAccess}</div><div className="small muted">dari voucher, referral, atau perpanjangan admin</div></div>
-        <div className="adm-card kpi"><div className="label">Voucher dipakai</div><div className="value">{redemptions}</div><div className="small muted"><Link href="/admin/vouchers">Kelola Voucher &amp; Referral →</Link></div></div>
-        <div className="adm-card kpi"><div className="label">Referral</div><div className="value">{pendingRef} <span className="small muted" style={{ fontWeight: 400 }}>menunggu</span></div><div className="small muted">{rewardedRef} hadiah sudah masuk</div></div>
-        <div className="adm-card kpi"><div className="label">Laporan bantuan</div><div className="value">{newTickets} <span className="small muted" style={{ fontWeight: 400 }}>baru</span></div><div className="small muted">{openTickets} belum selesai · <Link href="/admin/support">Buka Bantuan →</Link></div></div>
-        <div className="adm-card kpi"><div className="label">Pengguna</div><div className="value">{users}</div><div className="small muted"><Link href="/admin/users">Cari akun &amp; atur akses →</Link></div></div>
-      </div>
-      <div className="adm-card">
-        <h2>Menu</h2>
-        <div className="adm-actions">
-          <Link className="adm-badge info" href="/admin/vouchers">Voucher &amp; Referral</Link>
-          <Link className="adm-badge info" href="/admin/users">Pengguna</Link>
-          <Link className="adm-badge info" href="/admin/support">Bantuan</Link>
-          <span className="small muted">Menu data (Akuisisi, Funnel, dan lainnya) ada di grup terpisah di sidebar.</span>
+      <div className="adm-grid adm-grid-4">
+        <div className="adm-card kpi">
+          <div className="label">Akun terdaftar</div>
+          <div className="value">{users}</div>
+          <div className="small muted">{stores} toko · {activeAccess} akses aktif · {exempt} akun lama tetap terbuka</div>
+        </div>
+        <div className="adm-card kpi">
+          <div className="label">Voucher dipakai</div>
+          <div className="value">{redemptions}</div>
+          <div className="small muted"><Link href="/admin/vouchers">Kelola Voucher &amp; Referral →</Link></div>
+        </div>
+        <div className="adm-card kpi">
+          <div className="label">Referral</div>
+          <div className="value">{pendingRef} <span className="small muted" style={{ fontWeight: 400 }}>menunggu</span></div>
+          <div className="small muted">{rewardedRef} hadiah sudah masuk</div>
+        </div>
+        <div className="adm-card kpi">
+          <div className="label">Laporan bantuan</div>
+          <div className="value">{newTickets} <span className="small muted" style={{ fontWeight: 400 }}>baru</span></div>
+          <div className="small muted">{openTickets} belum selesai · <Link href="/admin/support">Buka Bantuan →</Link></div>
         </div>
       </div>
     </>

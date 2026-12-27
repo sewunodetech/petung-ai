@@ -17,6 +17,7 @@ type Referral = {
 };
 
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
+const fmtShort = (iso: string) => iso ? new Date(iso).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" }) : "–";
 const dateInput = (iso: string) => iso ? new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10) : "";
 const REDEEM_STATUS_LABEL: Record<string, string> = { active: "Aktif", expired: "Habis", cancelled: "Dibatalkan", revoked: "Dicabut" };
 const REFERRAL_STATUS_LABEL: Record<string, string> = { pending: "Menunggu transaksi pertama", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
@@ -171,8 +172,8 @@ export function VouchersClient() {
 
           <section className="adm-card">
             <h2>Daftar voucher</h2>
-            <div className="adm-wrap">
-              <table className="adm-table-stack">
+            <div className="adm-wrap adm-desktop-table">
+              <table>
                 <thead><tr><th>Kode</th><th className="n">Hari</th><th>Status</th><th className="n">Terpakai</th><th>Mulai</th><th>Sampai</th><th>Aksi</th></tr></thead>
                 <tbody>
                   {vouchers.map((v) => (
@@ -194,6 +195,23 @@ export function VouchersClient() {
                   {!vouchers.length && !loading && <tr><td colSpan={7} data-label="" className="adm-table-empty">Belum ada voucher.</td></tr>}
                 </tbody>
               </table>
+            </div>
+            <div className="adm-mobile-cards" aria-label="Daftar voucher">
+              {vouchers.map((v) => (
+                <div key={`m-${v.id}`} className="adm-mcard">
+                  <div className="adm-mcard-top">
+                    <span className="adm-mcard-title">{v.code}</span>
+                    <span className={`adm-badge ${v.active ? "ok" : "bad"}`}>{v.active ? "Aktif" : "Mati"}</span>
+                  </div>
+                  <div className="adm-mcard-sub">{v.days} hari · terpakai {v.usedCount}{v.maxUses !== null ? ` / ${v.maxUses}` : " / ∞"}</div>
+                  <div className="adm-mcard-line">{v.validFrom || v.validUntil ? `${v.validFrom ? `Mulai ${fmtShort(v.validFrom)}` : "Mulai bebas"} · ${v.validUntil ? `sampai ${fmtShort(v.validUntil)}` : "tanpa batas akhir"}` : "Tanpa batas tanggal"}</div>
+                  <div className="adm-mcard-actions">
+                    <button type="button" className="ghost sm" disabled={busy} onClick={() => startEdit(v)}>Ubah</button>
+                    <button type="button" className={`sm ${v.active ? "outline-danger" : "outline-ok"}`} disabled={busy} onClick={() => toggle(v)}>{v.active ? "Matikan" : "Aktifkan"}</button>
+                  </div>
+                </div>
+              ))}
+              {!vouchers.length && !loading && <div className="adm-mcard adm-mcard-empty">Belum ada voucher.</div>}
             </div>
             {editing && (
               <div className="adm-edit-panel">
@@ -217,8 +235,8 @@ export function VouchersClient() {
                 {vouchers.map((v) => <option key={v.id} value={v.id}>{v.code}</option>)}
               </select>
             </div>
-            <div className="adm-wrap">
-              <table className="adm-table-stack">
+            <div className="adm-wrap adm-desktop-table">
+              <table>
                 <thead><tr><th>Kode</th><th>Nama toko</th><th>Email</th><th>No. HP</th><th>Mulai</th><th>Habis</th><th className="n">Sisa hari</th><th>Status</th></tr></thead>
                 <tbody>
                   {shownRedemptions.map((r) => (
@@ -236,6 +254,21 @@ export function VouchersClient() {
                   {!shownRedemptions.length && !loading && <tr><td colSpan={8} data-label="" className="adm-table-empty">Belum ada akun yang memakai voucher ini.</td></tr>}
                 </tbody>
               </table>
+            </div>
+            <div className="adm-mobile-cards" aria-label="Akun pemakai voucher">
+              {shownRedemptions.map((r) => (
+                <div key={`m-${r.id}`} className="adm-mcard">
+                  <div className="adm-mcard-top">
+                    <span className="adm-mcard-title">{r.storeName}</span>
+                    <span className={`adm-badge ${r.status === "active" ? "ok" : r.status === "expired" ? "warn" : "bad"}`}>{REDEEM_STATUS_LABEL[r.status] ?? r.status}</span>
+                  </div>
+                  <div className="adm-mcard-sub">{[r.emailMasked, r.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
+                  <div className="adm-mcard-line">Kode {r.code} · sisa {r.status === "active" ? r.remainingDays : 0} hari</div>
+                  <div className="adm-mcard-line">Mulai {fmtShort(r.startsAt)} · habis {fmtShort(r.endsAt)}</div>
+                  {r.cancelReason && <div className="adm-mcard-reason">{r.cancelReason}</div>}
+                </div>
+              ))}
+              {!shownRedemptions.length && !loading && <div className="adm-mcard adm-mcard-empty">Belum ada akun yang memakai voucher ini.</div>}
             </div>
           </section>
         </div>
@@ -258,8 +291,8 @@ export function VouchersClient() {
 
           <section className="adm-card">
             <h2>Daftar referral</h2>
-            <div className="adm-wrap">
-              <table className="adm-table-stack">
+            <div className="adm-wrap adm-desktop-table">
+              <table>
                 <thead><tr><th>Pengajak</th><th>Diajak</th><th>Status</th><th className="n">Hadiah</th><th>Dibuat</th><th>Aksi</th></tr></thead>
                 <tbody>
                   {referrals.map((r) => (
@@ -283,6 +316,26 @@ export function VouchersClient() {
                   {!referrals.length && !loading && <tr><td colSpan={6} data-label="" className="adm-table-empty">Belum ada referral.</td></tr>}
                 </tbody>
               </table>
+            </div>
+            <div className="adm-mobile-cards" aria-label="Daftar referral">
+              {referrals.map((r) => (
+                <div key={`m-${r.id}`} className="adm-mcard">
+                  <div className="adm-mcard-top">
+                    <span className="adm-mcard-title">{r.referrerStoreName} → {r.referredStoreName}</span>
+                    <span className={`adm-badge ${r.status === "rewarded" ? "ok" : r.status === "pending" ? "warn" : "bad"}`}>{REFERRAL_STATUS_LABEL[r.status] ?? r.status}</span>
+                  </div>
+                  <div className="adm-mcard-sub">Pengajak: {r.referrerEmailMasked} · {r.referrerPhoneMasked}</div>
+                  <div className="adm-mcard-sub">Diajak: {r.referredEmailMasked} · {r.referredPhoneMasked}</div>
+                  <div className="adm-mcard-line">{r.status === "rewarded" ? `Hadiah +${r.rewardDays} hari · sisa ${r.rewardRemainingDays} hari` : r.status === "pending" ? "Hadiah menunggu transaksi pertama" : "Hadiah dibatalkan"} · {fmtShort(r.createdAt)}</div>
+                  {r.cancelReason && <div className="adm-mcard-reason">Alasan: {r.cancelReason}</div>}
+                  {r.status !== "cancelled" && (
+                    <div className="adm-mcard-actions">
+                      <button type="button" className="ghost sm" onClick={() => { setCancelId(r.id); setCancelReason(""); }}>{r.status === "pending" ? "Batalkan ajakan" : "Batalkan hadiah"}</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {!referrals.length && !loading && <div className="adm-mcard adm-mcard-empty">Belum ada referral.</div>}
             </div>
             {cancelTarget && (
               <div className="adm-edit-panel">

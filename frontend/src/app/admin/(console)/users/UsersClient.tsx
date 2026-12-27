@@ -97,8 +97,8 @@ export function UsersClient() {
         <span className="small muted adm-toolbar-count">{items.length} akun</span>
       </form>
       <div className="adm-card">
-        <div className="adm-wrap">
-          <table className="adm-table-stack">
+        <div className="adm-wrap adm-desktop-table">
+          <table>
             <thead><tr><th>Akun / Toko</th><th>Email</th><th>No. HP</th><th>Status akses</th><th className="n">Sisa hari</th><th>Berakhir</th><th>Aksi</th></tr></thead>
             <tbody>
               {items.map((a) => (
@@ -124,6 +124,31 @@ export function UsersClient() {
               {!items.length && !loading && <tr><td colSpan={7} data-label="" className="adm-table-empty">Tidak ada akun yang cocok.</td></tr>}
             </tbody>
           </table>
+        </div>
+        <div className="adm-mobile-cards" aria-label="Daftar pengguna">
+          {items.map((a) => {
+            const accessLine = a.access.status === "exempt" ? "Akun lama · tidak dikunci"
+              : a.access.status === "active" ? `Sisa ${a.access.remainingDays ?? 0} hari · habis ${fmtDate(a.access.endsAt)}`
+                : a.access.status === "expired" ? `Kedaluwarsa ${fmtDate(a.access.endsAt)}`
+                  : "Belum ada akses";
+            return (
+              <div key={`m-${a.userId}`} className="adm-mcard">
+                <div className="adm-mcard-top">
+                  <span className="adm-mcard-title">{a.storeName}</span>
+                  <span className={`adm-badge ${a.access.status === "active" || a.access.status === "exempt" ? "ok" : a.access.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[a.access.status] ?? a.access.status}</span>
+                </div>
+                <div className="adm-mcard-sub">{[a.emailMasked, a.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
+                <div className="adm-mcard-line">{accessLine}</div>
+                {a.access.revokeReason && <div className="adm-mcard-reason">Dicabut: {a.access.revokeReason}</div>}
+                <div className="adm-mcard-actions">
+                  {a.access.status !== "exempt" && <button type="button" className="ghost sm" onClick={() => openAction(a.userId, "extend")}>Perpanjang</button>}
+                  {a.access.status === "active" && <button type="button" className="outline-danger sm" onClick={() => openAction(a.userId, "revoke")}>Cabut</button>}
+                  <button type="button" className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
+                </div>
+              </div>
+            );
+          })}
+          {!items.length && !loading && <div className="adm-mcard adm-mcard-empty">Tidak ada akun yang cocok.</div>}
         </div>
       </div>
       {detail && (
