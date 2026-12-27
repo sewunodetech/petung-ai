@@ -27,6 +27,26 @@ Sudah dibuktikan oleh `frontend/tests/tenancy-migration.test.ts` (dibuat dengan 
 3. Selama proses, instance lama yang masih melayani request tetap memakai tabel lama dan tidak error karena kolom baru punya DEFAULT `''` serta tabel baru terpisah. Jangan jalankan migrasi manual terpisah dari deploy.
 4. Minta semua pengguna menutup tab lama dan login ulang bila perlu; tidak ada baris yang dihapus.
 
+## 3b. Dua jalur untuk data lama (pilih setelah keputusan owner)
+
+Default setelah migrasi: **128 transaksi lama, menu, profil, dan voice event lama tetap tersembunyi** (`store_id=''`) dan tidak terlihat akun mana pun.
+
+Jalur pindah (opsional, hanya setelah izin owner): `frontend/scripts/legacy-transfer.mjs` memindahkan baris lama ke toko SATU akun owner yang sudah pernah membuka aplikasi (tokonya sudah ada). Skrip:
+- default dry-run (hanya angka); `--email <email-owner> --apply` untuk memindahkan; `--rollback --apply` untuk membatalkan persis seperti semula;
+- semua perubahan dalam satu transaksi SQL dan dicatat di tabel `legacy_transfer_log`;
+- transaksi & voice event lama diberi `store_id`/`user_id` owner; profil lama disalin hanya bila owner belum punya profil; item menu lama ditambahkan ke menu owner hanya yang belum ada (menu owner yang sudah ada tidak ditimpa);
+- rollback mengembalikan baris lama ke `store_id=''` dan menghapus hanya item menu/profil yang disisipkan skrip; data baru milik owner tidak tersentuh.
+
+Contoh (jangan jalankan di production tanpa izin):
+
+```bash
+node --env-file=.env scripts/legacy-transfer.mjs --email <email-owner>            # dry-run
+node --env-file=.env scripts/legacy-transfer.mjs --email <email-owner> --apply    # pindah
+node --env-file=.env scripts/legacy-transfer.mjs --rollback --apply               # batal
+```
+
+Test lokal: `frontend/tests/legacy-transfer.test.ts` (dry-run, apply idempoten, rollback exact).
+
 ## 4. Cek sesudah migrasi
 
 Jalankan read-only (hanya angka) dengan env production:
