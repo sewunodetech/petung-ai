@@ -221,6 +221,84 @@ test("maintenance allowlist rejects old sessions without deleting rows and empty
   assert.equal(await getSessionUser(req, emptyEnv), null);
 });
 
+test("OAuth behind the www.sebut.id proxy uses the public callback, secure host cookie and post-login redirect", async () => {
+  const proxied = {
+    "x-forwarded-host": "www.sebut.id",
+    "x-forwarded-proto": "https",
+  };
+  const startRes = startGoogleOAuth(new Request("http://internal/api/auth/google?next=%2Fkasir", { headers: proxied }), ENV);
+  assert.equal(startRes.status, 302);
+  const authUrl = new URL(startRes.headers.get("location")!);
+  assert.equal(authUrl.searchParams.get("redirect_uri"), "https://www.sebut.id/api/auth/google/callback");
+  const state = authUrl.searchParams.get("state")!;
+  const oauthCookie = extractCookie(startRes, OAUTH_COOKIE);
+  const oauthHeader = (startRes.headers.getSetCookie?.() ?? [startRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${OAUTH_COOKIE}=`))!;
+  assert.match(oauthHeader, /; Secure/);
+  assert.doesNotMatch(oauthHeader, /Domain=/);
+
+  let tokenBody = "";
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "https://oauth2.googleapis.com/token") {
+      tokenBody = String(init?.body ?? "");
+      return Response.json({ access_token: "ya29.proxy-token" });
+    }
+    if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+      return Response.json({
+        sub: "555000111",
+        email: "proxy@warung.id",
+        email_verified: true,
+        name: "Proxy User",
+        picture: "",
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+
+  const cbRes = await handleGoogleCallback(
+    new Request(`http://internal/api/auth/google/callback?code=proxy-code&state=${state}`, {
+      headers: { ...proxied, cookie: oauthCookie },
+    }),
+    ENV,
+    mockFetch,
+  );
+  assert.equal(cbRes.status, 302);
+  assert.equal(cbRes.headers.get("location"), "https://www.sebut.id/kasir");
+  assert.equal(new URLSearchParams(tokenBody).get("redirect_uri"), "https://www.sebut.id/api/auth/google/callback");
+  const sessionHeader = (cbRes.headers.getSetCookie?.() ?? [cbRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${SESSION_COOKIE}=`))!;
+  assert.match(sessionHeader, /; Secure/);
+  assert.match(sessionHeader, /; HttpOnly/);
+  assert.match(sessionHeader, /; SameSite=Lax/);
+  assert.doesNotMatch(sessionHeader, /Domain=/);
+  const sessionCookie = extractCookie(cbRes, SESSION_COOKIE);
+
+  // A second flow with AUTH_COOKIE_DOMAIN shares the session with *.sebut.id hosts.
+  const sharedEnv = { ...ENV, AUTH_COOKIE_DOMAIN: ".sebut.id" };
+  const sharedStart = startGoogleOAuth(new Request("http://internal/api/auth/google", { headers: proxied }), sharedEnv);
+  const sharedState = new URL(sharedStart.headers.get("location")!).searchParams.get("state")!;
+  const sharedOauth = extractCookie(sharedStart, OAUTH_COOKIE);
+  const sharedCb = await handleGoogleCallback(
+    new Request(`http://internal/api/auth/google/callback?code=shared&state=${sharedState}`, {
+      headers: { ...proxied, cookie: sharedOauth },
+    }),
+    sharedEnv,
+    async (input) => {
+      if (String(input).includes("/token")) return Response.json({ access_token: "ya29.shared" });
+      return Response.json({ sub: "555000222", email: "shared@warung.id", email_verified: true, name: "Shared User" });
+    },
+  );
+  const sharedHeader = (sharedCb.headers.getSetCookie?.() ?? [sharedCb.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${SESSION_COOKIE}=`))!;
+  assert.match(sharedHeader, /; Domain=\.sebut\.id/);
+
+  const logoutRes = await handleLogout(new Request("http://internal/api/auth/logout", {
+    method: "POST",
+    headers: { ...proxied, cookie: sessionCookie },
+  }), ENV);
+  const cleared = (logoutRes.headers.getSetCookie?.() ?? [logoutRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${SESSION_COOKIE}=`))!;
+  assert.match(cleared, /Max-Age=0/);
+  assert.match(cleared, /; Secure/);
+});
+
 test("AUTH_ALLOWED_EMAILS blocks unlisted Google accounts", async () => {
   const restrictedEnv = { ...ENV, ALLOWED_LOGIN_EMAILS: "owner@petung.id, admin@petung.id, stranger@gmail.com", AUTH_ALLOWED_EMAILS: "owner@petung.id, admin@petung.id" };
   const startRes = startGoogleOAuth(new Request("http://localhost:3107/api/auth/google"), restrictedEnv);

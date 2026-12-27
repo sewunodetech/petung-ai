@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
-import { APP_URL, LANDING_URL, appUrl, isDashboardHost, isLandingHost, landingUrl } from "../src/lib/hosts";
+import { APP_URL, LANDING_URL, appUrl, isDashboardHost, isLandingHost, landingUrl, safeRedirectTarget } from "../src/lib/hosts";
 import { proxy } from "../src/proxy";
 
 test("hosts defaults route main app to https://app.sebut.id and landing to https://sebut.id", () => {
@@ -22,6 +22,14 @@ test("isLandingHost matches sebut.id and www.sebut.id only", () => {
   assert.equal(isLandingHost("dashboard.sebut.id"), false);
   assert.equal(isLandingHost("localhost:3000"), false);
   assert.equal(isLandingHost(null), false);
+});
+
+test("safeRedirectTarget blocks self and landing-host redirect loops", () => {
+  assert.equal(safeRedirectTarget("https://app.sebut.id/login", "www.sebut.id"), "https://app.sebut.id/login");
+  assert.equal(safeRedirectTarget("https://www.sebut.id/login", "www.sebut.id"), null);
+  assert.equal(safeRedirectTarget("https://www.sebut.id/login", "www.sebut.id:443"), null);
+  assert.equal(safeRedirectTarget("https://sebut.id/kasir", "www.sebut.id"), null);
+  assert.equal(safeRedirectTarget("not a url", "www.sebut.id"), null);
 });
 
 test("isDashboardHost does not match landing or main app hosts", () => {
