@@ -54,6 +54,22 @@ export function isLandingHost(host: string | null | undefined): boolean {
   return LANDING_HOSTS.some((target) => h === target || bare === hostWithoutPort(target));
 }
 
+/* Never bounce a landing-host request back to itself (or to another landing host): that is a redirect loop. */
+export function safeRedirectTarget(target: string, currentHost: string | null | undefined): string | null {
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    return null;
+  }
+  const host = currentHost?.trim().toLowerCase();
+  if (!host) return url.toString();
+  if (url.host.toLowerCase() === host || hostWithoutPort(url.host) === hostWithoutPort(host) || isLandingHost(url.host)) {
+    return null;
+  }
+  return url.toString();
+}
+
 /* Web dashboard host (analytics), separate from the PWA. Host[:port], no scheme. */
 export const DASHBOARD_HOST = (
   process.env.NEXT_PUBLIC_DASHBOARD_HOST?.trim() ||

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { appUrl, dashboardUrl, isDashboardHost, isLandingHost } from "@/lib/hosts";
+import { appUrl, dashboardUrl, isDashboardHost, isLandingHost, safeRedirectTarget } from "@/lib/hosts";
 
 /* Dashboard-host pages, served from app/(web)/analitik/<slug>. */
 const WEB_PAGES = ["detail", "ringkasan", "transaksi", "menu", "bantuan", "pengaturan"];
@@ -24,7 +24,9 @@ export function proxy(req: NextRequest) {
     if (LANDING_PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/")) {
       return NextResponse.next();
     }
-    return NextResponse.redirect(new URL(appUrl(`${pathname}${search}`)), 307);
+    const target = safeRedirectTarget(appUrl(`${pathname}${search}`), host);
+    if (!target) return NextResponse.next();
+    return NextResponse.redirect(new URL(target), 307);
   }
 
   // Admin console has its own separate login/session (never the customer Google session).
