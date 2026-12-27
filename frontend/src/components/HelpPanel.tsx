@@ -48,7 +48,7 @@ export function HelpPanel() {
   };
 
   return (
-    <section className="card stack help-panel">
+    <section className="card stack help-panel" id="bantuan">
       <div>
         <div className="section-title">Bantuan</div>
         <p className="small muted">Kirim kendala atau pertanyaan ke admin. Balasan dan status laporan muncul di bawah.</p>

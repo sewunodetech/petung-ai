@@ -7,7 +7,7 @@ import { BrandLockup } from "@/components/BrandLockup";
 
 const ERROR_MESSAGES: Record<string, string> = {
   cancelled: "Login Google dibatalkan. Silakan coba lagi.",
-  not_allowed: "Sebut AI sedang diperbaiki, sementara belum bisa dibuka.",
+  not_allowed: "Akun Google ini belum diizinkan masuk. Coba akun lain.",
   not_configured: "Login Google belum dikonfigurasi di server. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di environment.",
   unauthorized_email: "Email Google ini belum diizinkan mengakses warung ini.",
   unverified_email: "Akun Google harus memiliki email terverifikasi.",

@@ -13,7 +13,7 @@ type Referral = { code: string; path: string; inviteDays: number; rewardDaysDefa
 type Overview = { access: Access; voucher: VoucherInfo; referral: Referral };
 
 const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
-const REF_LABEL: Record<string, string> = { pending: "Menunggu transaksi pertama", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
+const REF_LABEL: Record<string, string> = { pending: "Menunggu akun diajak memakai voucher", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -79,7 +79,7 @@ export function AccessPanel() {
   const accessTitle = !access ? "–"
     : access.status === "exempt" ? "Akun lama · akses tidak dikunci"
       : access.status === "active" ? `Aktif · sisa ${access.remainingDays ?? 0} hari`
-        : access.status === "expired" ? "Masa gratis habis" : "Belum ada akses gratis";
+        : access.status === "expired" ? "Masa gratis habis · sisa 0 hari" : "Belum ada akses gratis";
   const link = data ? `${origin}${data.referral.path}` : "";
 
   return (
@@ -97,11 +97,9 @@ export function AccessPanel() {
         </div>
         {access?.status === "exempt" && <p className="small access-status-note">Akun Anda sudah ada sebelum program gratis ini, jadi akses tetap terbuka.</p>}
         {access?.status === "expired" && (
-          <p className="small access-status-note">
-            Data toko dan riwayat tetap bisa dibuka. {access.enforcementEnabled ? "Mencatat pakai suara dikunci sampai akses diperpanjang." : "Mencatat pakai suara belum dibatasi."}
-          </p>
+          <p className="small access-status-note">Data toko dan riwayat tetap bisa dibuka. Mencatat transaksi baru dikunci sampai akses diperpanjang.</p>
         )}
-        {access?.status === "none" && <p className="small access-status-note">Pakai kode voucher di bawah untuk mulai masa gratis.</p>}
+        {access?.status === "none" && <p className="small access-status-note">Masukkan kode voucher untuk membuka fitur. Sisa hari: 0.</p>}
         {access?.revokeReason && !access.active && <p className="small access-status-note">Akses dicabut admin: {access.revokeReason}</p>}
       </div>
 
@@ -118,8 +116,8 @@ export function AccessPanel() {
       <form className="stack" onSubmit={redeem} style={{ gap: 8 }}>
         <label className="field-label" htmlFor="voucher-code">Punya kode voucher?</label>
         <div className="access-voucher-row">
-          <input id="voucher-code" className="field" placeholder="Contoh: KODE7HARI" value={code} onChange={(e) => setCode(e.target.value)} maxLength={64} autoCapitalize="characters" autoComplete="off" disabled={voucherBusy} />
-          <button className="btn btn-primary" type="submit" disabled={voucherBusy}>{voucherBusy ? "Memeriksa…" : "Pakai"}</button>
+          <input id="voucher-code" className="field" placeholder="Tulis kode di sini" value={code} onChange={(e) => setCode(e.target.value)} maxLength={64} autoCapitalize="characters" autoComplete="off" disabled={voucherBusy} />
+          <button className="btn btn-primary" type="submit" disabled={voucherBusy}>{voucherBusy ? "Memeriksa…" : "Pakai kode"}</button>
         </div>
         {voucherMsg && <p className={voucherMsg.kind === "ok" ? "access-msg ok" : "access-msg err"} role={voucherMsg.kind === "err" ? "alert" : "status"}>{voucherMsg.text}</p>}
       </form>
@@ -131,13 +129,13 @@ export function AccessPanel() {
             <span className="access-pill">Kode: {data.referral.code}</span>
           </div>
           <p className="small muted" style={{ margin: "6px 0 8px" }}>
-            Usaha baru yang daftar lewat link Anda dapat {data.referral.inviteDays} hari gratis (tidak bisa digabung dengan kode voucher). Anda dapat {data.referral.rewardDaysDefault} hari setelah usaha itu mencatat transaksi pertama.
+            Usaha baru yang daftar lewat link Anda perlu memakai kode voucher untuk membuka fitur. Anda dapat {data.referral.rewardDaysDefault} hari setelah usaha itu memakai kode voucher.
           </p>
           <div className="access-link-box">
             <span className="access-link" aria-label="Link ajakan">{link}</span>
             <button className="btn btn-soft compact-btn" type="button" onClick={() => void copyLink()}>{copied ? "Tersalin" : "Salin"}</button>
           </div>
-          <div className="small muted" style={{ marginTop: 8 }}>{data.referral.pendingCount} ajakan menunggu transaksi pertama · {data.referral.rewardedCount} hadiah masuk</div>
+          <div className="small muted" style={{ marginTop: 8 }}>{data.referral.pendingCount} ajakan menunggu akun diajak memakai voucher · {data.referral.rewardedCount} hadiah masuk</div>
           {data.referral.items.length > 0 && (
             <ul className="access-list">
               {data.referral.items.map((item) => (

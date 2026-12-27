@@ -2,10 +2,11 @@ import { BottomNav } from "@/components/BottomNav";
 import { OnboardingGate } from "@/components/OnboardingGate";
 import { CloseScheduler } from "@/components/CloseScheduler";
 import { SileroPreloader } from "@/components/SileroPreloader";
+import { AccessGate } from "@/components/AccessGate";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
+    <AccessGate>
       <div className="app-frame">
         <main className="shell">{children}</main>
         <BottomNav />
@@ -13,6 +14,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <CloseScheduler />
       <OnboardingGate />
       <SileroPreloader />
-    </>
+    </AccessGate>
   );
 }
