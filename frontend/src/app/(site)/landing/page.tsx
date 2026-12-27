@@ -127,7 +127,7 @@ export default function Landing() {
                 <rect x="6" y="2" width="12" height="20" rx="2.5" />
                 <path d="M12 18h.01" />
               </svg>
-              <span>Buka app.sebut.id</span>
+              <span>Buka Aplikasi</span>
             </a>
           </div>
 
@@ -256,7 +256,7 @@ export default function Landing() {
           </p>
 
           <a className={s.cta} href={mainAppHref}>
-            Coba Gratis 7 Hari di app.sebut.id
+            Coba Gratis 7 Hari
           </a>
         </section>
 
@@ -479,7 +479,7 @@ export default function Landing() {
                 <div className={s.planCtaGroup}>
                   <InstallAppButton appHref={mainAppHref} variant="primary" label="Pasang Aplikasi" />
                   <a className={s.planSubLink} href={mainAppHref}>
-                    Atau buka langsung di app.sebut.id
+                    Atau buka langsung aplikasinya
                   </a>
                 </div>
               </article>
@@ -540,7 +540,7 @@ export default function Landing() {
             <div className={s.finalActions}>
               <InstallAppButton appHref={mainAppHref} variant="primary" />
               <a className={s.ctaLight} href={mainAppHref}>
-                Buka app.sebut.id →
+                Buka aplikasinya →
               </a>
             </div>
           </div>
@@ -561,7 +561,7 @@ export default function Landing() {
             <a href="#keunggulan">Keunggulan</a>
             <a href="#harga">Harga</a>
             <a href="#faq">FAQ</a>
-            <a href={mainAppHref}>app.sebut.id</a>
+            <a href={mainAppHref}>Aplikasi Sebut AI</a>
           </div>
         </div>
       </footer>

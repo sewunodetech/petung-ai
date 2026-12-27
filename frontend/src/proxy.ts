@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { appUrl, dashboardUrl, isDashboardHost, isLandingHost, safeRedirectTarget } from "@/lib/hosts";
+import { dashboardUrl, isDashboardHost, isLandingHost } from "@/lib/hosts";
 
 /* Dashboard-host pages, served from app/(web)/analitik/<slug>. */
 const WEB_PAGES = ["detail", "ringkasan", "transaksi", "menu", "bantuan", "pengaturan"];
@@ -11,9 +11,11 @@ function isAuthActive() {
 }
 
 /* Host-based split:
- * - sebut.id / www.sebut.id (landing host) serves the full landing page at `/` publicly, plus PWA manifest & SW.
+ * - sebut.id / www.sebut.id: landing at `/` publicly (rewritten to /landing), while app paths
+ *   (/login, /kasir, /dashboard, etc.) are served directly on the same host — no app subdomain
+ *   and no cross-host redirect loop. The Google callback is https://www.sebut.id/api/auth/google/callback.
  * - dashboard.* serves only the web analytics dashboard.
- * - app.sebut.id (and localhost) serves the main PWA app and `/landing` preview.
+ * - app.sebut.id (optional future override) and localhost serve the same PWA app.
  */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
@@ -24,9 +26,7 @@ export function proxy(req: NextRequest) {
     if (LANDING_PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/")) {
       return NextResponse.next();
     }
-    const target = safeRedirectTarget(appUrl(`${pathname}${search}`), host);
-    if (!target) return NextResponse.next();
-    return NextResponse.redirect(new URL(target), 307);
+    // Other paths continue below and are served on this same host (app + login).
   }
 
   // Admin console has its own separate login/session (never the customer Google session).

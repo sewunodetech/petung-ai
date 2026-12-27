@@ -1,8 +1,10 @@
-/* Host and URL configuration for Sebut AI across sebut.id (landing), app.sebut.id (PWA), and dashboard. */
+/* Host and URL configuration for Sebut AI across www.sebut.id (landing + PWA, default), optional app.sebut.id, and dashboard. */
 
-const DEFAULT_APP_URL = "https://app.sebut.id";
-const DEFAULT_LANDING_URL = "https://sebut.id";
+const DEFAULT_APP_URL = "https://www.sebut.id";
+const DEFAULT_LANDING_URL = "https://www.sebut.id";
 const DEFAULT_LANDING_HOSTS = ["sebut.id", "www.sebut.id"];
+/* Old deployment aliases on the frontend project redirect 301 to www; never use them as the app URL. */
+const LEGACY_REDIRECT_HOSTS = new Set(["petung-ai.vercel.app", "petung-ai-dashboard.vercel.app"]);
 
 const scheme = (host: string) => (/^(localhost|[^:]*\.localhost|127\.)/.test(host) ? "http" : "https");
 
@@ -21,12 +23,23 @@ function hostWithoutPort(host: string): string {
   return host.trim().toLowerCase().replace(/:\d+$/, "");
 }
 
-/* Main PWA app URL. Override easily with NEXT_PUBLIC_APP_URL (full URL) or NEXT_PUBLIC_APP_HOST (host[:port]). */
-export const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.trim()
-  ? normalizeBaseUrl(process.env.NEXT_PUBLIC_APP_URL)
-  : process.env.NEXT_PUBLIC_APP_HOST?.trim()
-    ? normalizeBaseUrl(process.env.NEXT_PUBLIC_APP_HOST)
-    : DEFAULT_APP_URL;
+function usableBaseUrl(raw: string | undefined): string | null {
+  if (!raw?.trim()) return null;
+  try {
+    const url = new URL(normalizeBaseUrl(raw));
+    if (LEGACY_REDIRECT_HOSTS.has(url.hostname.toLowerCase())) return null;
+    return normalizeBaseUrl(raw);
+  } catch {
+    return null;
+  }
+}
+
+/* Main PWA app URL. Default: www.sebut.id (login and app run on the same host, no app subdomain needed). */
+export function resolveAppUrl(env: Record<string, string | undefined> = process.env): string {
+  return usableBaseUrl(env.NEXT_PUBLIC_APP_URL) || usableBaseUrl(env.NEXT_PUBLIC_APP_HOST) || DEFAULT_APP_URL;
+}
+
+export const APP_URL = resolveAppUrl();
 
 export const APP_HOST = APP_URL.replace(/^https?:\/\//i, "").toLowerCase();
 
@@ -39,11 +52,11 @@ export const LANDING_HOSTS: string[] = (
     : DEFAULT_LANDING_HOSTS
 );
 
-export const LANDING_URL = process.env.NEXT_PUBLIC_LANDING_URL?.trim()
-  ? normalizeBaseUrl(process.env.NEXT_PUBLIC_LANDING_URL)
-  : process.env.NEXT_PUBLIC_LANDING_HOST?.trim()
-    ? normalizeBaseUrl(LANDING_HOSTS[0] || "sebut.id")
-    : DEFAULT_LANDING_URL;
+export const LANDING_URL = (
+  usableBaseUrl(process.env.NEXT_PUBLIC_LANDING_URL) ||
+  (process.env.NEXT_PUBLIC_LANDING_HOST?.trim() ? usableBaseUrl(LANDING_HOSTS[0] || "www.sebut.id") : null) ||
+  DEFAULT_LANDING_URL
+);
 
 export const landingUrl = (path = "/") => `${LANDING_URL}${normalizePath(path) || "/"}`;
 
@@ -64,7 +77,7 @@ export function safeRedirectTarget(target: string, currentHost: string | null | 
   }
   const host = currentHost?.trim().toLowerCase();
   if (!host) return url.toString();
-  if (url.host.toLowerCase() === host || hostWithoutPort(url.host) === hostWithoutPort(host) || isLandingHost(url.host)) {
+  if (LEGACY_REDIRECT_HOSTS.has(url.hostname.toLowerCase()) || url.host.toLowerCase() === host || hostWithoutPort(url.host) === hostWithoutPort(host) || isLandingHost(url.host)) {
     return null;
   }
   return url.toString();

@@ -25,7 +25,7 @@ process.env.TURSO_DATABASE_URL = `file:${folder}/petung.db`;
 const ENV = {
   GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
   GOOGLE_CLIENT_SECRET: "test-client-secret",
-  ALLOWED_LOGIN_EMAILS: "pemilik@warung.id, proxy@warung.id, shared@warung.id, lama@warung.id",
+  ALLOWED_LOGIN_EMAILS: "pemilik@warung.id, proxy@warung.id, shared@warung.id, lama@warung.id, www@warung.id",
 };
 
 function extractCookie(response: Response, name: string): string {
@@ -219,6 +219,57 @@ test("maintenance allowlist rejects old sessions without deleting rows and empty
   assert.equal(startEmpty.status, 302);
   assert.equal(startEmpty.headers.get("location"), "https://www.sebut.id/login?error=not_allowed");
   assert.equal(await getSessionUser(req, emptyEnv), null);
+});
+
+test("OAuth on www.sebut.id uses the registered www callback, host-only cookie and redirects back to www", async () => {
+  const proxied = { "x-forwarded-host": "www.sebut.id", "x-forwarded-proto": "https" };
+  const startRes = startGoogleOAuth(new Request("http://internal/api/auth/google?next=%2Fkasir", { headers: proxied }), ENV);
+  assert.equal(startRes.status, 302);
+  const authUrl = new URL(startRes.headers.get("location")!);
+  assert.equal(authUrl.searchParams.get("redirect_uri"), "https://www.sebut.id/api/auth/google/callback");
+  const origin = new URL(authUrl.origin);
+  assert.equal(origin.hostname, "accounts.google.com");
+  const state = authUrl.searchParams.get("state")!;
+  const oauthCookie = extractCookie(startRes, OAUTH_COOKIE);
+  const oauthHeader = (startRes.headers.getSetCookie?.() ?? [startRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${OAUTH_COOKIE}=`))!;
+  assert.match(oauthHeader, /; Secure/);
+  assert.doesNotMatch(oauthHeader, /Domain=/);
+  assert.ok(!startRes.headers.get("location")!.includes("petung-ai"));
+
+  let tokenBody = "";
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "https://oauth2.googleapis.com/token") {
+      tokenBody = String(init?.body ?? "");
+      return Response.json({ access_token: "ya29.www-token" });
+    }
+    if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+      return Response.json({ sub: "555000333", email: "www@warung.id", email_verified: true, name: "WWW User", picture: "" });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+
+  const cbRes = await handleGoogleCallback(
+    new Request(`http://internal/api/auth/google/callback?code=www-code&state=${state}`, {
+      headers: { ...proxied, cookie: oauthCookie },
+    }),
+    ENV,
+    mockFetch,
+  );
+  assert.equal(cbRes.status, 302);
+  assert.equal(cbRes.headers.get("location"), "https://www.sebut.id/kasir");
+  assert.equal(new URLSearchParams(tokenBody).get("redirect_uri"), "https://www.sebut.id/api/auth/google/callback");
+  const sessionHeader = (cbRes.headers.getSetCookie?.() ?? [cbRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${SESSION_COOKIE}=`))!;
+  assert.match(sessionHeader, /; Secure/);
+  assert.match(sessionHeader, /; HttpOnly/);
+  assert.match(sessionHeader, /; SameSite=Lax/);
+  assert.doesNotMatch(sessionHeader, /Domain=/);
+  const sessionCookie = extractCookie(cbRes, SESSION_COOKIE);
+
+  const meRes = await handleAuthMe(new Request("https://www.sebut.id/api/auth/me", { headers: { cookie: sessionCookie } }), ENV);
+  const me = await meRes.json() as { authenticated: boolean; user?: { email?: string } };
+  assert.equal(me.authenticated, true);
+  assert.equal(me.user?.email, "www@warung.id");
 });
 
 test("OAuth behind the app.sebut.id proxy uses the public callback, secure host cookie and post-login redirect", async () => {
