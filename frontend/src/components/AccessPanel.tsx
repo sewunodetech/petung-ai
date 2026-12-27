@@ -181,7 +181,7 @@ export function AccessPanel() {
         </div>
       )}
 
-      <div className="access-box">
+      <div className="access-box support-box">
         <b>Kendala / support</b>
         <p className="small muted" style={{ margin: "6px 0 8px" }}>Kirim kendala ke admin. Balasan dan status tiket muncul di bawah.</p>
         <form className="stack" onSubmit={sendSupport}>

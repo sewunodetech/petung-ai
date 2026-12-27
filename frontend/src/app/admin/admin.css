@@ -97,3 +97,25 @@
   .adm-login .box { width: auto; max-width: 340px; margin: 16px; }
   .adm .adm-form { grid-template-columns: 1fr 1fr; }
 }
+
+/* Spacing and compact action panels */
+.adm .adm-stack { display: grid; gap: 18px; }
+.adm .adm-stack > * + * { margin-top: 0; }
+.adm .adm-main > .adm-card + .adm-card,
+.adm .adm-main > .adm-grid + .adm-card,
+.adm .adm-main > .adm-card + .adm-grid,
+.adm .adm-main > .adm-grid + .adm-grid,
+.adm .adm-main > .adm-two + .adm-card,
+.adm .adm-main > .adm-card + .adm-two,
+.adm .adm-main > .adm-card + form,
+.adm .adm-main > form + .adm-card,
+.adm .adm-main > .adm-card + .adm-stack,
+.adm .adm-main > .adm-stack + .adm-card { margin-top: 18px; }
+.adm .adm-action-panel { width: 220px; max-width: 220px; padding: 10px; margin-top: 8px; }
+.adm .adm-action-panel.wide { width: 250px; max-width: 250px; }
+.adm .adm-action-panel .adm-inline-edit { grid-template-columns: 1fr; gap: 6px; }
+.adm .adm-action-panel label { font-size: 11px; }
+.adm .adm-action-panel input, .adm .adm-action-panel select { padding: 6px 8px; width: 100%; box-sizing: border-box; }
+.adm .adm-action-panel .adm-actions { flex-wrap: wrap; }
+.adm .adm-action-panel { width: 240px; max-width: 100%; }
+.adm .adm-action-panel.wide { width: 270px; max-width: 100%; }

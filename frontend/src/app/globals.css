@@ -1012,3 +1012,8 @@ html { scrollbar-gutter: stable; }
 .access-thread { display: grid; gap: 6px; margin-top: 8px; }
 .access-bubble { background: #f6f6f8; border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; }
 .access-bubble.admin { background: var(--blue-soft); }
+
+/* Keep the support submit clear of the fixed bottom navigation on phones */
+.access-panel { margin-bottom: 8px; }
+.access-panel .access-box.support-box { padding-bottom: 76px; }
+.access-panel button, .access-panel input, .access-panel textarea { scroll-margin-bottom: 96px; }

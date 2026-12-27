@@ -160,7 +160,7 @@ export function VouchersClient() {
                       <button className={`sm ${v.active ? "danger" : "ok"}`} disabled={busy} onClick={() => toggle(v)}>{v.active ? "Matikan" : "Aktifkan"}</button>
                     </div>
                     {editId === v.id && (
-                      <div className="adm-card" style={{ marginTop: 8 }}>
+                      <div className="adm-card adm-action-panel wide">
                         <div className="adm-inline-edit">
                           <label>Kode<input value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} /></label>
                           <label>Hari<input type="number" min={1} max={365} value={editForm.days} onChange={(e) => setEditForm({ ...editForm, days: Number(e.target.value) })} /></label>

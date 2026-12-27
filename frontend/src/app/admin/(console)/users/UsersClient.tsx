@@ -100,16 +100,6 @@ export function UsersClient() {
                       <button className="danger sm" onClick={() => { setAction({ userId: a.userId, mode: "revoke" }); setReason(""); }}>Cabut</button>
                       <button className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
                     </div>
-                    {action?.userId === a.userId && (
-                      <div className="adm-card" style={{ marginTop: 8 }}>
-                        <div className="small" style={{ marginBottom: 6 }}>{action.mode === "extend" ? "Perpanjang akses (ditambahkan ke sisa akses berjalan)" : "Cabut akses sekarang (data toko tetap aman)"}</div>
-                        <div className="adm-inline-edit">
-                          {action.mode === "extend" && <label>Hari<input type="number" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} /></label>}
-                          <label>Alasan (wajib)<input placeholder="mis. kompensasi / penyalahgunaan" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} /></label>
-                          <div className="adm-actions"><button className={`sm ${action.mode === "revoke" ? "danger" : ""}`} disabled={busy} onClick={() => void submitAction(a.userId)}>Konfirmasi</button><button className="ghost sm" onClick={() => setAction(null)}>Batal</button></div>
-                        </div>
-                      </div>
-                    )}
                   </td>
                 </tr>
               ))}
@@ -118,6 +108,19 @@ export function UsersClient() {
           </table>
         </div>
       </div>
+      {action && (() => {
+        const target = items.find((a) => a.userId === action.userId);
+        return (
+          <div className="adm-card adm-action-panel" role="group" aria-label={action.mode === "extend" ? "Perpanjang akses" : "Cabut akses"}>
+            <div className="small" style={{ marginBottom: 6 }}><b>{action.mode === "extend" ? "Perpanjang akses" : "Cabut akses"}</b> · {target?.storeName ?? "Akun"}<br />{action.mode === "extend" ? "Ditambahkan ke sisa akses berjalan." : "Data toko tetap aman, akses langsung dicabut."}</div>
+            <div className="adm-inline-edit">
+              {action.mode === "extend" && <label>Hari<input type="number" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} /></label>}
+              <label>Alasan (wajib)<input placeholder="mis. kompensasi / penyalahgunaan" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} /></label>
+              <div className="adm-actions"><button className={`sm ${action.mode === "revoke" ? "danger" : ""}`} disabled={busy} onClick={() => void submitAction(action.userId)}>Konfirmasi</button><button className="ghost sm" onClick={() => setAction(null)}>Batal</button></div>
+            </div>
+          </div>
+        );
+      })()}
       {detail && (
         <div className="adm-card">
           <h2>Riwayat akses akun</h2>
