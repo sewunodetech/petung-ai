@@ -86,7 +86,7 @@ export function AccessPanel() {
     <section className="card stack access-panel">
       <div>
         <div className="section-title">Akses & Voucher</div>
-        <p className="small muted">Pakai kode voucher atau ajak usaha lain untuk mendapat hari gratis tambahan.</p>
+        <p className="small muted">Pakai kode voucher untuk membuka fitur. Ajak usaha lain; Anda dapat hari gratis tambahan setelah mereka memakai voucher.</p>
       </div>
 
       <div className={`access-status ${accessTone}`} role="status">

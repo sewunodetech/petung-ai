@@ -278,7 +278,7 @@ export function VouchersClient() {
         <div className="adm-stack" role="tabpanel">
           <section className="adm-card">
             <h2>Pengaturan hadiah referral</h2>
-            <p className="small muted" style={{ margin: "-4px 0 14px" }}>Usaha baru yang daftar lewat link ajakan dapat {inviteDays} hari. Pengajak dapat hadiah setelah usaha baru itu mencatat transaksi pertama. Hadiah dari beberapa ajakan dijumlahkan.</p>
+            <p className="small muted" style={{ margin: "-4px 0 14px" }}>Tautan ajakan tetap mencatat usaha baru yang mendaftar, lalu akun itu wajib memakai kode voucher untuk membuka fitur. Pengajak mendapat hadiah setelah akun yang diajak memakai kode voucher. Hadiah dari beberapa ajakan dijumlahkan.</p>
             <div className="adm-actions">
               <label className="small muted" htmlFor="rewardDays">Hadiah untuk pengajak</label>
               <select id="rewardDays" value={rewardDays} onChange={(e) => setRewardDays(Number(e.target.value))}>

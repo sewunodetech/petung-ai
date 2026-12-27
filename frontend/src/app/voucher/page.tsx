@@ -159,7 +159,7 @@ export default function VoucherPage() {
 
             {!isExpired && (
               <p className="small muted" style={{ margin: 0 }}>
-                Belum punya kode? Hubungi admin lewat menu Bantuan atau minta link ajakan dari teman yang sudah memakai Sebut AI.
+                Belum punya kode? Tulis ke Bantuan, atau cek Instagram @sebut_in.
               </p>
             )}
 
