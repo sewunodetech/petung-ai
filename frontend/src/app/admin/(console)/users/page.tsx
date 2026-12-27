@@ -6,7 +6,7 @@ export default async function UsersPage() {
   return (
     <>
       <h1>Pengguna</h1>
-      <p className="sub">Cari akun, lihat status akses, perpanjang atau cabut akses dengan konfirmasi dan alasan. Email dan nomor ponsel disamarkan; setiap aksi tercatat di log admin.</p>
+      <p className="sub">Cari akun, lihat status akses, lalu perpanjang atau cabut dengan alasan. Email dan nomor ponsel disamarkan.</p>
       <UsersClient />
     </>
   );

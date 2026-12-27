@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 type Access = { active: boolean; status: string; source: string; endsAt: string | null; remainingDays: number | null; revokedAt: string | null; revokeReason: string };
 type Account = { userId: string; displayName: string; storeId: string; storeName: string; emailMasked: string; phoneMasked: string; createdAt: string; access: Access };
 type Grant = { id: string; kind: string; days: number; startsAt: string; endsAt: string; status: string; cancelReason: string; createdAt: string };
+type Action = { userId: string; mode: "extend" | "revoke" };
 
 const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
+const fmtDate = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" }) : "–";
 const STATUS_LABEL: Record<string, string> = { exempt: "Akun lama (tidak dikunci)", active: "Aktif", expired: "Kedaluwarsa", none: "Belum ada akses" };
 const KIND_LABEL: Record<string, string> = { voucher: "Voucher", referral_invite: "Bonus referral (diajak)", referral_reward: "Hadiah referral (pengajak)", admin_extend: "Perpanjangan admin" };
 
@@ -23,7 +25,7 @@ export function UsersClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [action, setAction] = useState<{ userId: string; mode: "extend" | "revoke" } | null>(null);
+  const [action, setAction] = useState<Action | null>(null);
   const [days, setDays] = useState(7);
   const [reason, setReason] = useState("");
   const [detail, setDetail] = useState<{ userId: string; grants: Grant[] } | null>(null);
@@ -39,7 +41,21 @@ export function UsersClient() {
 
   useEffect(() => { void load(""); }, [load]);
 
-  const submitAction = async (userId: string) => {
+  useEffect(() => {
+    if (!action) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setAction(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [action]);
+
+  const openAction = (userId: string, mode: Action["mode"]) => {
+    setAction({ userId, mode });
+    setReason("");
+    setDays(7);
+    setError(""); setNotice("");
+  };
+
+  const submitAction = async () => {
     if (!action) return;
     if (reason.trim().length < 3) { setError("Alasan wajib diisi (minimal 3 karakter)."); return; }
     const text = action.mode === "extend"
@@ -48,7 +64,7 @@ export function UsersClient() {
     if (!window.confirm(text)) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      await api(`/api/admin/users/${encodeURIComponent(userId)}/access`, {
+      await api(`/api/admin/users/${encodeURIComponent(action.userId)}/access`, {
         method: "POST",
         body: JSON.stringify(action.mode === "extend" ? { action: "extend", days, reason: reason.trim() } : { action: "revoke", reason: reason.trim() }),
       });
@@ -68,15 +84,17 @@ export function UsersClient() {
     } catch (err) { setError((err as Error).message); }
   };
 
+  const actionAccount = action ? items.find((a) => a.userId === action.userId) : null;
+
   return (
     <div className="adm-stack">
-      {error && <div className="adm-alert err" role="alert">{error}</div>}
+      {error && !action && <div className="adm-alert err" role="alert">{error}</div>}
       {notice && <div className="adm-alert ok" role="status">{notice}</div>}
-      <form className="adm-card inline" onSubmit={(e) => { e.preventDefault(); void load(query); }}>
+      <form className="adm-card adm-toolbar" onSubmit={(e) => { e.preventDefault(); void load(query); }}>
         <input aria-label="Cari akun" placeholder="Cari nama, email, atau nama toko" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={80} />
         <button type="submit" disabled={loading}>Cari</button>
         <button type="button" className="ghost" onClick={() => { setQuery(""); void load(""); }}>Reset</button>
-        <span className="small muted">{items.length} akun · email &amp; nomor disamarkan</span>
+        <span className="small muted adm-toolbar-count">{items.length} akun</span>
       </form>
       <div className="adm-card">
         <div className="adm-wrap">
@@ -85,42 +103,29 @@ export function UsersClient() {
             <tbody>
               {items.map((a) => (
                 <tr key={a.userId}>
-                  <td><b>{a.storeName}</b><div className="small muted">{a.displayName} · terdaftar {fmt(a.createdAt)}</div></td>
-                  <td className="mono small">{a.emailMasked || "–"}</td>
-                  <td className="mono small">{a.phoneMasked || "–"}</td>
+                  <td><b>{a.storeName}</b><div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
+                  <td className="nowrap">{a.emailMasked || "–"}</td>
+                  <td className="nowrap">{a.phoneMasked || "–"}</td>
                   <td>
                     <span className={`adm-badge ${a.access.status === "active" || a.access.status === "exempt" ? "ok" : a.access.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[a.access.status] ?? a.access.status}</span>
                     {a.access.revokeReason && <div className="small muted">Dicabut: {a.access.revokeReason}</div>}
                   </td>
                   <td className="n">{a.access.status === "exempt" ? "∞" : a.access.remainingDays ?? 0}</td>
-                  <td className="small">{a.access.status === "exempt" ? "Tidak dikunci" : fmt(a.access.endsAt)}</td>
+                  <td className="nowrap">{a.access.status === "exempt" ? "Tidak dikunci" : fmtDate(a.access.endsAt)}</td>
                   <td>
                     <div className="adm-actions">
-                      <button className="ghost sm" onClick={() => { setAction({ userId: a.userId, mode: "extend" }); setReason(""); setDays(7); }}>Perpanjang</button>
-                      <button className="danger sm" onClick={() => { setAction({ userId: a.userId, mode: "revoke" }); setReason(""); }}>Cabut</button>
-                      <button className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
+                      {a.access.status !== "exempt" && <button type="button" className="ghost sm" onClick={() => openAction(a.userId, "extend")}>Perpanjang</button>}
+                      {a.access.status === "active" && <button type="button" className="outline-danger sm" onClick={() => openAction(a.userId, "revoke")}>Cabut</button>}
+                      <button type="button" className="ghost sm" onClick={() => void showDetail(a.userId)}>{detail?.userId === a.userId ? "Tutup" : "Detail"}</button>
                     </div>
                   </td>
                 </tr>
               ))}
-              {!items.length && !loading && <tr><td colSpan={7} className="muted">Tidak ada akun yang cocok.</td></tr>}
+              {!items.length && !loading && <tr><td colSpan={7} className="adm-table-empty">Tidak ada akun yang cocok.</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
-      {action && (() => {
-        const target = items.find((a) => a.userId === action.userId);
-        return (
-          <div className="adm-card adm-action-panel" role="group" aria-label={action.mode === "extend" ? "Perpanjang akses" : "Cabut akses"}>
-            <div className="small" style={{ marginBottom: 6 }}><b>{action.mode === "extend" ? "Perpanjang akses" : "Cabut akses"}</b> · {target?.storeName ?? "Akun"}<br />{action.mode === "extend" ? "Ditambahkan ke sisa akses berjalan." : "Data toko tetap aman, akses langsung dicabut."}</div>
-            <div className="adm-inline-edit">
-              {action.mode === "extend" && <label>Hari<input type="number" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} /></label>}
-              <label>Alasan (wajib)<input placeholder="mis. kompensasi / penyalahgunaan" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} /></label>
-              <div className="adm-actions"><button className={`sm ${action.mode === "revoke" ? "danger" : ""}`} disabled={busy} onClick={() => void submitAction(action.userId)}>Konfirmasi</button><button className="ghost sm" onClick={() => setAction(null)}>Batal</button></div>
-            </div>
-          </div>
-        );
-      })()}
       {detail && (
         <div className="adm-card">
           <h2>Riwayat akses akun</h2>
@@ -129,11 +134,40 @@ export function UsersClient() {
               <thead><tr><th>Jenis</th><th className="n">Hari</th><th>Mulai</th><th>Berakhir</th><th>Status</th><th>Alasan batal</th></tr></thead>
               <tbody>
                 {detail.grants.map((g) => (
-                  <tr key={g.id}><td>{KIND_LABEL[g.kind] ?? g.kind}</td><td className="n">{g.days}</td><td className="small">{fmt(g.startsAt)}</td><td className="small">{fmt(g.endsAt)}</td><td><span className={`adm-badge ${g.status === "active" ? "ok" : "bad"}`}>{g.status === "active" ? "Aktif" : "Dibatalkan"}</span></td><td className="small muted">{g.cancelReason || "–"}</td></tr>
+                  <tr key={g.id}><td>{KIND_LABEL[g.kind] ?? g.kind}</td><td className="n">{g.days}</td><td className="nowrap">{fmt(g.startsAt)}</td><td className="nowrap">{fmt(g.endsAt)}</td><td><span className={`adm-badge ${g.status === "active" ? "ok" : "bad"}`}>{g.status === "active" ? "Aktif" : "Dibatalkan"}</span></td><td className="small muted">{g.cancelReason || "–"}</td></tr>
                 ))}
-                {!detail.grants.length && <tr><td colSpan={6} className="muted">Belum ada riwayat hak akses.</td></tr>}
+                {!detail.grants.length && <tr><td colSpan={6} className="adm-table-empty">Belum ada riwayat hak akses.</td></tr>}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+      {action && (
+        <div className="adm-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setAction(null); }}>
+          <div className="adm-modal" role="dialog" aria-modal="true" aria-labelledby="access-dialog-title">
+            <div className="adm-modal-head">
+              <h2 id="access-dialog-title">{action.mode === "extend" ? "Perpanjang akses" : "Cabut akses"}</h2>
+              <button type="button" className="ghost sm" aria-label="Tutup" onClick={() => setAction(null)}>×</button>
+            </div>
+            <p className="small muted" style={{ margin: "0 0 14px" }}>
+              <b style={{ color: "var(--text)" }}>{actionAccount?.storeName ?? "Akun"}</b><br />
+              {action.mode === "extend" ? "Hari tambahan ditambahkan ke sisa akses yang masih berjalan." : "Akses langsung dicabut. Data dan riwayat toko tetap aman."}
+            </p>
+            {error && <div className="adm-alert err" role="alert" style={{ margin: "0 0 12px" }}>{error}</div>}
+            <div className="adm-stack">
+              {action.mode === "extend" && (
+                <label className="adm-field" htmlFor="access-days">Jumlah hari
+                  <input id="access-days" type="number" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} autoFocus />
+                </label>
+              )}
+              <label className="adm-field" htmlFor="access-reason">Alasan (wajib)
+                <input id="access-reason" placeholder={action.mode === "extend" ? "mis. kompensasi gangguan" : "mis. penyalahgunaan"} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} autoFocus={action.mode === "revoke"} />
+              </label>
+            </div>
+            <div className="adm-modal-actions">
+              <button type="button" className="ghost" onClick={() => setAction(null)}>Batal</button>
+              <button type="button" className={action.mode === "revoke" ? "danger" : ""} disabled={busy} onClick={() => void submitAction()}>{action.mode === "extend" ? "Perpanjang" : "Cabut akses"}</button>
+            </div>
           </div>
         </div>
       )}
