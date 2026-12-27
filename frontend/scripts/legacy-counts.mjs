@@ -30,12 +30,19 @@ try {
   report.sessions = (await hasTable("sessions")) ? await count("SELECT count(*) AS n FROM sessions") : null;
   if (await hasTable("transactions")) {
     report.transactionsTotal = await count("SELECT count(*) AS n FROM transactions");
-    report.legacyTransactionsUnowned = (await hasColumn("transactions", "store_id"))
-      ? await count("SELECT count(*) AS n FROM transactions WHERE store_id='' OR user_id=''")
-      : report.transactionsTotal;
+    if (await hasColumn("transactions", "store_id")) {
+      report.legacyTransactionsUnowned = await count("SELECT count(*) AS n FROM transactions WHERE store_id='' OR user_id=''");
+      const monthly = await db.execute("SELECT substr(at,1,7) AS month, count(*) AS n FROM transactions WHERE store_id='' OR user_id='' GROUP BY substr(at,1,7) ORDER BY month");
+      report.legacyTransactionsByMonth = Object.fromEntries(monthly.rows.map((row) => [String(row.month || "tidak diketahui"), Number(row.n)]));
+    } else {
+      report.legacyTransactionsUnowned = report.transactionsTotal;
+      const monthly = await db.execute("SELECT substr(at,1,7) AS month, count(*) AS n FROM transactions GROUP BY substr(at,1,7) ORDER BY month");
+      report.legacyTransactionsByMonth = Object.fromEntries(monthly.rows.map((row) => [String(row.month || "tidak diketahui"), Number(row.n)]));
+    }
   } else {
     report.transactionsTotal = null;
     report.legacyTransactionsUnowned = null;
+    report.legacyTransactionsByMonth = null;
   }
   report.legacyMenuItemsGlobal = (await hasTable("menu_items")) ? await count("SELECT count(*) AS n FROM menu_items") : null;
   report.legacySettingsProfile = (await hasTable("settings"))
