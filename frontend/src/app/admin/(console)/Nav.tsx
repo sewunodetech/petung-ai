@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const OPS = [
-  ["/admin", "Ringkasan"], ["/admin/vouchers", "Voucher & Referral"], ["/admin/users", "Pengguna"], ["/admin/support", "Support"],
+  ["/admin", "Ringkasan"], ["/admin/vouchers", "Voucher & Referral"], ["/admin/users", "Pengguna"], ["/admin/support", "Bantuan"],
 ] as const;
 const DATA = [
   ["/admin/acquisition", "Akuisisi"], ["/admin/funnel", "Funnel"], ["/admin/features", "Pemakaian fitur"], ["/admin/retention", "Retensi kohort"],

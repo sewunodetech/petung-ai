@@ -237,3 +237,35 @@
   .adm .adm-modal { width: 100%; max-width: 440px; border-radius: 14px 14px 0 0; border-bottom: 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
   .adm .adm-modal-actions button { flex: 1; }
 }
+
+/* Bantuan: concise list + detail pane */
+.adm .adm-support-layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.adm .adm-ticket-list { padding: 8px; display: grid; gap: 4px; align-content: start; }
+.adm .adm-ticket-item { display: grid; gap: 4px; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 10px 12px; color: var(--text); font-weight: 400; min-height: 52px; white-space: normal; }
+.adm .adm-ticket-item:hover { background: var(--panel2); }
+.adm .adm-ticket-item.on { background: var(--panel2); border-color: #31465e; }
+.adm .adm-ticket-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.adm .adm-ticket-title { font-weight: 600; font-size: 13px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.adm .adm-ticket-meta { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.adm .adm-ticket-snippet { color: var(--muted); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.adm .adm-ticket-empty { color: var(--muted); padding: 22px 12px; text-align: center; font-size: 13px; }
+.adm .adm-ticket-detail { min-height: 260px; display: flex; flex-direction: column; gap: 16px; }
+.adm .adm-detail-placeholder { display: grid; place-items: center; min-height: 220px; color: var(--muted); text-align: center; font-size: 13px; padding: 20px; }
+.adm .adm-detail-head h2 { margin: 0 0 5px; font-size: 17px; line-height: 1.3; }
+.adm .adm-detail-meta { color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.adm .adm-thread { display: grid; gap: 10px; }
+.adm .adm-msg { padding: 10px 12px; border-radius: 8px; background: #0f151c; border: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
+.adm .adm-msg.admin { border-color: #1f4f7d; background: #0d1b2a; }
+.adm .adm-msg .who { color: var(--muted); font-size: 11.5px; margin-bottom: 4px; }
+.adm .adm-reply-box { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.adm .adm-reply-box .adm-actions { justify-content: flex-end; }
+.adm .adm-status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
+.adm .adm-status-row label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.adm .adm-status-select { min-width: 150px; font-weight: 600; }
+.adm .adm-status-select.new { border-color: #6b4f0f; color: var(--warn); background: #211a0b; }
+.adm .adm-status-select.in_progress { border-color: #1f4f7d; color: var(--blue); background: #0d1b2a; }
+.adm .adm-status-select.done { border-color: #1f5a2a; color: var(--ok); background: #102516; }
+@media (max-width: 960px) {
+  .adm .adm-support-layout { grid-template-columns: 1fr; }
+  .adm .adm-ticket-detail { min-height: 0; }
+}

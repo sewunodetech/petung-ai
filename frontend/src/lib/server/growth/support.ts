@@ -122,7 +122,7 @@ export async function replySupportTicketAsUser(ctx: StoreContext, ticketId: stri
   const message = cleanMessage(rawMessage);
   const db = await growthDatabase();
   const row = (await db.execute({ sql: "SELECT id,status FROM support_tickets WHERE id=? AND store_id=?", args: [ticketId, ctx.storeId] })).rows[0];
-  if (!row) throw new ApiError(404, "Tiket support tidak ditemukan");
+  if (!row) throw new ApiError(404, "Laporan tidak ditemukan");
   const now = new Date().toISOString();
   const tx = await db.transaction("write");
   try {
@@ -141,7 +141,7 @@ export async function replySupportTicketAsUser(ctx: StoreContext, ticketId: stri
   }
   const tickets = await listSupportTicketsForUser(ctx);
   const ticket = tickets.find((item) => item.id === ticketId);
-  if (!ticket) throw new ApiError(404, "Tiket support tidak ditemukan");
+  if (!ticket) throw new ApiError(404, "Laporan tidak ditemukan");
   return ticket;
 }
 
@@ -184,7 +184,7 @@ export async function replySupportTicketAsAdmin(ticketId: string, adminId: strin
   const message = cleanMessage(rawMessage, "Balasan");
   const db = await growthDatabase();
   const row = (await db.execute({ sql: "SELECT id,status FROM support_tickets WHERE id=?", args: [ticketId] })).rows[0];
-  if (!row) throw new ApiError(404, "Tiket support tidak ditemukan");
+  if (!row) throw new ApiError(404, "Laporan tidak ditemukan");
   const now = new Date().toISOString();
   const nextStatus = String(row.status) === "new" ? "in_progress" : String(row.status);
   const tx = await db.transaction("write");
@@ -211,5 +211,5 @@ export async function setSupportTicketStatus(ticketId: string, rawStatus: unknow
     sql: "UPDATE support_tickets SET status=?, updated_at=? WHERE id=?",
     args: [status, new Date().toISOString(), ticketId],
   });
-  if (!res.rowsAffected) throw new ApiError(404, "Tiket support tidak ditemukan");
+  if (!res.rowsAffected) throw new ApiError(404, "Laporan tidak ditemukan");
 }
