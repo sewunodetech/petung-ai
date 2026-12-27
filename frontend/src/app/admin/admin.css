@@ -412,3 +412,10 @@
 .adm .adm-menu-item { display: flex; width: 100%; justify-content: flex-start; background: transparent; border: 0; color: var(--text); font-weight: 500; padding: 8px 10px; min-height: 38px; border-radius: 6px; text-align: left; white-space: nowrap; }
 .adm .adm-menu-item:hover { background: var(--panel2); }
 .adm .adm-log-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+
+/* Produk terlaris: kartu omzet aman untuk angka ratusan juta di 390px */
+.adm .adm-kpi-products .kpi .value { line-height: 1.15; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .adm .adm-grid.adm-kpi-products { grid-template-columns: 1fr; }
+  .adm .adm-kpi-products .kpi .value { font-size: clamp(20px, 5.5vw, 26px); }
+}

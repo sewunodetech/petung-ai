@@ -22,7 +22,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
         <div className="adm-card"><p className="muted" style={{ margin: 0 }}>Belum ada data.</p></div>
       ) : (
         <>
-          <div className="adm-grid">
+          <div className="adm-grid adm-kpi-products">
             <Kpi label="Unit terjual" value={fmt(Math.round(r.totals.units))} hint={`${r.days} hari${r.category ? ` · ${r.category}` : ""} · produk yang memenuhi ambang`} />
             <Kpi label="Omzet produk" value={rp(r.totals.revenue)} hint="hanya produk yang memenuhi ambang" />
             <Kpi label="Toko yang menjual produk terpilih" value={fmt(r.totals.stores)} hint={`ambang minimal ${MIN_PRODUCT_STORES} toko per produk`} />
