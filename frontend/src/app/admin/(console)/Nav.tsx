@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const OPS = [
-  ["/admin", "Ringkasan"], ["/admin/vouchers", "Voucher & Referral"], ["/admin/users", "Pengguna"], ["/admin/support", "Bantuan"],
+  ["/admin", "Ringkasan"], ["/admin/vouchers", "Voucher & Referral"], ["/admin/payments", "Pembayaran"], ["/admin/users", "Pengguna"], ["/admin/support", "Bantuan"],
 ] as const;
 const DATA = [
   ["/admin/acquisition", "Akuisisi"], ["/admin/funnel", "Funnel"], ["/admin/features", "Pemakaian fitur"], ["/admin/retention", "Retensi kohort"],
@@ -12,7 +12,7 @@ const DATA = [
 ] as const;
 const SUPER = [["/admin/access-log", "Log akses"]] as const;
 
-export function Nav({ superAdmin }: { superAdmin: boolean }) {
+export function Nav({ superAdmin, pendingPayments = 0 }: { superAdmin: boolean; pendingPayments?: number }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const on = (href: string) => (href === "/admin" ? path === href : path === href || path.startsWith(href + "/")) ? "on" : "";
@@ -36,7 +36,12 @@ export function Nav({ superAdmin }: { superAdmin: boolean }) {
       </button>
       <nav id="adm-nav-panel" className={`adm-nav-panel${open ? " open" : ""}`} aria-label="Menu admin">
         <div className="sep">Operasional</div>
-        {OPS.map(([href, label]) => <Link key={href} href={href} className={on(href)} onClick={close}>{label}</Link>)}
+        {OPS.map(([href, label]) => (
+          <Link key={href} href={href} className={on(href)} onClick={close}>
+            {label}
+            {href === "/admin/payments" && pendingPayments > 0 && <span className="adm-nav-count" aria-label={`${pendingPayments} menunggu dicek`}>{pendingPayments}</span>}
+          </Link>
+        ))}
         <div className="sep">Data</div>
         {DATA.map(([href, label]) => <Link key={href} href={href} className={on(href)} onClick={close}>{label}</Link>)}
         <div className="sep">Sistem</div>

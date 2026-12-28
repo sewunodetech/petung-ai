@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
   // dev: allow HMR from the dashboard subdomain (dashboard.localhost)
   allowedDevOrigins: ["dashboard.localhost", "*.localhost"],
   images: { formats: ["image/avif", "image/webp"] },
+  serverExternalPackages: ["heic-convert", "heic-decode", "libheif-js"],
 };
 
 export default nextConfig;

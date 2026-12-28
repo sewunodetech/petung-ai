@@ -8,9 +8,9 @@ import { growthDatabase, type SqlExecutor } from "./db";
 import { applyGrant, cancelGrantInTx } from "./access";
 import { DAY_MS, isValidCode, maskEmail, maskPhone, newId, normalizeCode, remainingDays } from "./util";
 
-export const REFERRAL_REWARD_DAYS_KEY = "referral_reward_days";
-export const REFERRAL_REWARD_OPTIONS = [14, 30] as const;
-export const REFERRAL_INVITE_DAYS = 7;
+export const REFERRAL_REWARD_DAYS = 30;
+export const REFERRAL_REWARD_OPTIONS = [REFERRAL_REWARD_DAYS] as const;
+export const REFERRAL_INVITE_DAYS = 0;
 export const REFERRAL_COOKIE = "sebut_ref";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -28,21 +28,18 @@ export async function setAppSetting(key: string, value: string, now = new Date()
   });
 }
 
-export async function getReferralRewardDays(sql?: SqlExecutor): Promise<number> {
-  const db = sql ?? await growthDatabase();
-  const raw = await getAppSetting(REFERRAL_REWARD_DAYS_KEY, db);
-  const days = Number(raw);
-  return (REFERRAL_REWARD_OPTIONS as readonly number[]).includes(days) ? days : 14;
+/** Fixed reward: 30 days for the referrer on the invited friend's first approved Paket 1 purchase. */
+export async function getReferralRewardDays(_sql?: SqlExecutor): Promise<number> {
+  return REFERRAL_REWARD_DAYS;
 }
 
-/** Changing the default never touches rewards already granted (rows snapshot reward_days). */
+/** Kept for the legacy admin settings endpoint; only the fixed 30-day reward is accepted now. */
 export async function setReferralRewardDays(raw: unknown): Promise<number> {
   const days = Number(raw);
-  if (!(REFERRAL_REWARD_OPTIONS as readonly number[]).includes(days)) {
-    throw new ApiError(400, "Hadiah referral harus 14 atau 30 hari");
+  if (days !== REFERRAL_REWARD_DAYS) {
+    throw new ApiError(400, "Hadiah referral sekarang 30 hari");
   }
-  await setAppSetting(REFERRAL_REWARD_DAYS_KEY, String(days));
-  return days;
+  return REFERRAL_REWARD_DAYS;
 }
 
 function randomCode(): string {
@@ -172,8 +169,9 @@ export async function attributeReferralForNewUser(userId: string, rawCode: unkno
               VALUES (?,?,?,?,?,?,'pending',0,?)`,
         args: [id, referrerStoreId, referrerUserId, referredStoreId, userId, code, nowIso],
       });
-      // No immediate free days for the invited account: it must redeem a voucher first.
-      // The referrer reward is granted when that voucher is redeemed (rewardReferralForVoucherInTx).
+      // No immediate free days for the invited account: it can redeem a voucher for the 7-day trial.
+      // The referrer's 30-day reward is granted once, when the invited friend's first Paket 1
+      // payment is approved by admin (rewardReferralForFirstPurchaseInTx).
       await tx.commit();
       return { attributed: true, referralId: id, inviteDays: 0 };
     } catch (error) {
@@ -186,30 +184,37 @@ export async function attributeReferralForNewUser(userId: string, rawCode: unkno
 }
 
 /**
- * Pending referral reward is granted once the referred account redeems a voucher.
- * Must run inside the voucher redemption write transaction so both commit or roll back together.
+ * Referrer reward (30 days) is granted once, when the invited friend's first Paket 1 payment
+ * is approved by admin. Rejected payments do not reward; a cancelled referral has no reward.
+ * Must run inside the payment approval write transaction so approval + reward commit together.
  */
-export async function rewardReferralForVoucherInTx(
+export async function rewardReferralForFirstPurchaseInTx(
   tx: SqlExecutor,
-  referredStoreId: string,
-  sourceId: string,
+  payerStoreId: string,
+  paymentId: string,
   now = Date.now(),
 ): Promise<{ referralId: string; rewardDays: number } | null> {
   const ref = (await tx.execute({
     sql: "SELECT * FROM referrals WHERE referred_store_id=? AND status='pending' LIMIT 1",
-    args: [referredStoreId],
+    args: [payerStoreId],
   })).rows[0];
   if (!ref) return null;
-  const rewardDays = await getReferralRewardDays(tx);
+  // Only the first approved purchase of the invited friend triggers the reward (once per friend).
+  const approved = await tx.execute({
+    sql: "SELECT count(*) AS n FROM payment_submissions WHERE store_id=? AND status='approved'",
+    args: [payerStoreId],
+  });
+  if (Number(approved.rows[0]?.n ?? 0) !== 1) return null;
+  const rewardDays = REFERRAL_REWARD_DAYS;
   const nowIso = new Date(now).toISOString();
   const updated = await tx.execute({
     sql: "UPDATE referrals SET status='rewarded', reward_days=?, rewarded_at=? WHERE id=? AND status='pending'",
     args: [rewardDays, nowIso, String(ref.id)],
   });
-  if (!updated.rowsAffected) return null;
+  if (Number(updated.rowsAffected) !== 1) return null;
   const grant = await applyGrant(tx, {
     storeId: String(ref.referrer_store_id), userId: String(ref.referrer_user_id),
-    kind: "referral_reward", days: rewardDays, sourceId, createdBy: "referral",
+    kind: "referral_reward", days: rewardDays, sourceId: paymentId, createdBy: "referral",
   }, now);
   await tx.execute({ sql: "UPDATE referrals SET reward_grant_id=? WHERE id=?", args: [grant.grantId, String(ref.id)] });
   return { referralId: String(ref.id), rewardDays };

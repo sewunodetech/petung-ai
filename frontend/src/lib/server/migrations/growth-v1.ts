@@ -140,7 +140,7 @@ export async function migrateGrowthV1(db: Client) {
       args: [now, now],
     });
     await tx.execute({
-      sql: "INSERT OR IGNORE INTO app_settings(key,value,updated_at) VALUES ('referral_reward_days','14',?)",
+      sql: "INSERT OR IGNORE INTO app_settings(key,value,updated_at) VALUES ('referral_reward_days','30',?)",
       args: [now],
     });
     // Accounts that already existed before this feature are grandfathered (never locked by expiry).

@@ -213,7 +213,7 @@ test("legacy account is grandfathered and voice stays usable even when enforceme
   }
 });
 
-test("referral signup via invite link: attributed on signup, referrer gets 14 days only after invited account redeems a voucher", async () => {
+test("referral signup via invite link: attributed on signup; voucher redeem does not reward the referrer (30-day reward waits for Paket 1 approval)", async () => {
   // Referrer logs in normally (new account after migration -> not exempt).
   referrerCookie = await oauthLogin("kedua@warung.id", "2002");
   const refAccess = await callCookie(referrerCookie, "GET", "v1/access");
@@ -221,7 +221,7 @@ test("referral signup via invite link: attributed on signup, referrer gets 14 da
   const referral = (refAccess.data as { referral: { code: string; path: string; rewardDaysDefault: number } }).referral;
   inviteCode = referral.code;
   assert.equal(referral.path, `/r/${inviteCode}`);
-  assert.equal(referral.rewardDaysDefault, 14);
+  assert.equal(referral.rewardDaysDefault, 30);
   const db = await database();
 
   // Invite link sets a capture cookie.
@@ -276,33 +276,39 @@ test("referral signup via invite link: attributed on signup, referrer gets 14 da
   assert.ok(beforeItem);
   assert.ok(beforeItem.referredEmailMasked.includes("***"));
 
-  // Redeeming SEBUT7HARI opens the invited account (7 days) and triggers the referrer reward (14 days).
+  // Redeeming SEBUT7HARI opens the invited account (7 days) only; it no longer rewards the referrer.
   const redeem = await callCookie(newUserCookie, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
   assert.equal(redeem.status, 200);
-  const redeemed = redeem.data as { access: { active: boolean; remainingDays: number }; referralReward: { rewardDays: number } | null };
+  const redeemed = redeem.data as { access: { active: boolean; remainingDays: number }; referralReward?: unknown };
   assert.equal(redeemed.access.active, true);
   assert.equal(redeemed.access.remainingDays, 7);
-  assert.equal(redeemed.referralReward?.rewardDays, 14);
+  assert.equal(redeemed.referralReward, undefined, "voucher redeem must not grant the old 14-day referral reward");
   assert.equal((await callCookie(newUserCookie, "GET", "v1/menu")).status, 200);
-  const afterRef = (await callCookie(referrerCookie, "GET", "v1/access")).data as { access: { active: boolean; remainingDays: number }; referral: { pendingCount: number; rewardedCount: number; rewardDaysDefault: number } };
-  assert.equal(afterRef.access.active, true);
-  assert.equal(afterRef.access.remainingDays, 14);
-  assert.equal(afterRef.referral.pendingCount, 0);
-  assert.equal(afterRef.referral.rewardedCount, 1);
+  const afterRef = (await callCookie(referrerCookie, "GET", "v1/access")).data as { access: { active: boolean; remainingDays: number }; referral: { pendingCount: number; rewardedCount: number; rewardDaysDefault: number; items: { status: string; rewardDays: number }[] } };
+  assert.equal(afterRef.access.active, false, "referrer waits for the invited friend's first approved Paket 1 purchase");
+  assert.equal(afterRef.access.remainingDays, 0);
+  assert.equal(afterRef.referral.pendingCount, 1);
+  assert.equal(afterRef.referral.rewardedCount, 0);
+  assert.equal(afterRef.referral.items[0].status, "pending");
+  assert.equal(afterRef.referral.items[0].rewardDays, 0);
+  assert.equal(afterRef.referral.rewardDaysDefault, 30);
 
   // Reusing the code is rejected with a clear message.
   const reuse = await callCookie(newUserCookie, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
   assert.equal(reuse.status, 409);
   assert.match(String((reuse.data as { error: string }).error), /sudah pernah dipakai/i);
 
-  // Changing the default in admin does not change an already granted reward.
+  // Referral reward is fixed at 30 days in admin settings; invalid values are rejected.
   const settings = await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 30 }) });
   assert.equal(settings.status, 200);
-  const afterSettings = (await callCookie(referrerCookie, "GET", "v1/access")).data as { access: { remainingDays: number }; referral: { items: { rewardDays: number }[]; rewardDaysDefault: number } };
-  assert.equal(afterSettings.access.remainingDays, 14);
-  assert.equal(afterSettings.referral.items[0].rewardDays, 14);
+  const badSettings = await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 14 }) });
+  assert.equal(badSettings.status, 400);
+  assert.match(String((badSettings.data as { error: string }).error), /30 hari/);
+  const afterSettings = (await callCookie(referrerCookie, "GET", "v1/access")).data as { access: { active: boolean }; referral: { items: { status: string; rewardDays: number }[]; rewardDaysDefault: number } };
+  assert.equal(afterSettings.access.active, false);
+  assert.equal(afterSettings.referral.items[0].status, "pending");
+  assert.equal(afterSettings.referral.items[0].rewardDays, 0);
   assert.equal(afterSettings.referral.rewardDaysDefault, 30);
-  await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 14 }) });
 
   // Admin user list masks personal data and shows access status.
   const usersList = await callAdmin(usersGet as never, superCookie, "/api/admin/users?q=baru");
@@ -316,9 +322,9 @@ test("referral signup via invite link: attributed on signup, referrer gets 14 da
   assert.ok(!JSON.stringify(usersList.data).includes("081234567890"));
   assert.equal((await callAdmin(userGet as never, superCookie, `/api/admin/users/${newUserUserId}`)).status, 200);
 
-  // Admin cancel referral with reason withdraws the referrer's reward, but invited account keeps its voucher days.
+  // Admin cancel a pending referral with reason: referrer gets nothing, invited keeps voucher days.
   const refList = await callAdmin(referralsGet as never, superCookie, "/api/admin/referrals");
-  const row = (refList.data as { items: { id: string; status: string; referredStoreId: string }[] }).items.find((r) => r.status === "rewarded");
+  const row = (refList.data as { items: { id: string; status: string; referredStoreId: string }[] }).items.find((r) => r.status === "pending" && Boolean(r.referredStoreId));
   assert.ok(row);
   const cancelled = await callAdmin(referralCancelPost as never, superCookie, `/api/admin/referrals/${row.id}/cancel`, { method: "POST", body: JSON.stringify({ reason: "uji pembatalan" }) });
   assert.equal(cancelled.status, 200);

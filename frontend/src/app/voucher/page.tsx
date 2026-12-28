@@ -157,9 +157,11 @@ export default function VoucherPage() {
               </button>
             </form>
 
+            <Link className={`btn ${isExpired ? "btn-primary" : "btn-soft"} btn-block`} href="/bayar">Beli paket</Link>
+
             {!isExpired && (
               <p className="small muted" style={{ margin: 0 }}>
-                Belum punya kode? Tulis ke Bantuan, atau cek Instagram @sebut_in.
+                Belum punya kode? Tulis ke Bantuan, atau beli paket lewat QRIS.
               </p>
             )}
 

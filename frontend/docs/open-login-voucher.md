@@ -18,8 +18,10 @@
 - Sisa hari tampil di Pengaturan (`Aktif · sisa X hari`; `Masa gratis habis · sisa 0 hari`).
 
 ## 3. Referral
-Aturan lama: akun diajak langsung dapat 7 hari (`referral_invite`), pengajak dapat hadiah setelah transaksi pertama.
-Aturan baru: tautan referral tetap dicatat saat mendaftar (status `pending`), tanpa hari gratis langsung. Hadiah pengajak (default 14 hari, setelan admin 14/30 tetap ada) diberikan bersamaan saat akun yang diajak berhasil memakai kode voucher. Akun kosong tidak menghasilkan hadiah. Voucher yang dibatalkan referral tetap menjadi hak akun yang diajak.
+- Uji coba akun baru tetap memakai voucher `SEBUT7HARI` (data voucher saat ini 7 hari; angka dibaca dari data voucher, bukan hardcode di teks; landing membaca `getTrialVoucherDays()`).
+- Tautan referral dicatat saat mendaftar (status `pending`), tanpa hari gratis langsung untuk akun yang diajak.
+- Pengajak mendapat hadiah **30 hari** (`referral_reward`) saat akun yang diajak membeli **Paket 1** dan pembayarannya **diaktifkan admin** di menu Pembayaran. Berlaku sekali per teman yang diajak pada pembelian pertamanya; pembayaran ditolak atau referral dibatalkan tidak memberi hadiah. Hari hadiah ditambahkan ke sisa akses pengajak (`applyGrant`).
+- Memakai voucher tidak lagi memberi hadiah referral. Setelan lama `referral_reward_days` diabaikan; hadiah tetap 30 hari dan teks pengaturan admin sudah diperbarui.
 
 ## 4. Batas pemakaian AI per akun (WIB)
 - Tabel `ai_usage` (migrasi `ai_limits_v1`), kunci `(store_id, hari WIB, jenis)`.

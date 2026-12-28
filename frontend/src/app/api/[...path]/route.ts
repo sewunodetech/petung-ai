@@ -8,6 +8,7 @@ import { consumeAiLimit } from "@/lib/server/ai-limits";
 import { createSupportTicket, listSupportTicketsForUser, replySupportTicketAsUser } from "@/lib/server/growth/support";
 import { redeemVoucher } from "@/lib/server/growth/voucher";
 import { getAccountOverview } from "@/lib/server/growth/account";
+import { getOwnPaymentProof, getQrisImage, getUserPayments, submitPayment } from "@/lib/server/growth/payments";
 import { ApiError, errorResponse, fields, json, readJSON } from "@/lib/server/http";
 import { saveVoiceBatch, createTransaction, deleteTransaction, listTransactions, patchTransaction, summarize } from "@/lib/server/store";
 
@@ -33,9 +34,10 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
     const params = new URL(request.url).searchParams;
     if (endpoint === "healthz" && method === "GET") return json({ status: "ok", llmConfigured: Boolean(process.env.LLM_URL || process.env.LLM_FALLBACK_URL) });
     const ctx = await resolveStoreContext(request);
+    const paymentProof = path.length === 4 && path[0] === "v1" && path[1] === "payments" && path[3] === "proof";
     const alwaysAllowed = endpoint === "v1/access" || endpoint === "v1/vouchers/redeem" || endpoint === "v1/support"
       || (path.length === 4 && path[0] === "v1" && path[1] === "support" && path[3] === "messages")
-      || endpoint === "v1/settings/profile";
+      || endpoint === "v1/settings/profile" || endpoint === "v1/payments" || endpoint === "v1/payments/qris" || paymentProof;
     if (!alwaysAllowed) await assertAccessAllowed(ctx, method === "GET" ? "read" : "write");
     if (endpoint === "v1/menu") {
       if (method === "GET") {
@@ -86,6 +88,32 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
       fields(body, ["code"]);
       return json(await redeemVoucher(ctx, body.code));
     }
+    if (endpoint === "v1/payments") {
+      if (method === "GET") return json(await getUserPayments(ctx));
+      if (method === "POST") return json(await submitPayment(ctx, request), 201);
+    }
+    if (endpoint === "v1/payments/qris" && method === "GET") {
+      const image = await getQrisImage();
+      return new Response(Buffer.from(image.bytes), {
+        status: 200,
+        headers: { "Content-Type": image.mime, "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff" },
+      });
+    }
+    if (paymentProof) {
+      const id = decodeURIComponent(path[2]);
+      if (method === "GET") {
+        const proof = await getOwnPaymentProof(ctx, id);
+        return new Response(Buffer.from(proof.bytes), {
+          status: 200,
+          headers: {
+            "Content-Type": proof.mime,
+            "Cache-Control": "private, no-store, max-age=0",
+            "Content-Disposition": `inline; filename="bukti-bayar-${id.replace(/[^a-zA-Z0-9_-]/g, "")}"`,
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+    }
     if (endpoint === "v1/support") {
       if (method === "GET") return json(await listSupportTicketsForUser(ctx));
       if (method === "POST") return json(await createSupportTicket(ctx, await readJSON(request)), 201);
@@ -95,7 +123,7 @@ async function handle(request: Request, context: { params: Promise<{ path: strin
       fields(body, ["message"]);
       return json(await replySupportTicketAsUser(ctx, path[2], body.message), 201);
     }
-    const known = ["healthz", "v1/menu", "v1/settings/profile", "v1/stores", "v1/orders/parse", "v1/owner/batches", "v1/owner/batches/summarize", "v1/receipts/parse", "v1/transactions", "v1/summary", "v1/access", "v1/vouchers/redeem", "v1/support"].includes(endpoint) || (path.length === 3 && path[0] === "v1" && (path[1] === "transactions" || path[1] === "stores")) || (path.length === 4 && path[0] === "v1" && path[1] === "support" && path[3] === "messages");
+    const known = ["healthz", "v1/menu", "v1/settings/profile", "v1/stores", "v1/orders/parse", "v1/owner/batches", "v1/owner/batches/summarize", "v1/receipts/parse", "v1/transactions", "v1/summary", "v1/access", "v1/vouchers/redeem", "v1/support", "v1/payments", "v1/payments/qris"].includes(endpoint) || paymentProof || (path.length === 3 && path[0] === "v1" && (path[1] === "transactions" || path[1] === "stores")) || (path.length === 4 && path[0] === "v1" && path[1] === "support" && path[3] === "messages");
     throw new ApiError(known ? 405 : 404, known ? "method tidak diizinkan" : "endpoint tidak ditemukan");
   } catch (error) {
     return errorResponse(error, request.signal);

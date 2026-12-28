@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { refreshAccessSnapshot } from "@/lib/voucher-gate";
 
@@ -14,7 +15,7 @@ type Referral = { code: string; path: string; inviteDays: number; rewardDaysDefa
 type Overview = { access: Access; voucher: VoucherInfo; referral: Referral };
 
 const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
-const REF_LABEL: Record<string, string> = { pending: "Menunggu akun diajak memakai voucher", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
+const REF_LABEL: Record<string, string> = { pending: "Menunggu pembelian pertama teman", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -87,7 +88,7 @@ export function AccessPanel() {
     <section className="card stack access-panel">
       <div>
         <div className="section-title">Akses & Voucher</div>
-        <p className="small muted">Pakai kode voucher untuk membuka fitur. Ajak usaha lain; Anda dapat hari gratis tambahan setelah mereka memakai voucher.</p>
+        <p className="small muted">Pakai kode voucher untuk membuka fitur. Ajak usaha lain; Anda dapat hadiah hari tambahan saat teman yang diajak membeli paket berbayar pertamanya dan pembayarannya diaktifkan admin.</p>
       </div>
 
       <div className={`access-status ${accessTone}`} role="status">
@@ -102,6 +103,13 @@ export function AccessPanel() {
         )}
         {access?.status === "none" && <p className="small access-status-note">Masukkan kode voucher untuk membuka fitur. Sisa hari: 0.</p>}
         {access?.revokeReason && !access.active && <p className="small access-status-note">Akses dicabut admin: {access.revokeReason}</p>}
+      </div>
+
+      <div className="access-buy-row">
+        <Link className={`btn ${access?.status === "active" || access?.status === "exempt" ? "btn-soft" : "btn-primary"} btn-block`} href="/bayar">Beli paket</Link>
+        {(access?.status === "none" || access?.status === "expired") && (
+          <p className="small muted" style={{ margin: "6px 0 0" }}>Tidak punya kode voucher? Beli paket akses lewat QRIS; aktif setelah dicek admin.</p>
+        )}
       </div>
 
       {data?.voucher.used && (
@@ -130,13 +138,13 @@ export function AccessPanel() {
             <span className="access-pill">Kode: {data.referral.code}</span>
           </div>
           <p className="small muted" style={{ margin: "6px 0 8px" }}>
-            Usaha baru yang daftar lewat link Anda perlu memakai kode voucher untuk membuka fitur. Anda dapat {data.referral.rewardDaysDefault} hari setelah usaha itu memakai kode voucher.
+            Usaha baru yang daftar lewat link Anda bisa memakai kode voucher untuk uji coba. Anda dapat {data.referral.rewardDaysDefault} hari setelah usaha itu membeli Paket 1 dan pembayarannya diaktifkan admin. Berlaku sekali per teman yang diajak.
           </p>
           <div className="access-link-box">
             <span className="access-link" aria-label="Link ajakan">{link}</span>
             <button className="btn btn-soft compact-btn" type="button" onClick={() => void copyLink()}>{copied ? "Tersalin" : "Salin"}</button>
           </div>
-          <div className="small muted" style={{ marginTop: 8 }}>{data.referral.pendingCount} ajakan menunggu akun diajak memakai voucher · {data.referral.rewardedCount} hadiah masuk</div>
+          <div className="small muted" style={{ marginTop: 8 }}>{data.referral.pendingCount} ajakan menunggu pembelian pertama teman · {data.referral.rewardedCount} hadiah masuk</div>
           {data.referral.items.length > 0 && (
             <ul className="access-list">
               {data.referral.items.map((item) => (

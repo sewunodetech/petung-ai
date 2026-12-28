@@ -6,7 +6,7 @@ import { growthDatabase, type SqlExecutor } from "./db";
 import { DAY_MS, newId } from "./util";
 
 export const ACCESS_ENFORCEMENT_ENV = "ACCESS_ENFORCEMENT_ENABLED";
-export type GrantKind = "voucher" | "referral_invite" | "referral_reward" | "admin_extend";
+export type GrantKind = "voucher" | "referral_invite" | "referral_reward" | "admin_extend" | "payment";
 
 /** Access gating is always on for real accounts; env cannot disable it. */
 export function isEnforcementEnabled(): boolean {

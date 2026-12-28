@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { appUrl } from "@/lib/hosts";
+import { getTrialVoucherDays } from "@/lib/server/growth/voucher";
 import { BrandLockup } from "@/components/BrandLockup";
 import { InstallAppButton } from "@/components/landing/InstallAppButton";
 import { VoiceDemoCard } from "@/components/landing/VoiceDemoCard";
@@ -76,8 +77,17 @@ function CheckMark() {
   );
 }
 
-export default function Landing() {
+export const dynamic = "force-dynamic";
+
+export default async function Landing() {
   const mainAppHref = appUrl("/kasir");
+  // Trial length is read from voucher data so it follows admin changes (7/30 days) without a redeploy.
+  const trialDays = await getTrialVoucherDays();
+  const trialFull = trialDays ? `${trialDays} hari penuh` : "penuh";
+  const trialDuring = trialDays ? `selama ${trialDays} hari penuh` : "secara gratis";
+  const trialFirst = trialDays ? `Akses penuh ${trialDays} hari pertama` : "Akses penuh tanpa kartu kredit";
+  const trialCta = trialDays ? `Mulai ${trialDays} Hari Gratis` : "Mulai Gratis";
+  const trialLine = trialDays ? `Mulai ${trialDays} hari gratis penuh.` : "Mulai gratis penuh.";
 
   return (
     <div id="top" className={s.page}>
@@ -424,7 +434,7 @@ export default function Landing() {
           <div className={s.bentoSurface}>
             <div className={s.centerHead}>
               <span className={s.umkmEyebrow} style={{ marginBottom: 0 }}>Harga Jelas &amp; Fleksibel</span>
-              <h2>Mulai dari coba gratis 7 hari penuh</h2>
+              <h2>Mulai dari coba gratis {trialFull}</h2>
               <p>Pilih paket sesuai skala usahamu — dari satu warung harian hingga banyak cabang.</p>
             </div>
 
@@ -434,14 +444,14 @@ export default function Landing() {
                 <div>
                   <div className={s.planHead}>
                     <h3>Coba Gratis</h3>
-                    <span className={s.planTagMuted}>7 hari penuh</span>
+                    <span className={s.planTagMuted}>{trialFull}</span>
                   </div>
                   <p className={`${s.planPrice} ${s.num}`}>Gratis</p>
                   <p className={s.planDesc}>
-                    Coba langsung seluruh fitur pencatatan suara, foto nota, dan laporan laba selama 7 hari penuh tanpa kartu kredit.
+                    Coba langsung seluruh fitur pencatatan suara, foto nota, dan laporan laba {trialDuring} tanpa kartu kredit.
                   </p>
                   <ul className={s.planList}>
-                    <li><CheckMark />Akses penuh 7 hari pertama</li>
+                    <li><CheckMark />{trialFirst}</li>
                     <li><CheckMark />Kasir Suara &amp; Catat Seharian</li>
                     <li><CheckMark />Foto struk belanja &amp; laporan laba</li>
                     <li><CheckMark />Rekap Tutup Hari ke WhatsApp</li>
@@ -450,7 +460,7 @@ export default function Landing() {
 
                 <div className={s.planCtaGroup}>
                   <a className={s.ctaLight} href={mainAppHref}>
-                    Mulai 7 Hari Gratis
+                    {trialCta}
                   </a>
                 </div>
               </article>
@@ -535,7 +545,7 @@ export default function Landing() {
           <div className={s.finalBanner}>
             <h2>Besok jam makan siang, coba catat cukup pakai suara.</h2>
             <p>
-              Mulai 7 hari gratis penuh. Pasang langsung ke layar utama HP atau buka lewat browser — lima menit langsung siap dipakai.
+              {trialLine} Pasang langsung ke layar utama HP atau buka lewat browser — lima menit langsung siap dipakai.
             </p>
             <div className={s.finalActions}>
               <InstallAppButton appHref={mainAppHref} variant="primary" />

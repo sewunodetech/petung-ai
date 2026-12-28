@@ -121,6 +121,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
               />
               <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? "Memeriksa…" : "Pakai kode"}</button>
             </form>
+            <Link className="btn btn-soft btn-block voucher-sheet-buy" href="/bayar" onClick={() => close(false)}>Beli paket</Link>
             <div className="voucher-sheet-links">
               <Link href="/settings#bantuan" onClick={() => close(false)}>Bantuan</Link>
               <button type="button" className="btn btn-ghost compact-btn" onClick={() => close(false)}>Nanti saja</button>

@@ -419,3 +419,35 @@
   .adm .adm-grid.adm-kpi-products { grid-template-columns: 1fr; }
   .adm .adm-kpi-products .kpi .value { font-size: clamp(20px, 5.5vw, 26px); }
 }
+
+/* Pembayaran QRIS manual */
+.adm .adm-side a .adm-nav-count { margin-left: auto; background: var(--accent); color: #fff; font-size: 10px; font-weight: 800; border-radius: 999px; padding: 1px 6px; line-height: 1.45; min-width: 18px; text-align: center; }
+.adm .pay-list { display: grid; gap: 12px; }
+.adm .pay-card { border: 1px solid var(--line); background: #111820; border-radius: 10px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.adm .pay-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.adm .pay-store { font-weight: 700; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.adm .pay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 14px; }
+.adm .pay-grid > div { display: grid; gap: 2px; min-width: 0; }
+.adm .pay-grid small { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.adm .pay-grid span, .adm .pay-grid b { font-size: 13px; overflow-wrap: anywhere; }
+.adm .pay-review-line { line-height: 1.5; }
+.adm .pay-card-actions { border-top: 1px solid #1f2731; padding-top: 10px; }
+.adm .pay-config-form { grid-template-columns: minmax(150px, 1.2fr) 130px 120px minmax(160px, 1.1fr); align-items: end; }
+.adm .pay-config-form .pay-features-field { grid-column: 1 / -1; }
+.adm .pay-config-form .pay-features-field textarea { min-height: 100px; }
+.adm .pay-config-action { grid-column: 1 / -1; display: flex; justify-content: flex-start; }
+.adm .pay-qris-setting { display: grid; grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: 18px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); align-items: start; }
+.adm .pay-qris-preview { width: 100%; max-width: 180px; max-height: 240px; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); background: #fff; display: block; }
+.adm .pay-qris-upload { display: grid; gap: 8px; align-content: start; }
+.adm .pay-qris-upload input[type="file"] { width: 100%; box-sizing: border-box; }
+.adm .pay-qris-upload button { justify-self: start; }
+.adm .pay-proof-modal { width: min(560px, 100%); }
+.adm .pay-proof-img { display: block; width: 100%; max-height: 62vh; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line); margin: 8px 0; }
+@media (max-width: 760px) {
+  .adm .pay-config-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adm .pay-config-form .pay-features-field { grid-column: 1 / -1; }
+  .adm .pay-qris-setting { grid-template-columns: 1fr; }
+  .adm .pay-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.adm .pay-approve-warning { background: #2d2208; border: 1px solid #6b4f0f; color: #f2cc60; padding: 9px 11px; border-radius: 6px; margin: 12px 0 0; line-height: 1.45; }

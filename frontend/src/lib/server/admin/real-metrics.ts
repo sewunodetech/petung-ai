@@ -492,6 +492,13 @@ export function adminActionLabel(action: string, target = ""): string {
   if (action === "view.vouchers_page") return "Membuka halaman voucher";
   if (action === "view.support") return "Melihat daftar laporan bantuan";
   if (action === "view.support_page") return "Membuka halaman bantuan";
+  if (action === "view.payments") return "Melihat data pembayaran";
+  if (action === "view.payments_page") return "Membuka menu pembayaran";
+  if (action === "view.payment_proof") return "Melihat bukti bayar";
+  if (action === "payment.config.update") return "Mengubah paket pembayaran";
+  if (action === "payment.qris.update") return "Mengganti gambar QRIS";
+  if (action === "payment.approve") return "Mengaktifkan pembayaran";
+  if (action === "payment.reject") return "Menolak pembayaran";
   if (action === "view.users") return "Mencari daftar pengguna";
   if (action === "view.users_page") return "Membuka halaman pengguna";
   if (action === "view.user") return "Melihat detail pengguna";

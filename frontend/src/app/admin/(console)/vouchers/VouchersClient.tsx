@@ -20,7 +20,7 @@ const fmt = (iso: string) => iso ? new Date(iso).toLocaleString("id-ID", { timeZ
 const fmtShort = (iso: string) => iso ? new Date(iso).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" }) : "–";
 const dateInput = (iso: string) => iso ? new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10) : "";
 const REDEEM_STATUS_LABEL: Record<string, string> = { active: "Aktif", expired: "Habis", cancelled: "Dibatalkan", revoked: "Dicabut" };
-const REFERRAL_STATUS_LABEL: Record<string, string> = { pending: "Menunggu transaksi pertama", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
+const REFERRAL_STATUS_LABEL: Record<string, string> = { pending: "Menunggu pembelian pertama aktif", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -54,9 +54,7 @@ export function VouchersClient() {
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
   const [referrals, setReferrals] = useState<Referral[]>([]);
-  const [rewardDays, setRewardDays] = useState(14);
-  const [rewardOptions, setRewardOptions] = useState<number[]>([14, 30]);
-  const [inviteDays, setInviteDays] = useState(7);
+  const [rewardDays, setRewardDays] = useState(30);
   const [createForm, setCreateForm] = useState<VoucherForm>(emptyVoucher);
   const [editId, setEditId] = useState("");
   const [editForm, setEditForm] = useState<VoucherForm>(emptyVoucher);
@@ -69,14 +67,12 @@ export function VouchersClient() {
     try {
       const [v, r] = await Promise.all([
         api<{ vouchers: Voucher[]; redemptions: Redemption[] }>("/api/admin/vouchers"),
-        api<{ items: Referral[]; rewardDays: number; rewardOptions: number[]; inviteDays: number }>("/api/admin/referrals"),
+        api<{ items: Referral[]; rewardDays: number }>("/api/admin/referrals"),
       ]);
       setVouchers(v.vouchers);
       setRedemptions(v.redemptions);
       setReferrals(r.items);
       setRewardDays(r.rewardDays);
-      setRewardOptions(r.rewardOptions);
-      setInviteDays(r.inviteDays);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -126,12 +122,6 @@ export function VouchersClient() {
       await api(`/api/admin/vouchers/${encodeURIComponent(v.id)}`, { method: "PATCH", body: JSON.stringify({ active: !v.active }) });
       if (editId === v.id) setEditId("");
     }, v.active ? "Voucher dimatikan." : "Voucher diaktifkan.");
-  };
-
-  const saveRewardDays = () => {
-    void run(async () => {
-      await api("/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays }) });
-    }, `Hadiah referral disimpan (${rewardDays} hari).`);
   };
 
   const cancelReferral = () => {
@@ -278,14 +268,12 @@ export function VouchersClient() {
         <div className="adm-stack" role="tabpanel">
           <section className="adm-card">
             <h2>Pengaturan hadiah referral</h2>
-            <p className="small muted" style={{ margin: "-4px 0 14px" }}>Tautan ajakan tetap mencatat usaha baru yang mendaftar, lalu akun itu wajib memakai kode voucher untuk membuka fitur. Pengajak mendapat hadiah setelah akun yang diajak memakai kode voucher. Hadiah dari beberapa ajakan dijumlahkan.</p>
+            <p className="small muted" style={{ margin: "-4px 0 14px" }}>
+              Tautan ajakan mencatat usaha baru yang mendaftar. Akun yang diajak tetap memakai kode voucher untuk uji coba (lama hari mengikuti data voucher). Pengajak mendapat hadiah {rewardDays} hari saat akun yang diajak membeli Paket 1 dan pembayarannya diaktifkan admin di menu Pembayaran. Hadiah berlaku sekali per teman yang diajak pada pembelian pertamanya dan ditambahkan ke sisa akses pengajak. Pembayaran ditolak atau referral dibatalkan tidak memberi hadiah.
+            </p>
             <div className="adm-actions">
-              <label className="small muted" htmlFor="rewardDays">Hadiah untuk pengajak</label>
-              <select id="rewardDays" value={rewardDays} onChange={(e) => setRewardDays(Number(e.target.value))}>
-                {rewardOptions.map((d) => <option key={d} value={d}>{d} hari</option>)}
-              </select>
-              <button disabled={busy} onClick={saveRewardDays}>Simpan</button>
-              <span className="small muted">Berlaku untuk ajakan berikutnya; hadiah yang sudah masuk tidak berubah.</span>
+              <span className="adm-badge warn">Hadiah pengajak: {rewardDays} hari</span>
+              <span className="small muted">Nilai hadiah tetap 30 hari; tidak diatur ulang per akun.</span>
             </div>
           </section>
 
@@ -326,7 +314,7 @@ export function VouchersClient() {
                   </div>
                   <div className="adm-mcard-sub">Pengajak: {r.referrerEmailMasked} · {r.referrerPhoneMasked}</div>
                   <div className="adm-mcard-sub">Diajak: {r.referredEmailMasked} · {r.referredPhoneMasked}</div>
-                  <div className="adm-mcard-line">{r.status === "rewarded" ? `Hadiah +${r.rewardDays} hari · sisa ${r.rewardRemainingDays} hari` : r.status === "pending" ? "Hadiah menunggu transaksi pertama" : "Hadiah dibatalkan"} · {fmtShort(r.createdAt)}</div>
+                  <div className="adm-mcard-line">{r.status === "rewarded" ? `Hadiah +${r.rewardDays} hari · sisa ${r.rewardRemainingDays} hari` : r.status === "pending" ? "Hadiah menunggu pembelian pertama diaktifkan admin" : "Hadiah dibatalkan"} · {fmtShort(r.createdAt)}</div>
                   {r.cancelReason && <div className="adm-mcard-reason">Alasan: {r.cancelReason}</div>}
                   {r.status !== "cancelled" && (
                     <div className="adm-mcard-actions">

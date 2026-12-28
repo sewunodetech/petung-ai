@@ -237,7 +237,8 @@ test("account B cannot read, change, or delete A's menu, transactions, receipts/
   assert.notEqual(accessA.referral.code, accessB.referral.code);
   assert.deepEqual(accessB.referral.items, []);
 
-  // New account C signs up with A's referral link; B sees nothing, A sees pending; C redeeming voucher rewards A only.
+  // New account C signs up with A's referral link; B sees nothing, A sees pending.
+  // C's voucher redeem no longer rewards A: referral stays pending until C's first paid package is approved.
   const c = await oauthLogin("akun-c@contoh.id", "gate-c", accessA.referral.code);
   cookieC = c.cookie; userC = c.userId; storeC = c.storeId;
   const accessCBefore = (await call(cookieC, "GET", "v1/access")).data as { access: { status: string } };
@@ -251,12 +252,12 @@ test("account B cannot read, change, or delete A's menu, transactions, receipts/
 
   const redeemC = await call(cookieC, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
   assert.equal(redeemC.status, 200);
-  assert.equal((redeemC.data as { referralReward: { rewardDays: number } }).referralReward.rewardDays, 14);
+  assert.equal((redeemC.data as { access: { remainingDays: number } }).access.remainingDays, 7);
   const aAfterC = (await call(cookieA, "GET", "v1/access")).data as { access: { active: boolean; remainingDays: number }; referral: { pendingCount: number; rewardedCount: number } };
-  assert.equal(aAfterC.access.active, true);
-  assert.ok(aAfterC.access.remainingDays >= 18);
-  assert.equal(aAfterC.referral.pendingCount, 0);
-  assert.equal(aAfterC.referral.rewardedCount, 1);
+  assert.equal(aAfterC.access.active, true, "A keeps its own voucher days");
+  assert.equal(aAfterC.access.remainingDays, 5);
+  assert.equal(aAfterC.referral.pendingCount, 1, "referral waits for C's first approved package purchase");
+  assert.equal(aAfterC.referral.rewardedCount, 0);
   const bAfterReward = (await call(cookieB, "GET", "v1/access")).data as { access: { remainingDays: number }; referral: { pendingCount: number } };
   assert.equal(bAfterReward.referral.pendingCount, 0);
   assert.equal(bAfterReward.access.remainingDays, 7);

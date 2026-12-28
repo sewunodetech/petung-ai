@@ -5,7 +5,6 @@ import { serializeWrite } from "../write-queue";
 import { growthDatabase } from "./db";
 import { applyGrant, getAccessState, type AccessState, type GrantResult } from "./access";
 import { DAY_MS, isValidCode, maskEmail, maskPhone, newId, normalizeBoundary, normalizeCode, remainingDays } from "./util";
-import { rewardReferralForVoucherInTx } from "./referral";
 
 export const VOUCHER_MAX_ATTEMPTS = 5;
 export const VOUCHER_WINDOW_MS = 15 * 60_000;
@@ -119,7 +118,6 @@ export interface RedeemResult {
   voucher: { id: string; code: string; days: number };
   grant: GrantResult;
   access: AccessState;
-  referralReward: { referralId: string; rewardDays: number } | null;
 }
 
 export async function redeemVoucher(ctx: StoreContext, rawCode: unknown): Promise<RedeemResult> {
@@ -186,7 +184,6 @@ export async function redeemVoucher(ctx: StoreContext, rawCode: unknown): Promis
         args: [redemptionId, voucher.id, voucher.code, ctx.storeId, ctx.userId, voucher.days, new Date(now).toISOString(), grant.grantId],
       });
       await tx.execute({ sql: "UPDATE vouchers SET used_count=used_count+1, updated_at=? WHERE id=?", args: [new Date(now).toISOString(), voucher.id] });
-      const referralReward = await rewardReferralForVoucherInTx(tx, ctx.storeId, `voucher:${redemptionId}`, now);
       await tx.execute({ sql: "DELETE FROM voucher_attempts WHERE store_id=?", args: [ctx.storeId] });
       await tx.commit();
       const access = await getAccessState(ctx, now);
@@ -195,7 +192,6 @@ export async function redeemVoucher(ctx: StoreContext, rawCode: unknown): Promis
         voucher: { id: voucher.id, code: voucher.code, days: voucher.days },
         grant,
         access,
-        referralReward,
       };
     } catch (error) {
       try { await tx.rollback(); } catch {}
@@ -266,3 +262,25 @@ export async function listVoucherRedemptions(voucherId?: string): Promise<Redemp
 }
 
 export { DAY_MS };
+
+/**
+ * Trial duration comes from voucher data (never a hardcoded number in UI copy).
+ * Prefers the seeded trial voucher; falls back to the oldest active unlimited voucher.
+ */
+export async function getTrialVoucherDays(): Promise<number | null> {
+  try {
+    const db = await growthDatabase();
+    const preferred = (await db.execute({
+      sql: "SELECT days FROM vouchers WHERE id='v_sebut7hari' AND active=1 LIMIT 1",
+      args: [],
+    })).rows[0];
+    const row = preferred ?? (await db.execute({
+      sql: "SELECT days FROM vouchers WHERE active=1 AND max_uses IS NULL ORDER BY created_at LIMIT 1",
+      args: [],
+    })).rows[0];
+    const days = Number(row?.days);
+    return Number.isInteger(days) && days > 0 ? days : null;
+  } catch {
+    return null;
+  }
+}
