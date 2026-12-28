@@ -8,6 +8,7 @@ import { BrandLockup } from "@/components/BrandLockup";
 type Overview = {
   access: { status: "exempt" | "active" | "expired" | "none"; active: boolean; remainingDays: number | null; endsAt: string | null };
   voucher: { used: boolean; code: string; days: number; remainingDays: number; status: string };
+  paymentsOpen?: boolean;
 };
 
 const fmtDate = (iso: string | null | undefined) => iso
@@ -157,7 +158,11 @@ export default function VoucherPage() {
               </button>
             </form>
 
-            <Link className={`btn ${isExpired ? "btn-primary" : "btn-soft"} btn-block`} href="/bayar">Beli paket</Link>
+            {overview?.paymentsOpen ? (
+              <Link className={`btn ${isExpired ? "btn-primary" : "btn-soft"} btn-block`} href="/bayar">Beli paket</Link>
+            ) : (
+              <div className="pay-soon-box" role="note">Paket berbayar segera dibuka</div>
+            )}
 
             {!isExpired && (
               <p className="small muted" style={{ margin: 0 }}>

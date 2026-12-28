@@ -26,6 +26,12 @@ Tanggal: 28 Des 2026. Status: selesai diuji lokal, **belum di-commit/dirilis** (
 - Isolasi akun: query pengguna selalu dari `store_id` sesi; akun B tidak bisa melihat bukti/pengajuan A, dan endpoint admin menolak cookie pelanggan.
 - Ringkasan pemasukan admin (`/admin` kartu "Pemasukan QRIS" dan ringkasan di `/admin/payments`) hanya menghitung `payment_submissions` berstatus approved dengan `stores.is_demo=0`; terpisah dari tabel demo lama `payments`.
 
+## Gerbang kesiapan admin (rilis tanpa ADMIN_PASSWORD)
+- Paket berbayar hanya terbuka bila admin benar-benar bisa login: `ADMIN_PASSWORD` minimal 12 karakter (dengan `ADMIN_USERNAME` valid, default `admin`) **atau** ada akun aktif (`disabled=0`) di tabel `admin_users`. Dicek server-side oleh `isPaymentAdminReady()` di `src/lib/server/growth/payments.ts`.
+- Saat belum siap: tombol `Beli paket` di lembar voucher, halaman `/voucher`, dan Pengaturan diganti teks `Paket berbayar segera dibuka`; halaman `/bayar` menampilkan kartu `Paket berbayar segera dibuka` (header `Paket Berbayar`, tanpa QRIS/unggah/Perpanjang); `POST /api/v1/payments` ditolak `503` dengan pesan `Paket berbayar segera dibuka. Admin belum dapat masuk untuk memeriksa pembayaran.` dan tidak menyimpan pengajuan. `GET /api/v1/access` dan `GET /api/v1/payments` mengembalikan `paymentsOpen: false`.
+- Setelah `ADMIN_PASSWORD` diisi di Vercel production dan redeploy (atau akun admin DB aktif), `paymentsOpen` menjadi `true` sendiri tanpa rilis kode baru; tombol/halaman terbuka. Detail langkah owner: `docs/qris-release.md`.
+- Test: `tests/payments-gate.test.ts` (tertutup tanpa env/admin, tetap tertutup untuk password <12/username invalid, terbuka dengan env valid atau akun DB aktif, tertutup lagi bila admin dinonaktifkan, submit 503 saat tertutup); uji browser lokal tertutup & terbuka lulus.
+
 ## Endpoint
 - Pengguna (boleh untuk akun `none`/`expired`, tetap wajib sesi): `GET /api/v1/payments`, `POST /api/v1/payments` (multipart `proof`, `senderName`, `paidAt` opsional), `GET /api/v1/payments/qris`, `GET /api/v1/payments/:id/proof`.
 - Admin (cookie admin super_admin): `GET /api/admin/payments`, `PATCH /api/admin/payments/config`, `GET/POST /api/admin/payments/qris`, `POST /api/admin/payments/:id/approve`, `POST /api/admin/payments/:id/reject`, `GET /api/admin/payments/:id/proof`.

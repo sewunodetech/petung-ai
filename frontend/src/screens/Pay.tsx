@@ -16,6 +16,7 @@ type PaymentSubmission = {
 };
 
 type PaymentsData = {
+  paymentsOpen: boolean;
   config: PaymentConfig;
   account: { storeName: string; email: string };
   latest: PaymentSubmission | null;
@@ -221,6 +222,20 @@ export default function Pay() {
       <div className="card stack">
         <p className="access-msg err" role="alert">{loadError || "Gagal memuat halaman pembayaran."}</p>
         <button type="button" className="btn btn-soft btn-block" onClick={() => { setLoading(true); void load(); }}>Coba lagi</button>
+      </div>
+    );
+  }
+
+  if (!data.paymentsOpen) {
+    return (
+      <div className="card stack pay-soon-card" role="note">
+        <div>
+          <div className="section-title" style={{ margin: "0 0 4px" }}>Paket berbayar segera dibuka</div>
+          <p className="small muted" style={{ margin: 0 }}>
+            Pembayaran QRIS manual belum dibuka karena admin belum dapat masuk untuk memeriksa bukti bayar. Silakan coba lagi nanti atau pakai kode voucher.
+          </p>
+        </div>
+        <Link className="btn btn-soft btn-block" href="/kasir">Kembali ke kasir</Link>
       </div>
     );
   }

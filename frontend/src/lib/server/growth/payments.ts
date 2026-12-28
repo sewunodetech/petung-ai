@@ -9,9 +9,30 @@ import { applyGrant, getAccessState, type AccessState, type GrantResult } from "
 import { growthDatabase, type SqlExecutor } from "./db";
 import { DEFAULT_PAYMENT_CONFIG } from "../migrations/payments-v1";
 import { migrateAdminMetricsV1 } from "../migrations/admin-metrics-v1";
+import { adminDatabase } from "../admin/db";
 import { MAX_PROOF_BYTES, sanitizeImage, sha256Hex } from "../payment-image";
 import { rewardReferralForFirstPurchaseInTx } from "./referral";
 import { DAY_MS, maskEmail, maskPhone, newId } from "./util";
+
+export const PAYMENTS_SOON_MESSAGE = "Paket berbayar segera dibuka";
+
+/**
+ * Paid QRIS packages stay closed until an admin can actually sign in:
+ * either ADMIN_PASSWORD (>=12 chars, same rule as admin login) is set in the environment,
+ * or the admin_users table has at least one enabled admin account.
+ */
+export async function isPaymentAdminReady(env: Record<string, string | undefined> = process.env): Promise<boolean> {
+  const password = env.ADMIN_PASSWORD ?? "";
+  const username = (env.ADMIN_USERNAME || "admin").trim().toLowerCase();
+  if (password.length >= 12 && /^[a-z0-9._-]{3,40}$/.test(username)) return true;
+  try {
+    const db = await adminDatabase();
+    const row = (await db.execute({ sql: "SELECT 1 FROM admin_users WHERE disabled=0 LIMIT 1", args: [] })).rows[0];
+    return Boolean(row);
+  } catch {
+    return false;
+  }
+}
 
 export const PAYMENT_UPLOAD_LIMIT = 5;
 export const PAYMENT_UPLOAD_WINDOW_MS = 24 * 60 * 60_000;
@@ -277,6 +298,7 @@ export async function getUserPayments(ctx: StoreContext) {
   const history = res.rows.map((raw) => rowToUser(raw as unknown as Row, config, profile));
   const pending = history.find((item) => item.status === "pending") ?? null;
   return {
+    paymentsOpen: await isPaymentAdminReady(),
     config: publicConfig(config),
     account: { storeName: profile.storeName, email: profile.email },
     latest: history[0] ?? null,
@@ -286,6 +308,10 @@ export async function getUserPayments(ctx: StoreContext) {
 }
 
 export async function submitPayment(ctx: StoreContext, request: Request): Promise<PaymentSubmissionUser> {
+  // No payment submissions while no admin can sign in to review and activate them.
+  if (!(await isPaymentAdminReady())) {
+    throw new ApiError(503, `${PAYMENTS_SOON_MESSAGE}. Admin belum dapat masuk untuk memeriksa pembayaran.`);
+  }
   const declared = Number(request.headers.get("content-length") || 0);
   if (Number.isFinite(declared) && declared > MAX_PROOF_BYTES + 1_500_000) {
     throw new ApiError(413, "Ukuran bukti bayar maksimal 5 MB.");

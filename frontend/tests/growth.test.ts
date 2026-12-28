@@ -62,9 +62,12 @@ before(async () => {
   await growthDatabase(); // migration first: accounts created later are NOT legacy-exempt
   await ensureAuthTables();
   await ensureTenancy();
+  // Paket 1 submission in these tests requires an admin-ready environment (env password or DB admin).
+  process.env.ADMIN_PASSWORD = "password-test-panjang-123";
 });
 
 after(async () => {
+  delete process.env.ADMIN_PASSWORD;
   (await database()).close();
   await rm(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 });

@@ -4,10 +4,12 @@ import { getAccessState } from "./access";
 import { growthDatabase } from "./db";
 import { getReferralSummary } from "./referral";
 import { remainingDays } from "./util";
+import { isPaymentAdminReady } from "./payments";
 
 export async function getAccountOverview(ctx: StoreContext) {
   const timeZone = "Asia/Jakarta";
   const access = await getAccessState(ctx);
+  const paymentsOpen = await isPaymentAdminReady();
   const referral = await getReferralSummary(ctx);
   const db = await growthDatabase();
   const redemption = (await db.execute({
@@ -36,6 +38,7 @@ export async function getAccountOverview(ctx: StoreContext) {
       remainingDays: remainingDays(String(redemption.ends_at ?? "")),
     } : { used: false, code: "", days: 0, redeemedAt: "", endsAt: "", status: "", remainingDays: 0 },
     referral,
+    paymentsOpen,
     timeZone,
   };
 }

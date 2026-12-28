@@ -12,7 +12,7 @@ type Access = {
 type VoucherInfo = { used: boolean; code: string; days: number; redeemedAt: string; endsAt: string; status: string; remainingDays: number };
 type ReferralItem = { id: string; referredName: string; status: "pending" | "rewarded" | "cancelled"; rewardDays: number; createdAt: string; rewardedAt: string; cancelledAt: string; cancelReason: string };
 type Referral = { code: string; path: string; inviteDays: number; rewardDaysDefault: number; items: ReferralItem[]; pendingCount: number; rewardedCount: number };
-type Overview = { access: Access; voucher: VoucherInfo; referral: Referral };
+type Overview = { access: Access; voucher: VoucherInfo; referral: Referral; paymentsOpen?: boolean };
 
 const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
 const REF_LABEL: Record<string, string> = { pending: "Menunggu pembelian pertama teman", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
@@ -106,9 +106,15 @@ export function AccessPanel() {
       </div>
 
       <div className="access-buy-row">
-        <Link className={`btn ${access?.status === "active" || access?.status === "exempt" ? "btn-soft" : "btn-primary"} btn-block`} href="/bayar">Beli paket</Link>
-        {(access?.status === "none" || access?.status === "expired") && (
-          <p className="small muted" style={{ margin: "6px 0 0" }}>Tidak punya kode voucher? Beli paket akses lewat QRIS; aktif setelah dicek admin.</p>
+        {data?.paymentsOpen ? (
+          <>
+            <Link className={`btn ${access?.status === "active" || access?.status === "exempt" ? "btn-soft" : "btn-primary"} btn-block`} href="/bayar">Beli paket</Link>
+            {(access?.status === "none" || access?.status === "expired") && (
+              <p className="small muted" style={{ margin: "6px 0 0" }}>Tidak punya kode voucher? Beli paket akses lewat QRIS; aktif setelah dicek admin.</p>
+            )}
+          </>
+        ) : (
+          <div className="pay-soon-box" role="note">Paket berbayar segera dibuka</div>
         )}
       </div>
 

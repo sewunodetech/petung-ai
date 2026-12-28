@@ -1152,3 +1152,8 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { position: abso
   .pay-upload-actions { grid-template-columns: 1fr; }
   .pay-status-meta { grid-template-columns: 1fr; }
 }
+
+/* Paket berbayar belum dibuka (admin belum bisa login) */
+.pay-soon-box { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 46px; border-radius: 14px; padding: 12px 16px; background: var(--amber-soft); border: 1px dashed #e6c37a; color: #7a4a08; font-weight: 700; font-size: 14px; line-height: 1.35; }
+.voucher-sheet-soon { min-height: 44px; font-size: 13.5px; }
+.pay-soon-card { align-items: stretch; }
