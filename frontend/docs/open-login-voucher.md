@@ -20,8 +20,8 @@
 ## 3. Referral
 - Uji coba akun baru tetap memakai voucher `SEBUT7HARI` (data voucher saat ini 7 hari; angka dibaca dari data voucher, bukan hardcode di teks; landing membaca `getTrialVoucherDays()`).
 - Tautan referral dicatat saat mendaftar (status `pending`), tanpa hari gratis langsung untuk akun yang diajak.
-- Pengajak mendapat hadiah **30 hari** (`referral_reward`) saat akun yang diajak membeli **Paket 1** dan pembayarannya **diaktifkan admin** di menu Pembayaran. Berlaku sekali per teman yang diajak pada pembelian pertamanya; pembayaran ditolak atau referral dibatalkan tidak memberi hadiah. Hari hadiah ditambahkan ke sisa akses pengajak (`applyGrant`).
-- Memakai voucher tidak lagi memberi hadiah referral. Setelan lama `referral_reward_days` diabaikan; hadiah tetap 30 hari dan teks pengaturan admin sudah diperbarui.
+- Pengajak mendapat hadiah **28 hari** (nilai aktif; dapat diatur admin ke 14, 28, atau 30 hari di Voucher & Referral, tab Referral) saat akun yang diajak membeli **Paket 1** dan pembayarannya **diaktifkan admin** di menu Pembayaran. Berlaku sekali per teman yang diajak pada pembelian pertamanya; pembayaran ditolak atau referral dibatalkan tidak memberi hadiah. Hari hadiah ditambahkan ke sisa akses pengajak (`applyGrant`).
+- Memakai voucher tidak lagi memberi hadiah referral (SEBUT7HARI tetap 7 hari untuk akun yang diajak; Paket 1 tetap 30 hari). Pengaturan aktif disimpan di `app_settings.referral_reward_days`; perubahan hanya untuk hadiah baru, hadiah yang sudah diberikan memakai snapshot `reward_days` masing-masing dan tidak berubah.
 
 ## 4. Batas pemakaian AI per akun (WIB)
 - Tabel `ai_usage` (migrasi `ai_limits_v1`), kunci `(store_id, hari WIB, jenis)`.

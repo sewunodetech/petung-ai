@@ -44,7 +44,7 @@ Semua angka berasal dari tabel yang sudah ada (`users`, `stores`, `store_profile
 
 - Tiap akun punya `referral_profiles.code` (8 karakter) dan link `/r/<code>` (route publik menyimpan cookie `sebut_ref` 30 hari).
 - Akun baru (hanya user baru pada callback Google) dengan cookie referral dicatat `referrals.status='pending'`; akun diajak dapat 7 hari (`referral_invite`) dan tidak bisa digabung dengan voucher.
-- Setelah akun diajak mencatat transaksi pertama, pengajak dapat hadiah `referral_reward` sebesar default di `app_settings.referral_reward_days` (14 atau 30; diubah di admin Voucher & Referral), disimpan sebagai snapshot `reward_days` sehingga hadiah lama tidak berubah. Hari dari beberapa referral dijumlahkan ke masa akses berjalan (`store_access.expires_at`).
+- Pengajak dapat hadiah `referral_reward` saat akun yang diajak membeli Paket 1 dan pembayarannya diaktifkan admin. Nilai aktif di `app_settings.referral_reward_days` (pilihan 14, 28, atau 30 hari; default dan nilai aktif 28), diubah di admin Voucher & Referral, tab Referral. Setiap hadiah disimpan sebagai snapshot `reward_days` sehingga hadiah lama tidak berubah. Hari dari beberapa referral dijumlahkan ke masa akses berjalan (`store_access.expires_at`).
 - Tidak ada batas per bulan; tidak bisa mengajak diri sendiri; satu akun hanya bisa diajak sekali (`UNIQUE referred_store_id/referred_user_id`).
 - Admin bisa membatalkan referral (pending/rewarded) dengan alasan wajib; `cancelReferral` menarik grant terkait dan mengurangi masa akses.
 - Status "menunggu" terlihat oleh pengajak (`GET /api/v1/access`) dan admin (`GET /api/admin/referrals`).
@@ -57,7 +57,7 @@ Semua angka berasal dari tabel yang sudah ada (`users`, `stores`, `store_profile
 - Pembatasan akses selalu aktif di server (env `ACCESS_ENFORCEMENT_ENABLED` diabaikan): akun `none` ditolak di semua API fitur (kecuali voucher, support, profil, logout); akun `expired` hanya bisa membaca riwayat/menu/laporan/support dan ditolak saat mencatat/mengubah data. Akun `exempt`/`active` bebas. Lihat `docs/open-login-voucher.md`.
 - Login admin bisa diaktifkan owner lewat env Vercel `ADMIN_PASSWORD` (min 12 karakter, opsional `ADMIN_USERNAME`, default `admin`). Selama kosong dan belum ada akun DB, login admin tertutup.
 - Mode login pelanggan: `LOGIN_ACCESS_MODE=open` membuka untuk semua email Google terverifikasi; kosong/salah tetap allowlist (`ALLOWED_LOGIN_EMAILS`).
-- Voucher wajib untuk akun baru; referral reward diberikan saat akun diajak memakai voucher; batas AI harian 100 suara / 30 foto struk per akun (tabel `ai_usage`, migrasi `ai_limits_v1`).
+- Voucher wajib untuk akun baru (uji coba SEBUT7HARI tetap 7 hari); referral reward diberikan saat pembelian Paket 1 pertama akun diajak diaktifkan admin, bukan saat voucher dipakai; batas AI harian 100 suara / 30 foto struk per akun (tabel `ai_usage`, migrasi `ai_limits_v1`).
 
 ## Support
 

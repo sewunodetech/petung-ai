@@ -1,7 +1,7 @@
 # Rilis pembayaran QRIS manual (28 Des 2026)
 
 ## Ringkasan
-- Membawa fitur Paket 1 QRIS (Rp100.000 / 30 hari), bukti bayar manual, admin Pembayaran, ringkasan pemasukan QRIS, aturan referral baru (hadiah pengajak 30 hari saat pembelian pertama teman diaktifkan admin), tiga rapikan UI (tombol `Buka gambar QRIS` tidak biru; langkah QRIS/unggah tersembunyi saat Menunggu dicek/Aktif + tombol `Perpanjang`; peringatan di dialog Aktifkan), penanganan HEIC besar (pesan pilih tangkapan layar/JPG), dan gerbang kesiapan admin (`Paket berbayar segera dibuka` sampai admin bisa login).
+- Membawa fitur Paket 1 QRIS (Rp100.000 / 30 hari), bukti bayar manual, admin Pembayaran, ringkasan pemasukan QRIS, aturan referral baru (hadiah pengajak 28 hari, dapat diatur 14/28/30, saat pembelian pertama teman diaktifkan admin), tiga rapikan UI (tombol `Buka gambar QRIS` tidak biru; langkah QRIS/unggah tersembunyi saat Menunggu dicek/Aktif + tombol `Perpanjang`; peringatan di dialog Aktifkan), penanganan HEIC besar (pesan pilih tangkapan layar/JPG), dan gerbang kesiapan admin (`Paket berbayar segera dibuka` sampai admin bisa login).
 - Uji: `npm run lint`, `npm run build`, `npm test` (233 test), Playwright 390/1440 (49 screenshot, `allChecksPass`), uji browser gerbang tertutup/terbuka, uji migrasi pada salinan backup produksi (access_grants 1 baris tetap, 128 transaksi, 5 user, 4 exempt, 1 voucher; `payments_v1` masuk).
 
 ## Gerbang admin

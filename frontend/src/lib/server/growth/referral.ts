@@ -8,8 +8,9 @@ import { growthDatabase, type SqlExecutor } from "./db";
 import { applyGrant, cancelGrantInTx } from "./access";
 import { DAY_MS, isValidCode, maskEmail, maskPhone, newId, normalizeCode, remainingDays } from "./util";
 
-export const REFERRAL_REWARD_DAYS = 30;
-export const REFERRAL_REWARD_OPTIONS = [REFERRAL_REWARD_DAYS] as const;
+export const REFERRAL_REWARD_DAYS_KEY = "referral_reward_days";
+export const REFERRAL_REWARD_DAYS = 28;
+export const REFERRAL_REWARD_OPTIONS = [14, 28, 30] as const;
 export const REFERRAL_INVITE_DAYS = 0;
 export const REFERRAL_COOKIE = "sebut_ref";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -28,18 +29,22 @@ export async function setAppSetting(key: string, value: string, now = new Date()
   });
 }
 
-/** Fixed reward: 30 days for the referrer on the invited friend's first approved Paket 1 purchase. */
-export async function getReferralRewardDays(_sql?: SqlExecutor): Promise<number> {
-  return REFERRAL_REWARD_DAYS;
+/** Active referrer reward (14, 28, or 30 days), stored in app_settings; defaults to 28. */
+export async function getReferralRewardDays(sql?: SqlExecutor): Promise<number> {
+  const db = sql ?? await growthDatabase();
+  const raw = await getAppSetting(REFERRAL_REWARD_DAYS_KEY, db);
+  const days = Number(raw);
+  return (REFERRAL_REWARD_OPTIONS as readonly number[]).includes(days) ? days : REFERRAL_REWARD_DAYS;
 }
 
-/** Kept for the legacy admin settings endpoint; only the fixed 30-day reward is accepted now. */
+/** Admin setting: only affects new rewards; already granted rewards keep their snapshot days. */
 export async function setReferralRewardDays(raw: unknown): Promise<number> {
   const days = Number(raw);
-  if (days !== REFERRAL_REWARD_DAYS) {
-    throw new ApiError(400, "Hadiah referral sekarang 30 hari");
+  if (!Number.isInteger(days) || !(REFERRAL_REWARD_OPTIONS as readonly number[]).includes(days)) {
+    throw new ApiError(400, "Hadiah referral harus 14, 28, atau 30 hari");
   }
-  return REFERRAL_REWARD_DAYS;
+  await setAppSetting(REFERRAL_REWARD_DAYS_KEY, String(days));
+  return days;
 }
 
 function randomCode(): string {
@@ -170,8 +175,9 @@ export async function attributeReferralForNewUser(userId: string, rawCode: unkno
         args: [id, referrerStoreId, referrerUserId, referredStoreId, userId, code, nowIso],
       });
       // No immediate free days for the invited account: it can redeem a voucher for the 7-day trial.
-      // The referrer's 30-day reward is granted once, when the invited friend's first Paket 1
-      // payment is approved by admin (rewardReferralForFirstPurchaseInTx).
+      // The referrer's reward (active setting: 14, 28, or 30 days; default 28) is granted once,
+      // when the invited friend's first Paket 1 payment is approved by admin
+      // (rewardReferralForFirstPurchaseInTx).
       await tx.commit();
       return { attributed: true, referralId: id, inviteDays: 0 };
     } catch (error) {
@@ -184,9 +190,10 @@ export async function attributeReferralForNewUser(userId: string, rawCode: unkno
 }
 
 /**
- * Referrer reward (30 days) is granted once, when the invited friend's first Paket 1 payment
- * is approved by admin. Rejected payments do not reward; a cancelled referral has no reward.
- * Must run inside the payment approval write transaction so approval + reward commit together.
+ * Referrer reward (active admin setting: 14, 28, or 30 days; default 28) is granted once, when
+ * the invited friend's first Paket 1 payment is approved by admin. Rejected payments do not
+ * reward; a cancelled referral has no reward. Must run inside the payment approval write
+ * transaction so approval + reward commit together.
  */
 export async function rewardReferralForFirstPurchaseInTx(
   tx: SqlExecutor,
@@ -205,7 +212,7 @@ export async function rewardReferralForFirstPurchaseInTx(
     args: [payerStoreId],
   });
   if (Number(approved.rows[0]?.n ?? 0) !== 1) return null;
-  const rewardDays = REFERRAL_REWARD_DAYS;
+  const rewardDays = await getReferralRewardDays(tx);
   const nowIso = new Date(now).toISOString();
   const updated = await tx.execute({
     sql: "UPDATE referrals SET status='rewarded', reward_days=?, rewarded_at=? WHERE id=? AND status='pending'",

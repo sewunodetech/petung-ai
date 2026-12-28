@@ -54,7 +54,8 @@ export function VouchersClient() {
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
   const [referrals, setReferrals] = useState<Referral[]>([]);
-  const [rewardDays, setRewardDays] = useState(30);
+  const [rewardDays, setRewardDays] = useState(28);
+  const [rewardOptions, setRewardOptions] = useState<number[]>([14, 28, 30]);
   const [createForm, setCreateForm] = useState<VoucherForm>(emptyVoucher);
   const [editId, setEditId] = useState("");
   const [editForm, setEditForm] = useState<VoucherForm>(emptyVoucher);
@@ -67,12 +68,13 @@ export function VouchersClient() {
     try {
       const [v, r] = await Promise.all([
         api<{ vouchers: Voucher[]; redemptions: Redemption[] }>("/api/admin/vouchers"),
-        api<{ items: Referral[]; rewardDays: number }>("/api/admin/referrals"),
+        api<{ items: Referral[]; rewardDays: number; rewardOptions: number[] }>("/api/admin/referrals"),
       ]);
       setVouchers(v.vouchers);
       setRedemptions(v.redemptions);
       setReferrals(r.items);
       setRewardDays(r.rewardDays);
+      setRewardOptions(r.rewardOptions);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -122,6 +124,12 @@ export function VouchersClient() {
       await api(`/api/admin/vouchers/${encodeURIComponent(v.id)}`, { method: "PATCH", body: JSON.stringify({ active: !v.active }) });
       if (editId === v.id) setEditId("");
     }, v.active ? "Voucher dimatikan." : "Voucher diaktifkan.");
+  };
+
+  const saveRewardDays = () => {
+    void run(async () => {
+      await api("/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays }) });
+    }, `Hadiah referral disimpan (${rewardDays} hari).`);
   };
 
   const cancelReferral = () => {
@@ -272,9 +280,14 @@ export function VouchersClient() {
               Tautan ajakan mencatat usaha baru yang mendaftar. Akun yang diajak tetap memakai kode voucher untuk uji coba (lama hari mengikuti data voucher). Pengajak mendapat hadiah {rewardDays} hari saat akun yang diajak membeli Paket 1 dan pembayarannya diaktifkan admin di menu Pembayaran. Hadiah berlaku sekali per teman yang diajak pada pembelian pertamanya dan ditambahkan ke sisa akses pengajak. Pembayaran ditolak atau referral dibatalkan tidak memberi hadiah.
             </p>
             <div className="adm-actions">
-              <span className="adm-badge warn">Hadiah pengajak: {rewardDays} hari</span>
-              <span className="small muted">Nilai hadiah tetap 30 hari; tidak diatur ulang per akun.</span>
+              <label className="small muted" htmlFor="rewardDays">Hadiah untuk pengajak</label>
+              <select id="rewardDays" value={rewardDays} onChange={(e) => setRewardDays(Number(e.target.value))}>
+                {rewardOptions.map((d) => <option key={d} value={d}>{d} hari</option>)}
+              </select>
+              <button type="button" disabled={busy} onClick={saveRewardDays}>Simpan</button>
+              <span className="adm-badge warn">Aktif: {rewardDays} hari</span>
             </div>
+            <p className="small muted" style={{ margin: "8px 0 0" }}>Pilihan 14, 28, atau 30 hari. Perubahan hanya berlaku untuk hadiah baru; hadiah yang sudah diberikan tidak berubah dan tetap memakai nilai saat diberikan.</p>
           </section>
 
           <section className="adm-card">
@@ -292,7 +305,7 @@ export function VouchersClient() {
                         {r.status === "rewarded" && <div className="small muted" style={{ marginTop: 4 }}>+{r.rewardDays} hari · sisa {r.rewardRemainingDays} hari</div>}
                         {r.cancelReason && <div className="small muted" style={{ marginTop: 4 }}>Alasan: {r.cancelReason}</div>}
                       </td>
-                      <td className="n nowrap" data-label="Hadiah">{r.rewardDays ? `${r.rewardDays} hari` : "–"}</td>
+                      <td className="n nowrap" data-label="Hadiah">{r.rewardDays ? `${r.rewardDays} hari` : "-"}</td>
                       <td className="nowrap" data-label="Dibuat">{fmt(r.createdAt)}</td>
                       <td data-label="Aksi">
                         {r.status !== "cancelled" && (

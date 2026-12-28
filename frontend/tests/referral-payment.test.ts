@@ -107,11 +107,11 @@ after(async () => {
   await rm(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 });
 
-test("referrer earns 30 days only when the invited friend's Paket 1 payment is approved once; rejected and cancelled pay nothing", async () => {
+test("referrer earns default 28 days only when the invited friend's Paket 1 payment is approved once; rejected and cancelled pay nothing", async () => {
   const r0 = await callCookie(cookies.R, "GET", "v1/access");
   assert.equal(r0.status, 200);
   const rData = r0.data as { access: { active: boolean }; referral: { code: string; rewardDaysDefault: number; pendingCount: number } };
-  assert.equal(rData.referral.rewardDaysDefault, 30);
+  assert.equal(rData.referral.rewardDaysDefault, 28);
   assert.equal(rData.referral.pendingCount, 0);
   const code = rData.referral.code;
   assert.ok(code.length > 0);
@@ -141,22 +141,22 @@ test("referrer earns 30 days only when the invited friend's Paket 1 payment is a
   assert.equal((await access(cookies.R)).referral.pendingCount, 1);
   assert.equal((await access(cookies.F)).access.remainingDays, 7, "voucher days only");
 
-  // Next payment approved: friend gets +30 days (37 total), referrer gets 30 days.
+  // Next payment approved: friend gets Paket 1 (+30 days, 37 total), referrer gets default 28 days.
   const second = await submit(cookies.F);
   assert.equal(second.status, 201);
   const approved = await adminPost(adminApprovePost, second.data.id);
   assert.equal(approved.status, 200);
-  assert.equal(approved.data.referralReward?.rewardDays, 30);
+  assert.equal(approved.data.referralReward?.rewardDays, 28);
   const rAfter = await access(cookies.R);
   assert.equal(rAfter.access.active, true);
   assert.equal(rAfter.access.source, "referral_reward");
-  assert.equal(rAfter.access.remainingDays, 30);
+  assert.equal(rAfter.access.remainingDays, 28);
   assert.equal(rAfter.referral.pendingCount, 0);
   assert.equal(rAfter.referral.rewardedCount, 1);
   assert.equal(rAfter.referral.items[0].status, "rewarded");
-  assert.equal(rAfter.referral.items[0].rewardDays, 30);
+  assert.equal(rAfter.referral.items[0].rewardDays, 28);
   const rEnds = Date.parse(rAfter.access.endsAt!);
-  assert.equal((await access(cookies.F)).access.remainingDays, 37);
+  assert.equal((await access(cookies.F)).access.remainingDays, 37, "Paket 1 stays 30 days");
 
   // Friend renews while active: friend gets another 30, referrer is NOT rewarded again.
   const renewal = await submit(cookies.F);
@@ -165,21 +165,21 @@ test("referrer earns 30 days only when the invited friend's Paket 1 payment is a
   assert.equal(renewalApproved.status, 200);
   assert.equal(renewalApproved.data.referralReward, null);
   const rAfterRenewal = await access(cookies.R);
-  assert.equal(rAfterRenewal.access.remainingDays, 30);
+  assert.equal(rAfterRenewal.access.remainingDays, 28);
   assert.equal(Date.parse(rAfterRenewal.access.endsAt!), rEnds);
   assert.equal(rAfterRenewal.referral.rewardedCount, 1);
 
-  // Second friend G buys Paket 1 (without voucher); referrer's reward sums to 60 days.
+  // Second friend G buys Paket 1 (without voucher); referrer's reward sums to 56 days (28 + 28).
   assert.equal((await attributeReferralForNewUser("google:ref-g", code)).attributed, true);
   const gBuy = await submit(cookies.G);
   assert.equal(gBuy.status, 201);
   const gApproved = await adminPost(adminApprovePost, gBuy.data.id);
   assert.equal(gApproved.status, 200);
-  assert.equal(gApproved.data.referralReward?.rewardDays, 30);
+  assert.equal(gApproved.data.referralReward?.rewardDays, 28);
   const rSum = await access(cookies.R);
-  assert.equal(rSum.access.remainingDays, 60);
-  assert.ok(Math.abs((Date.parse(rSum.access.endsAt!) - rEnds) - 30 * 86_400_000) < 2000);
-  assert.equal((await access(cookies.G)).access.remainingDays, 30);
+  assert.equal(rSum.access.remainingDays, 56);
+  assert.ok(Math.abs((Date.parse(rSum.access.endsAt!) - rEnds) - 28 * 86_400_000) < 2000);
+  assert.equal((await access(cookies.G)).access.remainingDays, 30, "Paket 1 stays 30 days");
 
   // Third friend H: referral cancelled before approval -> no reward even after payment approval.
   assert.equal((await attributeReferralForNewUser("google:ref-h", code)).attributed, true);
@@ -194,7 +194,7 @@ test("referrer earns 30 days only when the invited friend's Paket 1 payment is a
   assert.equal(hApproved.status, 200);
   assert.equal(hApproved.data.referralReward, null);
   const rFinal = await access(cookies.R);
-  assert.equal(rFinal.access.remainingDays, 60, "cancelled referral gives no reward");
+  assert.equal(rFinal.access.remainingDays, 56, "cancelled referral gives no reward");
   assert.equal(rFinal.referral.rewardedCount, 2);
 
   assert.equal((await access(cookies.F)).referral.rewardedCount, 0, "invited friend does not earn referrer rewards for their own account");

@@ -148,9 +148,12 @@ test("voucher codes validate inactive, date window, quota, and limit wrong attem
   assert.equal(redemptions[0].status, "active");
 });
 
-test("referral: 30-day reward only after the invited friend's first Paket 1 payment is approved; voucher redeem does not reward", async () => {
-  assert.equal(await referral.setReferralRewardDays(30), 30);
-  await assert.rejects(referral.setReferralRewardDays(14), /30 hari/i);
+test("referral: default reward 28 days after first approved Paket 1 purchase; admin setting 14/28/30 affects only new rewards", async () => {
+  // Fresh migration seeds active value 28; admin options are 14, 28, 30.
+  const initialSummary = await referral.getReferralSummary(await account("RefInit").then(({ ctx }) => ctx));
+  assert.equal(initialSummary.rewardDaysDefault, 28);
+  assert.deepEqual(initialSummary.rewardOptions, [14, 28, 30]);
+  await assert.rejects(referral.setReferralRewardDays(20), /14, 28, atau 30/);
   const { ctx: referrer } = await account("RefA");
   const profile = await referral.ensureReferralProfile(referrer);
   assert.match(profile.code, /^[A-Z2-9]{8}$/);
@@ -171,11 +174,11 @@ test("referral: 30-day reward only after the invited friend's first Paket 1 paym
   let summary = await referral.getReferralSummary(referrer);
   assert.equal(summary.pendingCount, 1);
   assert.equal(summary.items[0].status, "pending");
-  assert.equal(summary.rewardDaysDefault, 30);
+  assert.equal(summary.rewardDaysDefault, 28);
   assert.equal(summary.inviteDays, 0);
   assert.equal((await access.getAccessState(referrer)).active, false, "empty invited account must not reward referrer");
 
-  // Voucher SEBUT7HARI gives the invited account 7 days only; it must NOT reward the referrer anymore.
+  // Voucher SEBUT7HARI gives the invited account 7 days only; Paket 1 stays 30 days; it must NOT reward the referrer.
   const redeemed = await voucher.redeemVoucher(invited, "SEBUT7HARI");
   assert.equal(redeemed.access.remainingDays, 7);
   assert.equal((await access.getAccessState(referrer)).active, false, "voucher redeem must not reward referrer");
@@ -192,49 +195,69 @@ test("referral: 30-day reward only after the invited friend's first Paket 1 paym
   assert.equal((await referral.getReferralSummary(referrer)).items[0].status, "pending");
   assert.equal((await access.getAccessState(invited)).remainingDays, 7, "voucher days only until payment approved");
 
-  // First approved Paket 1 purchase: invited gets +30 days (7 + 30 = 37), referrer gets 30 days.
+  // First approved Paket 1 purchase: invited gets +30 days (7 + 30 = 37), referrer gets default 28 days.
   const second = await buyPackage(invited, "Teman RefB");
   const approved = await payments.approvePayment(second.id, "super.admin");
   assert.equal(approved.payment.status, "approved");
-  assert.equal(approved.referralReward?.rewardDays, 30);
+  assert.equal(approved.payment.days, 30, "Paket 1 remains 30 days");
+  assert.equal(approved.referralReward?.rewardDays, 28);
   assert.equal((await access.getAccessState(invited)).remainingDays, 37);
   summary = await referral.getReferralSummary(referrer);
   assert.equal(summary.pendingCount, 0);
   assert.equal(summary.rewardedCount, 1);
   assert.equal(summary.items[0].status, "rewarded");
-  assert.equal(summary.items[0].rewardDays, 30);
-  const after30 = await access.getAccessState(referrer);
-  assert.equal(after30.active, true);
-  assert.equal(after30.source, "referral_reward");
-  assert.equal(after30.remainingDays, 30);
-  const endsAfter30 = Date.parse(after30.endsAt!);
+  assert.equal(summary.items[0].rewardDays, 28);
+  const after28 = await access.getAccessState(referrer);
+  assert.equal(after28.active, true);
+  assert.equal(after28.source, "referral_reward");
+  assert.equal(after28.remainingDays, 28);
+  const endsAfter28 = Date.parse(after28.endsAt!);
 
   // Renewal (another approved purchase by the same friend) never double-rewards.
   const renewal = await buyPackage(invited, "Teman RefB");
   const renewalApproved = await payments.approvePayment(renewal.id, "super.admin");
   assert.equal(renewalApproved.referralReward, null);
-  assert.equal((await access.getAccessState(referrer)).remainingDays, 30);
+  assert.equal((await access.getAccessState(referrer)).remainingDays, 28);
   assert.equal((await referral.getReferralSummary(referrer)).rewardedCount, 1);
-  assert.equal(Date.parse((await access.getAccessState(referrer)).endsAt!), endsAfter30);
+  assert.equal(Date.parse((await access.getAccessState(referrer)).endsAt!), endsAfter28);
 
-  // A second invited friend adds another 30 days onto the referrer's running access.
+  // Admin changes setting to 30: the existing 28-day reward stays unchanged; only a new friend gets 30.
+  assert.equal(await referral.setReferralRewardDays(30), 30);
+  assert.equal((await referral.getReferralSummary(referrer)).rewardDaysDefault, 30);
+  assert.equal((await referral.getReferralSummary(referrer)).items[0].rewardDays, 28, "granted reward snapshot unchanged");
+  assert.equal((await access.getAccessState(referrer)).remainingDays, 28);
+  assert.equal(Date.parse((await access.getAccessState(referrer)).endsAt!), endsAfter28);
+
   const { ctx: invited2 } = await account("RefC");
   assert.equal((await referral.attributeReferralForNewUser(invited2.userId, profile.code)).inviteDays, 0);
   await voucher.redeemVoucher(invited2, "SEBUT7HARI");
-  assert.equal((await access.getAccessState(referrer)).remainingDays, 30, "still pending before approved purchase");
+  assert.equal((await access.getAccessState(referrer)).remainingDays, 28, "still pending before approved purchase");
   const buy2 = await buyPackage(invited2, "Teman RefC");
   const approved2 = await payments.approvePayment(buy2.id, "super.admin");
+  assert.equal(approved2.payment.days, 30, "Paket 1 remains 30 days");
   assert.equal(approved2.referralReward?.rewardDays, 30);
-  const afterSum = await access.getAccessState(referrer);
-  assert.equal(afterSum.remainingDays, 60, "30 + 30 days added to remaining access");
-  assert.ok(Math.abs((Date.parse(afterSum.endsAt!) - endsAfter30) - 30 * DAY_MS) < 2000);
+  const after30 = await access.getAccessState(referrer);
+  assert.equal(after30.remainingDays, 58, "28 existing + 30 new");
+  assert.ok(Math.abs((Date.parse(after30.endsAt!) - endsAfter28) - 30 * DAY_MS) < 2000);
+
+  // Admin changes setting to 14: next new friend gets 14; earlier rewards remain 28 and 30.
+  assert.equal(await referral.setReferralRewardDays(14), 14);
+  const { ctx: invited3 } = await account("RefD");
+  await referral.attributeReferralForNewUser(invited3.userId, profile.code);
+  await voucher.redeemVoucher(invited3, "SEBUT7HARI");
+  const buy3 = await buyPackage(invited3, "Teman RefD");
+  const approved3 = await payments.approvePayment(buy3.id, "super.admin");
+  assert.equal(approved3.payment.days, 30, "Paket 1 remains 30 days");
+  assert.equal(approved3.referralReward?.rewardDays, 14);
+  assert.equal((await access.getAccessState(referrer)).remainingDays, 72, "28 + 30 + 14");
   const rows = await referral.listReferralsAdmin();
   const mine = rows.filter((r) => r.referrerStoreId === referrer.storeId);
-  assert.deepEqual(mine.map((r) => r.rewardDays).sort((a, b) => a - b), [30, 30]);
+  assert.deepEqual(mine.map((r) => r.rewardDays).sort((a, b) => a - b), [14, 28, 30]);
+  assert.equal((await referral.setReferralRewardDays(28)), 28);
 });
 
-test("cancel referral with reason: pending cancellation pays no reward later; cancelling a rewarded referral subtracts 30 days while invited access stays", async () => {
-  assert.equal(await referral.setReferralRewardDays(30), 30);
+test("cancel referral with reason: pending cancellation pays no reward later; cancelling a rewarded referral subtracts its 28 days while invited access stays", async () => {
+  assert.equal(await referral.setReferralRewardDays(28), 28);
   const { ctx: referrer } = await account("CancelRef");
   const profile = await referral.ensureReferralProfile(referrer);
   const { ctx: invited } = await account("CancelInvited");
@@ -243,8 +266,8 @@ test("cancel referral with reason: pending cancellation pays no reward later; ca
   assert.equal((await access.getAccessState(referrer)).active, false);
   const buy = await buyPackage(invited, "Teman Cancel");
   const approved = await payments.approvePayment(buy.id, "super.admin");
-  assert.equal(approved.referralReward?.rewardDays, 30);
-  assert.equal((await access.getAccessState(referrer)).remainingDays, 30);
+  assert.equal(approved.referralReward?.rewardDays, 28);
+  assert.equal((await access.getAccessState(referrer)).remainingDays, 28);
   assert.equal((await access.getAccessState(invited)).remainingDays, 37);
   const row = (await referral.listReferralsAdmin()).find((r) => r.referrerStoreId === referrer.storeId)!;
   await assert.rejects(referral.cancelReferral(row.id, "admin", "x"), /minimal 3/i);
@@ -252,7 +275,7 @@ test("cancel referral with reason: pending cancellation pays no reward later; ca
   const cancelled = await referral.cancelReferral(row.id, "admin", "transaksi mencurigakan");
   assert.equal(cancelled.status, "cancelled");
   assert.equal(cancelled.cancelReason, "transaksi mencurigakan");
-  assert.equal((await access.getAccessState(referrer)).active, false, "30-day reward removed");
+  assert.equal((await access.getAccessState(referrer)).active, false, "28-day reward removed");
   assert.equal((await access.getAccessState(invited)).remainingDays, 37, "invited account's paid + voucher access stays active");
   await assert.rejects(referral.cancelReferral(row.id, "admin", "lagi"), /sudah dibatalkan/i);
 

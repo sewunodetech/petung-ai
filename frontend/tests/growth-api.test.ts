@@ -213,15 +213,16 @@ test("legacy account is grandfathered and voice stays usable even when enforceme
   }
 });
 
-test("referral signup via invite link: attributed on signup; voucher redeem does not reward the referrer (30-day reward waits for Paket 1 approval)", async () => {
+test("referral signup via invite link: attributed on signup; voucher redeem does not reward the referrer (default 28-day reward waits for Paket 1 approval)", async () => {
   // Referrer logs in normally (new account after migration -> not exempt).
   referrerCookie = await oauthLogin("kedua@warung.id", "2002");
   const refAccess = await callCookie(referrerCookie, "GET", "v1/access");
   assert.equal(refAccess.status, 200);
-  const referral = (refAccess.data as { referral: { code: string; path: string; rewardDaysDefault: number } }).referral;
+  const referral = (refAccess.data as { referral: { code: string; path: string; rewardDaysDefault: number; rewardOptions: number[] } }).referral;
   inviteCode = referral.code;
   assert.equal(referral.path, `/r/${inviteCode}`);
-  assert.equal(referral.rewardDaysDefault, 30);
+  assert.equal(referral.rewardDaysDefault, 28);
+  assert.deepEqual(referral.rewardOptions, [14, 28, 30]);
   const db = await database();
 
   // Invite link sets a capture cookie.
@@ -291,24 +292,34 @@ test("referral signup via invite link: attributed on signup; voucher redeem does
   assert.equal(afterRef.referral.rewardedCount, 0);
   assert.equal(afterRef.referral.items[0].status, "pending");
   assert.equal(afterRef.referral.items[0].rewardDays, 0);
-  assert.equal(afterRef.referral.rewardDaysDefault, 30);
+  assert.equal(afterRef.referral.rewardDaysDefault, 28);
 
   // Reusing the code is rejected with a clear message.
   const reuse = await callCookie(newUserCookie, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
   assert.equal(reuse.status, 409);
   assert.match(String((reuse.data as { error: string }).error), /sudah pernah dipakai/i);
 
-  // Referral reward is fixed at 30 days in admin settings; invalid values are rejected.
+  // Admin settings: active default 28; 14 and 30 are accepted, invalid values rejected, and saved value is reflected in user summary.
+  const adminRef = await callAdmin(referralsGet as never, superCookie, "/api/admin/referrals");
+  assert.equal(adminRef.status, 200);
+  assert.equal((adminRef.data as { rewardDays: number }).rewardDays, 28);
+  assert.deepEqual((adminRef.data as { rewardOptions: number[] }).rewardOptions, [14, 28, 30]);
   const settings = await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 30 }) });
   assert.equal(settings.status, 200);
-  const badSettings = await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 14 }) });
-  assert.equal(badSettings.status, 400);
-  assert.match(String((badSettings.data as { error: string }).error), /30 hari/);
+  assert.equal((settings.data as { rewardDays: number }).rewardDays, 30);
   const afterSettings = (await callCookie(referrerCookie, "GET", "v1/access")).data as { access: { active: boolean }; referral: { items: { status: string; rewardDays: number }[]; rewardDaysDefault: number } };
   assert.equal(afterSettings.access.active, false);
   assert.equal(afterSettings.referral.items[0].status, "pending");
   assert.equal(afterSettings.referral.items[0].rewardDays, 0);
   assert.equal(afterSettings.referral.rewardDaysDefault, 30);
+  const badSettings = await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 20 }) });
+  assert.equal(badSettings.status, 400);
+  assert.match(String((badSettings.data as { error: string }).error), /14, 28, atau 30/);
+  const restored = await callAdmin(referralSettingsPost as never, superCookie, "/api/admin/referrals/settings", { method: "POST", body: JSON.stringify({ rewardDays: 28 }) });
+  assert.equal(restored.status, 200);
+  assert.equal((restored.data as { rewardDays: number }).rewardDays, 28);
+  const afterRestore = (await callCookie(referrerCookie, "GET", "v1/access")).data as { referral: { rewardDaysDefault: number } };
+  assert.equal(afterRestore.referral.rewardDaysDefault, 28);
 
   // Admin user list masks personal data and shows access status.
   const usersList = await callAdmin(usersGet as never, superCookie, "/api/admin/users?q=baru");
