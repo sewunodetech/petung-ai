@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { refreshAccessSnapshot } from "@/lib/voucher-gate";
 
 type Access = {
   active: boolean; status: "exempt" | "active" | "expired" | "none"; source: string;
@@ -52,7 +53,7 @@ export function AccessPanel() {
       const result = await request<{ message: string }>("/api/v1/vouchers/redeem", { method: "POST", body: JSON.stringify({ code }) });
       setVoucherMsg({ kind: "ok", text: result.message });
       setCode("");
-      await loadAccess();
+      await Promise.all([loadAccess(), refreshAccessSnapshot()]);
     } catch (err) {
       setVoucherMsg({ kind: "err", text: (err as Error).message });
     } finally {

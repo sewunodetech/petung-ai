@@ -104,7 +104,7 @@ test("Google OAuth PKCE flow creates user + session, enforces 401, and revokes o
     mockFetch,
   );
   assert.equal(cbRes.status, 302);
-  assert.equal(cbRes.headers.get("location"), "https://petung-ai.vercel.app/voucher");
+  assert.equal(cbRes.headers.get("location"), "https://petung-ai.vercel.app/owner");
   assert.ok(capturedVerifier.length >= 32);
   const sessionCookie = extractCookie(cbRes, SESSION_COOKIE);
   assert.ok(sessionCookie.startsWith(`${SESSION_COOKIE}=`));
@@ -258,7 +258,7 @@ test("OAuth on www.sebut.id uses the registered www callback, host-only cookie a
     mockFetch,
   );
   assert.equal(cbRes.status, 302);
-  assert.equal(cbRes.headers.get("location"), "https://www.sebut.id/voucher");
+  assert.equal(cbRes.headers.get("location"), "https://www.sebut.id/kasir");
   assert.equal(new URLSearchParams(tokenBody).get("redirect_uri"), "https://www.sebut.id/api/auth/google/callback");
   const sessionHeader = (cbRes.headers.getSetCookie?.() ?? [cbRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${SESSION_COOKIE}=`))!;
   assert.match(sessionHeader, /; Secure/);
@@ -315,7 +315,7 @@ test("OAuth behind the app.sebut.id proxy uses the public callback, secure host 
     mockFetch,
   );
   assert.equal(cbRes.status, 302);
-  assert.equal(cbRes.headers.get("location"), "https://app.sebut.id/voucher");
+  assert.equal(cbRes.headers.get("location"), "https://app.sebut.id/kasir");
   assert.equal(new URLSearchParams(tokenBody).get("redirect_uri"), "https://app.sebut.id/api/auth/google/callback");
   const sessionHeader = (cbRes.headers.getSetCookie?.() ?? [cbRes.headers.get("set-cookie") ?? ""]).find((value) => value.startsWith(`${SESSION_COOKIE}=`))!;
   assert.match(sessionHeader, /; Secure/);
@@ -371,6 +371,19 @@ test("LOGIN_ACCESS_MODE: empty or invalid stays allowlist; open allows any verif
   const startClosed = startGoogleOAuth(new Request("https://www.sebut.id/api/auth/google"), { ...openEnv, LOGIN_ACCESS_MODE: "allowlist" });
   assert.equal(startClosed.headers.get("location"), "https://www.sebut.id/login?error=not_allowed");
 
+  const startDefault = startGoogleOAuth(new Request("https://www.sebut.id/api/auth/google"), openEnv);
+  const defaultState = new URL(startDefault.headers.get("location")!).searchParams.get("state")!;
+  const defaultOauth = extractCookie(startDefault, OAUTH_COOKIE);
+  const defaultRes = await handleGoogleCallback(
+    new Request(`https://www.sebut.id/api/auth/google/callback?code=default&state=${defaultState}`, { headers: { cookie: defaultOauth } }),
+    openEnv,
+    async (input) => {
+      if (String(input).includes("/token")) return Response.json({ access_token: "ya29.default" });
+      return Response.json({ sub: "555000999", email: "default.baru@warung.id", email_verified: true, name: "Default User" });
+    },
+  );
+  assert.equal(defaultRes.headers.get("location"), "https://www.sebut.id/kasir", "login without next lands on /kasir");
+
   // Open callback: any verified Google email works, unverified is still rejected.
   const runCallback = async (env: typeof openEnv, email: string, verified: boolean) => {
     const start = startGoogleOAuth(new Request("https://www.sebut.id/api/auth/google?next=%2Fkasir"), env);
@@ -387,7 +400,7 @@ test("LOGIN_ACCESS_MODE: empty or invalid stays allowlist; open allows any verif
   };
   const okRes = await runCallback(openEnv, "bebas.baru@warung.id", true);
   assert.equal(okRes.status, 302);
-  assert.equal(okRes.headers.get("location"), "https://www.sebut.id/voucher");
+  assert.equal(okRes.headers.get("location"), "https://www.sebut.id/kasir");
   const openCookie = extractCookie(okRes, SESSION_COOKIE);
   assert.ok(openCookie.startsWith(`${SESSION_COOKIE}=`));
   const meOpen = await handleAuthMe(new Request("https://www.sebut.id/api/auth/me", { headers: { cookie: openCookie } }), openEnv);

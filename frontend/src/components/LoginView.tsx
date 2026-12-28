@@ -86,7 +86,7 @@ export function LoginView({ nextPath, errorCode }: { nextPath: string; errorCode
             <div className="small muted">
               Sudah masuk sebagai <strong>{auth.user.name || auth.user.email}</strong>
             </div>
-            <Link className="btn btn-primary btn-block" href={nextPath || "/"}>
+            <Link className="btn btn-primary btn-block" href={nextPath || "/kasir"}>
               Lanjut ke aplikasi
             </Link>
           </div>

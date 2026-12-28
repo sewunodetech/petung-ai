@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { MENU_PRESETS } from "@/lib/menu";
 import { DEFAULT_PROFILE, getStoreProfile, profilePayload, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
+import { useVoucherGate } from "./AccessGate";
 
 const TIMING = { splash: 500 } as const;
 
@@ -18,22 +19,45 @@ export function OnboardingGate() {
   const [presetId, setPresetId] = useState<string>(MENU_PRESETS[0].id);
   const [error, setError] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
+  const { access, loaded } = useVoucherGate();
 
   useEffect(() => {
+    if (!loaded) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const showSetup = () => {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduced) { setStage("setup"); return; }
+      timer = window.setTimeout(() => { if (!cancelled) setStage("setup"); }, TIMING.splash);
+    };
     const stored = getStoreProfile();
     setProfile(stored);
-    if (stored.onboardingComplete) {
+    // Accounts without access may browse empty pages first; voucher is requested when a feature is used.
+    if (access?.status === "none") {
+      document.documentElement.dataset.petungState = "configured";
       setStage("done");
       return;
     }
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      setStage("setup");
+    if (stored.onboardingComplete) {
+      document.documentElement.dataset.petungState = "configured";
+      setStage("done");
       return;
     }
-    const timer = window.setTimeout(() => setStage("setup"), TIMING.splash);
-    return () => window.clearTimeout(timer);
-  }, []);
+    // Fresh PWA/browser storage (e.g. iOS standalone): load the persisted profile before showing setup.
+    api.getProfile().then((remote) => {
+      if (cancelled) return;
+      if (remote?.onboardingComplete && remote.name) {
+        const merged = { ...stored, ...remote, completedAt: stored.completedAt ?? remote.updatedAt };
+        saveStoreProfile(merged);
+        setProfile(merged);
+        document.documentElement.dataset.petungState = "configured";
+        setStage("done");
+        return;
+      }
+      showSetup();
+    }).catch(() => { if (!cancelled) showSetup(); });
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [loaded, access?.status]);
 
   if (stage === "done") return null;
 
@@ -52,7 +76,7 @@ export function OnboardingGate() {
     document.documentElement.dataset.petungState = "configured";
     setError("");
     setStage("done");
-    router.replace("/");
+    router.replace("/kasir");
   };
 
   const submit = (event: React.FormEvent) => {

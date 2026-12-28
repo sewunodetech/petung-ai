@@ -10,6 +10,7 @@ import { clearDevLogs, getDevLogs, isDevMode, setDevMode, subscribeDevLog, type 
 import { jam, rupiah } from "@/lib/format";
 import { CATEGORY_LABEL, MENU_PRESETS, type MenuPreset } from "@/lib/menu";
 import { getCatalog, getStoreProfile, hydrateCatalogFromServer, hydrateProfileFromServer, newCatalogId, profilePayload, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
+import { ensureFeatureAccess } from "@/lib/voucher-gate";
 
 const CATEGORIES = Object.keys(CATEGORY_LABEL) as MenuCategory[];
 const EMPTY_ITEM: Omit<MenuItem, "id"> = { name: "", price: 0, category: "lauk", aliases: [], active: true };
@@ -66,7 +67,8 @@ export default function Settings() {
     }
   };
 
-  const openItem = (item?: MenuItem) => {
+  const openItem = async (item?: MenuItem) => {
+    if (!(await ensureFeatureAccess())) return;
     const next = item ? { ...item, aliases: [...item.aliases] } : { ...EMPTY_ITEM, id: "" };
     setEditing(next);
     setPriceText(item ? String(item.price) : "");
@@ -251,7 +253,7 @@ export default function Settings() {
             <div className="section-title" style={{ margin: 0 }}>Katalog menu</div>
             <p className="small muted">{catalog.filter((item) => item.active !== false).length} aktif · otomatis sinkron ke kasir & suara{syncing ? " · menyinkronkan…" : ""}</p>
           </div>
-          <button className="btn btn-soft compact-btn catalog-add-btn" type="button" onClick={() => openItem()}>+ Menu</button>
+          <button className="btn btn-soft compact-btn catalog-add-btn" type="button" onClick={() => void openItem()}>+ Menu</button>
         </div>
         {catalog.length > 6 && (
           <input className="field" type="search" placeholder="Cari menu…" aria-label="Cari menu" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -259,7 +261,7 @@ export default function Settings() {
         <div className="catalog-list">
           {visibleCatalog.map((item) => (
             <div className={`catalog-row ${item.active === false ? "is-archived" : ""}`} key={item.id}>
-              <button className="catalog-main" type="button" onClick={() => openItem(item)} aria-label={`Ubah ${item.name}`}>
+              <button className="catalog-main" type="button" onClick={() => void openItem(item)} aria-label={`Ubah ${item.name}`}>
                 <span className="bold">{item.name}</span>
                 <span className="small muted">{CATEGORY_LABEL[item.category]} · {rupiah(item.price)}{item.active === false ? " · Diarsipkan" : ""}</span>
               </button>

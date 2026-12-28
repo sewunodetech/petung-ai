@@ -1,5 +1,5 @@
 /* Sebut AI service worker: resilient public shell cache + network-first navigation for PWA installability. */
-const VERSION = "sebut-v6";
+const VERSION = "sebut-v7";
 const PUBLIC_ASSETS = ["/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/logo.svg"];
 
 self.addEventListener("install", (e) => {
@@ -41,18 +41,6 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // pages (including landing & PWA shell): network-first, fall back to cached page when offline
-  if (req.mode === "navigate") {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(VERSION).then((c) => c.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match("/"))),
-    );
-  }
+  // Navigations are always live network requests: never cache app pages, old shells, or account-specific HTML.
+  if (req.mode === "navigate") return;
 });

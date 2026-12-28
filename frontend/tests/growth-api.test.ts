@@ -249,9 +249,17 @@ test("referral signup via invite link: attributed on signup, referrer gets 14 da
   });
   assert.equal(blockedTx.status, 403);
   assert.match(String((blockedTx.data as { error: string }).error), /Masukkan kode voucher/i);
-  assert.equal((await callCookie(newUserCookie, "GET", "v1/menu")).status, 403);
-  assert.equal((await callCookie(newUserCookie, "GET", "v1/transactions")).status, 403);
-  assert.equal((await callCookie(newUserCookie, "GET", "v1/summary?range=daily")).status, 403);
+  // Reads may show the account's own empty store; write and AI APIs stay blocked.
+  const emptyMenu = await callCookie(newUserCookie, "GET", "v1/menu");
+  assert.equal(emptyMenu.status, 200);
+  const emptyTx = await callCookie(newUserCookie, "GET", "v1/transactions");
+  assert.equal(emptyTx.status, 200);
+  assert.deepEqual(emptyTx.data, []);
+  const emptySummary = await callCookie(newUserCookie, "GET", "v1/summary?range=daily");
+  assert.equal(emptySummary.status, 200);
+  assert.equal((emptySummary.data as { totals: { revenue: number } }).totals.revenue, 0);
+  assert.equal((await callCookie(newUserCookie, "PUT", "v1/menu", { items: [] })).status, 403);
+  assert.equal((await callCookie(newUserCookie, "POST", "v1/orders/parse", { text: "nasi", context: "kasir" })).status, 403);
   assert.equal((await callCookie(newUserCookie, "POST", "v1/support", { subject: "Bantuan", message: "Tidak bisa pakai voucher" })).status, 201);
   assert.equal((await callCookie(newUserCookie, "GET", "v1/support")).status, 200);
 

@@ -43,7 +43,7 @@ export default function VoucherPage() {
         if (me?.authEnabled && !me?.authenticated) { router.replace("/login?next=%2Fvoucher"); return; }
         const data = await loadAccess();
         if (cancelled) return;
-        if (data && (data.access.status === "active" || data.access.status === "exempt")) { router.replace("/"); return; }
+        if (data && (data.access.status === "active" || data.access.status === "exempt")) { router.replace("/kasir"); return; }
       } catch (err) {
         if (!cancelled) setLoadError((err as Error).message || "Gagal memuat status akses.");
       } finally {
@@ -110,7 +110,7 @@ export default function VoucherPage() {
             <p className="small muted" style={{ margin: 0 }}>
               Akses aktif · sisa {access?.remainingDays ?? 0} hari{access?.endsAt ? ` · sampai ${fmtDate(access.endsAt)}` : ""}.
             </p>
-            <Link className="btn btn-primary btn-block" href="/">Buka aplikasi</Link>
+            <Link className="btn btn-primary btn-block" href="/kasir">Buka aplikasi</Link>
             <div className="voucher-links">
               <Link href="/settings#bantuan">Bantuan</Link>
               <button type="button" className="btn btn-ghost compact-btn" onClick={() => void logout()}>Keluar</button>

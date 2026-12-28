@@ -4,8 +4,6 @@ import { database } from "./db";
 import { ApiError, json } from "./http";
 import { growthDatabase } from "./growth/db";
 import { attributeReferralForNewUser, REFERRAL_COOKIE } from "./growth/referral";
-import { getAccessState } from "./growth/access";
-import { storeIdForUser } from "./ids";
 
 export const SESSION_COOKIE = "petung_session";
 export const OAUTH_COOKIE = "petung_oauth";
@@ -206,7 +204,9 @@ export function startGoogleOAuth(request: Request, env: Env = process.env): Resp
     return new Response(null, { status: 302, headers });
   }
   const url = new URL(request.url);
-  const next = sanitizeNext(url.searchParams.get("next"));
+  const rawNext = url.searchParams.get("next");
+  const sanitizedNext = rawNext ? sanitizeNext(rawNext) : "/kasir";
+  const next = sanitizedNext === "/" ? "/kasir" : sanitizedNext;
   const state = randomBytes(24).toString("hex");
   const verifier = randomBytes(32).toString("base64url");
   const challenge = pkceChallenge(verifier);
@@ -364,16 +364,10 @@ export async function handleGoogleCallback(
     if (refCode) await attributeReferralForNewUser(userId, refCode).catch(() => undefined);
   }
 
-  const next = sanitizeNext(parsed.next);
-  let destination = next;
-  try {
-    const access = await getAccessState({ storeId: storeIdForUser(userId), userId }, nowMs);
-    if (access.status === "none") destination = "/voucher";
-  } catch {
-    destination = "/voucher";
-  }
+  const sanitizedNext = parsed.next ? sanitizeNext(parsed.next) : "/kasir";
+  const next = sanitizedNext === "/" ? "/kasir" : sanitizedNext;
   const headers = new Headers({
-    Location: `${origin}${destination}`,
+    Location: `${origin}${next}`,
     "Cache-Control": "no-store",
   });
   headers.append("Set-Cookie", clearOAuthCookie);

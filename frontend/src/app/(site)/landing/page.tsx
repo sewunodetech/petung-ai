@@ -77,7 +77,7 @@ function CheckMark() {
 }
 
 export default function Landing() {
-  const mainAppHref = appUrl("/");
+  const mainAppHref = appUrl("/kasir");
 
   return (
     <div id="top" className={s.page}>

@@ -8,6 +8,7 @@ import { useToast } from "@/components/Toast";
 import Link from "next/link";
 import { ensureCloseDraft } from "@/lib/closing";
 import { buildWhatsAppUrl, getStoreProfile } from "@/lib/store";
+import { ensureFeatureAccess } from "@/lib/voucher-gate";
 
 function buildWhatsAppSummary(data: Summary, storeName: string): string {
   const period = data.range === "daily" ? "7 Hari Terakhir" : "2 Minggu Terakhir";
@@ -73,10 +74,15 @@ export default function Dashboard() {
   const rows = usePaged(data ? [...data.buckets].reverse() : [], 8, 10);
   const pb = data?.totals.paymentBreakdown;
 
-  const sendWhatsAppRecap = () => {
-    if (!data) return;
+  const sendWhatsAppRecap = async () => {
+    if (!data || !(await ensureFeatureAccess())) return;
     const url = buildWhatsAppUrl(buildWhatsAppSummary(data, storeName), getStoreProfile().whatsappNumber);
     window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  const exportCsv = async () => {
+    if (!data || !(await ensureFeatureAccess())) return;
+    downloadCsv(data, storeName);
   };
 
   return (
@@ -126,14 +132,14 @@ export default function Dashboard() {
           )}
 
           <div className="report-export-row">
-            <button type="button" className="btn report-export-btn is-wa" aria-label="Kirim rekap ke WhatsApp" onClick={sendWhatsAppRecap}>
+            <button type="button" className="btn report-export-btn is-wa" aria-label="Kirim rekap ke WhatsApp" onClick={() => void sendWhatsAppRecap()}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
                 <path fill="#25D366" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.2h.01c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Z" />
                 <path fill="#fff" d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.07c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35Z" />
               </svg>
               <span>WhatsApp</span>
             </button>
-            <button type="button" className="btn report-export-btn is-excel" aria-label="Unduh laporan CSV untuk Excel" onClick={() => downloadCsv(data, storeName)}>
+            <button type="button" className="btn report-export-btn is-excel" aria-label="Unduh laporan CSV untuk Excel" onClick={() => void exportCsv()}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
                 <rect x="6" y="3" width="15" height="18" rx="2.5" fill="#21A366" />
                 <path fill="#107C41" d="M13.5 3H18.5A2.5 2.5 0 0 1 21 5.5V9H13.5V3Z" />

@@ -9,6 +9,7 @@ import { rupiah, sumItems } from "@/lib/format";
 import { OrderLines } from "@/components/OrderLines";
 import { useToast } from "@/components/Toast";
 import { ADJUSTMENT_NAME, categoryLabel, splitReceipt, UNCERTAIN_LABEL } from "@/lib/receipt";
+import { ensureFeatureAccess } from "@/lib/voucher-gate";
 
 const QUICK_EXPENSES: Array<{ label: string; merchant: string; item: ReceiptItem }> = [
   { label: "Belanja pasar", merchant: "Pasar tradisional", item: { name: "Bahan masakan", qty: 1, price: 0, category: "belanja_modal" } },
@@ -37,6 +38,16 @@ export default function Struk() {
   };
   useEffect(() => { loadRecent(); }, []);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const openPicker = async (ref: React.RefObject<HTMLInputElement | null>) => {
+    if (!(await ensureFeatureAccess())) return;
+    ref.current?.click();
+  };
+
+  const startManualWithAccess = async (preset?: typeof QUICK_EXPENSES[number]) => {
+    if (!(await ensureFeatureAccess())) return;
+    startManual(preset);
+  };
 
   const onFile = async (f: Blob | undefined) => {
     if (!f) return;
@@ -133,18 +144,18 @@ export default function Struk() {
             <div className="drop-title">Catat belanja & struk</div>
             <div className="small muted">Foto struk pasar/sembako, ambil dari galeri WhatsApp, atau catat manual tanpa struk.</div>
             <div className="row" style={{ width: "100%", flexWrap: "wrap" }}>
-              <button className="btn btn-primary" style={{ flex: 1 }} disabled={reading || saving} onClick={() => cameraRef.current?.click()}><Icon name="camera" /> Kamera</button>
-              <button className="btn btn-ghost" style={{ flex: 1, background: "#fff" }} disabled={reading || saving} onClick={() => galleryRef.current?.click()}>Galeri</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} disabled={reading || saving} onClick={() => void openPicker(cameraRef)}><Icon name="camera" /> Kamera</button>
+              <button className="btn btn-ghost" style={{ flex: 1, background: "#fff" }} disabled={reading || saving} onClick={() => void openPicker(galleryRef)}>Galeri</button>
             </div>
             <div className="row" style={{ width: "100%" }}>
-              <button className="btn btn-soft btn-block" disabled={reading || saving} onClick={() => startManual()}>+ Catat pengeluaran manual (tanpa struk)</button>
+              <button className="btn btn-soft btn-block" disabled={reading || saving} onClick={() => void startManualWithAccess()}>+ Catat pengeluaran manual (tanpa struk)</button>
               {API_MODE === "mock" && (
                 <button className="btn btn-ghost" style={{ background: "#fff" }} disabled={reading || saving} onClick={() => onFile(new Blob(["demo"], { type: "image/png" }))}>Contoh</button>
               )}
             </div>
             <div className="chip-row" style={{ justifyContent: "center" }}>
               {QUICK_EXPENSES.map((preset) => (
-                <button key={preset.label} type="button" className="chip" style={{ background: "#fff" }} onClick={() => startManual(preset)}>
+                <button key={preset.label} type="button" className="chip" style={{ background: "#fff" }} onClick={() => void startManualWithAccess(preset)}>
                   + {preset.label}
                 </button>
               ))}
@@ -155,8 +166,8 @@ export default function Struk() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={preview} alt="Foto struk" className="preview" />
             <div className="row">
-              <button className="btn btn-ghost" style={{ flex: 1 }} disabled={reading || saving} onClick={() => cameraRef.current?.click()}>Foto ulang</button>
-              <button className="btn btn-ghost" style={{ flex: 1 }} disabled={reading || saving} onClick={() => galleryRef.current?.click()}>Ganti galeri</button>
+              <button className="btn btn-ghost" style={{ flex: 1 }} disabled={reading || saving} onClick={() => void openPicker(cameraRef)}>Foto ulang</button>
+              <button className="btn btn-ghost" style={{ flex: 1 }} disabled={reading || saving} onClick={() => void openPicker(galleryRef)}>Ganti galeri</button>
             </div>
           </div>
         ) : null}

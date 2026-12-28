@@ -71,7 +71,7 @@ async function oauthLogin(email: string, sub: string, refCode = "") {
     },
   );
   assert.equal(callback.status, 302);
-  assert.equal(callback.headers.get("location"), "https://www.sebut.id/voucher", "new account lands on voucher page");
+  assert.equal(callback.headers.get("location"), "https://www.sebut.id/kasir", "new account lands directly on /kasir");
   const session = extractCookie(callback, SESSION_COOKIE);
   assert.ok(session.startsWith(`${SESSION_COOKIE}=`));
   return { cookie: session, userId: `google:${sub}`, storeId: storeIdForUser(`google:${sub}`) };
@@ -132,17 +132,23 @@ test("open login: new accounts start with no access, empty store, and cannot see
     assert.equal(a.access.active, false);
     assert.equal(a.voucher.used, false);
   }
-  // Feature APIs are rejected server-side (403) without access.
+  // Read APIs may return the account's own empty data; write and AI APIs are rejected (403) without access.
+  const readMenu = await call(cookieA, "GET", "v1/menu");
+  assert.equal(readMenu.status, 200);
+  assert.ok(Array.isArray(readMenu.data));
+  const readTx = await call(cookieA, "GET", "v1/transactions");
+  assert.equal(readTx.status, 200);
+  assert.deepEqual(readTx.data, []);
+  const readSummary = await call(cookieA, "GET", "v1/summary?range=daily");
+  assert.equal(readSummary.status, 200);
+  assert.equal((readSummary.data as { totals: { revenue: number } }).totals.revenue, 0);
+  assert.equal((await call(cookieA, "GET", "v1/stores")).status, 200);
   for (const [method, endpoint, body] of [
-    ["GET", "v1/menu", undefined],
     ["PUT", "v1/menu", { items: [] }],
-    ["GET", "v1/transactions", undefined],
     ["POST", "v1/transactions", { type: "sale", at: new Date().toISOString(), source: "manual", items: [{ name: "X", qty: 1, price: 1000 }] }],
-    ["GET", "v1/summary?range=daily", undefined],
-    ["GET", "v1/stores", undefined],
     ["POST", "v1/orders/parse", { text: "nasi", context: "kasir" }],
     ["POST", "v1/receipts/parse", {}],
-    ["GET", "v1/voice-events", undefined],
+    ["POST", "v1/owner/batches", { batchId: "b", at: new Date().toISOString(), transcript: "nasi", catalog: [], entries: [] }],
   ] as const) {
     const res = await call(cookieA, method, endpoint, body);
     assert.equal(res.status, 403, `${method} ${endpoint}`);

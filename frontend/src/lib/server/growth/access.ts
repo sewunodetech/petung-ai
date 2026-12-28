@@ -214,10 +214,11 @@ export async function revokeAccess(ctx: StoreContext, actor: string, reason: str
 export async function assertAccessAllowed(ctx: StoreContext, mode: "read" | "write" = "read", now = Date.now()): Promise<AccessState> {
   const access = await getAccessState(ctx, now);
   if (access.active) return access;
+  // Read APIs may return the account's own (empty/history) data; writes and AI stay locked.
+  if (mode === "read") return access;
   if (access.status === "none") {
     throw new ApiError(403, "Masukkan kode voucher terlebih dahulu untuk memakai fitur ini.");
   }
-  if (access.status === "expired" && mode === "read") return access;
   throw new ApiError(403, "Masa gratis sudah habis. Riwayat tetap bisa dibuka, tetapi mencatat atau mengubah data baru dikunci.");
 }
 

@@ -12,6 +12,7 @@ import { recordVoiceDebug, updateVadDebug, voiceDebugEnabled } from "./voice-deb
 import { canRecordUtterances, clipInfo } from "./vad-recorder";
 import { VadSession } from "./vad-session";
 import type { SileroStatus } from "./silero";
+import { ensureFeatureAccess } from "./voucher-gate";
 
 function getSR(): SRCtor | null {
   if (typeof window === "undefined") return null;
@@ -301,6 +302,9 @@ export function useVoice({ continuous = false, browserOnly = false, keepAwake = 
 
   const start = useCallback(async () => {
     if (wantRef.current) return;
+    // Voucher sheet appears first; microphone permission is only requested after access is granted.
+    const allowed = await ensureFeatureAccess();
+    if (!allowed) return;
     // Finish and flush the previous customer's batch before opening another mic.
     if (finishVadRef.current) {
       const previous = sessionRef.current;

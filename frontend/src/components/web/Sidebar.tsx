@@ -176,7 +176,7 @@ export function Sidebar() {
                 <p className="wd-pop-note">Login Google aktif otomatis setelah kredensial OAuth diset di server.</p>
               )}
               <Link role="menuitem" href="/pengaturan" onClick={close}><Icon name="store" size={18} />Profil toko</Link>
-              <a role="menuitem" href={appUrl("/")}><Icon name="external" size={18} />Buka aplikasi Sebut</a>
+              <a role="menuitem" href={appUrl("/kasir")}><Icon name="external" size={18} />Buka aplikasi Sebut</a>
               <a role="menuitem" href={landingUrl("/")}><Icon name="home" size={18} />Halaman utama Sebut</a>
               {auth?.authenticated ? (
                 <>

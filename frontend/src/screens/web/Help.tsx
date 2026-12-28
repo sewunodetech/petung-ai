@@ -27,7 +27,7 @@ export default function Help() {
       <section className="wd-card wd-form">
         <h2>Masih butuh bantuan?</h2>
         <p className="wd-pop-note">Lihat panduan lengkap dan video singkat di halaman utama Sebut.</p>
-        <div className="wd-actions"><a className="wd-btn" href={landingUrl("/")}>Buka halaman Sebut</a><a className="wd-btn ghost" href={appUrl("/")}>Buka aplikasi</a></div>
+        <div className="wd-actions"><a className="wd-btn" href={landingUrl("/")}>Buka halaman Sebut</a><a className="wd-btn ghost" href={appUrl("/kasir")}>Buka aplikasi</a></div>
       </section>
     </>
   );

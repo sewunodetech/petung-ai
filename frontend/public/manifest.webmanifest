@@ -4,7 +4,7 @@
   "short_name": "Sebut AI",
   "description": "Catat jualan warung cukup dengan suara. Kasir suara, foto nota belanja, dan laporan laba harian.",
   "lang": "id",
-  "start_url": "/",
+  "start_url": "/kasir",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

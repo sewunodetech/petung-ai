@@ -4,6 +4,7 @@ import { audioDatasetEnabled } from "../stt-audio-dataset";
 import { voiceClipId } from "../voice-events";
 import { validateOwnerBatchResult } from "../voice-batches";
 import type { PetungApi, Store } from "./types";
+import { VOUCHER_REQUIRED_MESSAGE, ensureFeatureAccess } from "../voucher-gate";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 
@@ -21,6 +22,10 @@ async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 const req = <T>(path: string, init?: RequestInit) => fetchJSON<T>(`${BASE}${path}`, init);
+
+async function requireFeatureAccess() {
+  if (!(await ensureFeatureAccess())) throw new Error(VOUCHER_REQUIRED_MESSAGE);
+}
 
 // Lightweight native in-memory GET cache + in-flight deduplication (browser only).
 // Invalidated immediately on any write so tab switches feel instant without stale mutations.
@@ -87,17 +92,19 @@ function audioName(type: string) {
 export const liveApi: PetungApi = {
   getMenu: (options) => cachedGet(`/v1/menu${qs({ includeArchived: options?.includeArchived ? "1" : undefined })}`, 30_000),
   saveMenu: async (items) => {
+    await requireFeatureAccess();
     const res = await req<ReturnType<PetungApi["saveMenu"]> extends Promise<infer U> ? U : never>("/v1/menu", json({ items }, "PUT"));
     invalidateReads("/v1/menu");
     return res;
   },
   getProfile: () => req("/v1/settings/profile"),
   listStores: () => cachedGet("/v1/stores", 30_000),
-  createStore: async (input) => { const r = await req<Store>("/v1/stores", json(input)); invalidateReads("/v1/stores"); return r; },
-  updateStore: async (id, input) => { const r = await req<Store>(`/v1/stores/${encodeURIComponent(id)}`, json(input, "PATCH")); invalidateReads("/v1/stores"); return r; },
+  createStore: async (input) => { await requireFeatureAccess(); const r = await req<Store>("/v1/stores", json(input)); invalidateReads("/v1/stores"); return r; },
+  updateStore: async (id, input) => { await requireFeatureAccess(); const r = await req<Store>(`/v1/stores/${encodeURIComponent(id)}`, json(input, "PATCH")); invalidateReads("/v1/stores"); return r; },
   saveProfile: (profile) => req("/v1/settings/profile", json(profile, "PUT")),
   transcribe: async (audio, options) => {
     if (!audio.size || audio.size > 8 * 1024 * 1024) throw new Error("Rekaman harus berisi audio maksimal 8 MiB.");
+    await requireFeatureAccess();
     const started = Date.now();
     const fd = new FormData();
     fd.append("audio", audio, audioName(audio.type));
@@ -205,28 +212,39 @@ export const liveApi: PetungApi = {
       droppedSegments: body.droppedSegments,
     };
   },
-  parseOrder: (text, context) => req("/v1/orders/parse", json({ text, context })),
-  summarizeOwnerBatch: async (input) => validateOwnerBatchResult(
-    await req("/v1/owner/batches/summarize", json(input)), input.batchId, input.catalog,
-  ),
-  parseReceipt: (image) => req("/v1/receipts/parse", upload("image", image, "struk.jpg")),
+  parseOrder: async (text, context) => {
+    await requireFeatureAccess();
+    return req("/v1/orders/parse", json({ text, context }));
+  },
+  summarizeOwnerBatch: async (input) => {
+    await requireFeatureAccess();
+    return validateOwnerBatchResult(await req("/v1/owner/batches/summarize", json(input)), input.batchId, input.catalog);
+  },
+  parseReceipt: async (image) => {
+    await requireFeatureAccess();
+    return req("/v1/receipts/parse", upload("image", image, "struk.jpg"));
+  },
   listTransactions: (p = {}) => cachedGet(`/v1/transactions${qs({ storeId: p.storeId && p.storeId !== "default" ? p.storeId : undefined, from: p.from, to: p.to, type: p.type, types: p.types?.join(","), limit: p.limit?.toString() })}`, 10_000),
   saveVoiceBatch: async (input) => {
+    await requireFeatureAccess();
     const result = await req<VoiceSaveResult>("/v1/owner/batches", json(input));
     invalidateReads();
     return result;
   },
   createTransaction: async (tx) => {
+    await requireFeatureAccess();
     const res = await req<ReturnType<PetungApi["createTransaction"]> extends Promise<infer U> ? U : never>("/v1/transactions", json(tx));
     invalidateReads();
     return res;
   },
   updateTransaction: async (id, patch) => {
+    await requireFeatureAccess();
     const res = await req<ReturnType<PetungApi["updateTransaction"]> extends Promise<infer U> ? U : never>(`/v1/transactions/${id}`, json(patch, "PATCH"));
     invalidateReads();
     return res;
   },
   deleteTransaction: async (id) => {
+    await requireFeatureAccess();
     await req(`/v1/transactions/${id}`, { method: "DELETE" });
     invalidateReads();
   },

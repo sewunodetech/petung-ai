@@ -247,7 +247,8 @@ test("admin extend/revoke access and masked user list; access gating is always e
   // New account after migration has no access yet.
   assert.equal((await access.getAccessState(ctx)).active, false);
   assert.equal((await access.getAccessState(ctx)).status, "none");
-  await assert.rejects(access.assertAccessAllowed(ctx, "read"), (err: { status?: number; message?: string }) => err.status === 403 && /Masukkan kode voucher/i.test(String(err.message)));
+  assert.equal((await access.assertAccessAllowed(ctx, "read")).status, "none", "read APIs may return the account's own empty data");
+  await assert.rejects(access.assertAccessAllowed(ctx, "write"), (err: { status?: number; message?: string }) => err.status === 403 && /Masukkan kode voucher/i.test(String(err.message)));
   await assert.rejects(access.assertVoiceAllowed(ctx), (err: { status?: number; message?: string }) => err.status === 403 && /Masukkan kode voucher/i.test(String(err.message)));
 
   const extended = await users.extendAccountAccess(ctx.userId, 5, "kompensasi gangguan", admin);

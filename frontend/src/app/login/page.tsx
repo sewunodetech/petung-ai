@@ -13,7 +13,7 @@ export default async function LoginPage({
   const params = await searchParams;
   const nextPath = typeof params.next === "string" && params.next.startsWith("/") && !params.next.startsWith("//")
     ? params.next
-    : "/";
+    : "/kasir";
   const errorCode = typeof params.error === "string" ? params.error : "";
   return <LoginView nextPath={nextPath} errorCode={errorCode} />;
 }
