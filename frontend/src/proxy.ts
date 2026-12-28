@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { dashboardUrl, isDashboardHost, isLandingHost } from "@/lib/hosts";
+import { dashboardUrl, isDashboardHost, isLandingHost, resolveAppUrl } from "@/lib/hosts";
 
 /* Dashboard-host pages, served from app/(web)/analitik/<slug>. */
 const WEB_PAGES = ["detail", "ringkasan", "transaksi", "menu", "bantuan", "pengaturan"];
@@ -11,11 +11,13 @@ function isAuthActive() {
 }
 
 /* Host-based split:
- * - sebut.id / www.sebut.id: landing at `/` publicly (rewritten to /landing), while app paths
- *   (/login, /kasir, /dashboard, etc.) are served directly on the same host — no app subdomain
- *   and no cross-host redirect loop. The Google callback is https://www.sebut.id/api/auth/google/callback.
+ * - sebut.id / www.sebut.id: landing at `/` publicly (rewritten to /landing). When
+ *   NEXT_PUBLIC_APP_HOST points at another host (app.sebut.id), all app paths on the landing host
+ *   (/login, /kasir, /dashboard, /r/CODE, etc.) redirect 307 to the app host preserving path+query.
+ *   If no separate app host is configured (default www), app paths are served on the same host.
  * - dashboard.* serves only the web analytics dashboard.
- * - app.sebut.id (optional future override) and localhost serve the same PWA app.
+ * - app.sebut.id (when configured) and localhost serve the PWA app + Google login. The Google
+ *   callback is <app-host>/api/auth/google/callback (registered for app.sebut.id and www.sebut.id).
  */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
@@ -26,7 +28,17 @@ export function proxy(req: NextRequest) {
     if (LANDING_PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/")) {
       return NextResponse.next();
     }
-    // Other paths continue below and are served on this same host (app + login).
+    // When the app has its own host (NEXT_PUBLIC_APP_HOST=app.sebut.id), every app path on the
+    // landing host is sent to the app host with its path + query intact (login next, /r/CODE referral
+    // links, voucher/referral codes, etc.). A 307 keeps rollback safe from browser-cached redirects.
+    const appBase = resolveAppUrl(process.env);
+    try {
+      const app = new URL(appBase);
+      if (!isLandingHost(app.host) && app.host.toLowerCase() !== (host ?? "").trim().toLowerCase()) {
+        return NextResponse.redirect(new URL(`${pathname}${search}`, app), 307);
+      }
+    } catch {}
+    // Otherwise (app hosted on www, default) paths continue below and are served on this same host.
   }
 
   // Admin console has its own separate login/session (never the customer Google session).

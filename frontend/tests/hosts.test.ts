@@ -104,3 +104,70 @@ test("proxy serves landing at / and the app + login directly on www.sebut.id wit
     else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
   }
 });
+
+test("with NEXT_PUBLIC_APP_HOST=app.sebut.id, www keeps landing and redirects app paths to app preserving path, query and referral code", () => {
+  const prevAppHost = process.env.NEXT_PUBLIC_APP_HOST;
+  const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const prevId = process.env.GOOGLE_CLIENT_ID;
+  const prevSecret = process.env.GOOGLE_CLIENT_SECRET;
+  process.env.NEXT_PUBLIC_APP_HOST = "app.sebut.id";
+  delete process.env.NEXT_PUBLIC_APP_URL;
+  process.env.GOOGLE_CLIENT_ID = "test-client-id";
+  process.env.GOOGLE_CLIENT_SECRET = "test-client-secret";
+  try {
+    for (const host of ["sebut.id", "www.sebut.id"]) {
+      const root = proxy(new NextRequest(`https://${host}/`, { headers: { host } }));
+      assert.equal(root.headers.get("x-middleware-rewrite"), `https://${host}/landing`, "landing stays on www");
+
+      for (const path of ["/landing", "/manifest.webmanifest", "/sw.js"]) {
+        const res = proxy(new NextRequest(`https://${host}${path}`, { headers: { host } }));
+        assert.notEqual(res.status, 307, path);
+        assert.equal(res.headers.get("location"), null, path);
+      }
+
+      const cases: Array<[string, string]> = [
+        ["/login", "https://app.sebut.id/login"],
+        ["/login?next=%2Fkasir%3Fdemo%3D1", "https://app.sebut.id/login?next=%2Fkasir%3Fdemo%3D1"],
+        ["/kasir?demo=1&ref=ABC123", "https://app.sebut.id/kasir?demo=1&ref=ABC123"],
+        ["/dashboard?range=weekly", "https://app.sebut.id/dashboard?range=weekly"],
+        ["/r/CODE9?utm_source=wa", "https://app.sebut.id/r/CODE9?utm_source=wa"],
+        ["/voucher", "https://app.sebut.id/voucher"],
+        ["/settings#bantuan", "https://app.sebut.id/settings"],
+        ["/admin", "https://app.sebut.id/admin"],
+        ["/admin/vouchers", "https://app.sebut.id/admin/vouchers"],
+      ];
+      for (const [path, expected] of cases) {
+        const res = proxy(new NextRequest(`https://${host}${path}`, { headers: { host } }));
+        assert.equal(res.status, 307, `${host}${path}`);
+        assert.equal(res.headers.get("location"), expected, `${host}${path}`);
+      }
+      // A cookie on www does not prevent redirect to app (cookie is host-only; user logs in once on app).
+      const withCookie = proxy(new NextRequest(`https://${host}/kasir`, { headers: { host, cookie: "petung_session=wwwsession" } }));
+      assert.equal(withCookie.status, 307);
+      assert.equal(withCookie.headers.get("location"), "https://app.sebut.id/kasir");
+    }
+
+    // On the app host itself: login is public, root serves the app (login redirect when signed out),
+    // protected paths bounce to login on the same host, referral route stays public and is not redirected back to www.
+    const appLogin = proxy(new NextRequest("https://app.sebut.id/login?next=%2Fkasir", { headers: { host: "app.sebut.id" } }));
+    assert.equal(appLogin.status, 200);
+    assert.equal(appLogin.headers.get("location"), null);
+    const appRoot = proxy(new NextRequest("https://app.sebut.id/", { headers: { host: "app.sebut.id" } }));
+    assert.equal(appRoot.status, 307);
+    assert.equal(appRoot.headers.get("location"), "https://app.sebut.id/login");
+    const appKasir = proxy(new NextRequest("https://app.sebut.id/kasir?x=1", { headers: { host: "app.sebut.id" } }));
+    assert.equal(appKasir.status, 307);
+    assert.equal(appKasir.headers.get("location"), "https://app.sebut.id/login?next=%2Fkasir%3Fx%3D1");
+    const appReferral = proxy(new NextRequest("https://app.sebut.id/r/CODE9", { headers: { host: "app.sebut.id" } }));
+    assert.notEqual(appReferral.status, 307);
+    assert.equal(appReferral.headers.get("location"), null);
+    const appLoggedIn = proxy(new NextRequest("https://app.sebut.id/kasir", { headers: { host: "app.sebut.id", cookie: "petung_session=0123456789abcdef0123456789abcdef" } }));
+    assert.equal(appLoggedIn.status, 200);
+    assert.equal(appLoggedIn.headers.get("location"), null);
+  } finally {
+    if (prevAppHost === undefined) delete process.env.NEXT_PUBLIC_APP_HOST; else process.env.NEXT_PUBLIC_APP_HOST = prevAppHost;
+    if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL; else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl;
+    if (prevId === undefined) delete process.env.GOOGLE_CLIENT_ID; else process.env.GOOGLE_CLIENT_ID = prevId;
+    if (prevSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET; else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
+  }
+});

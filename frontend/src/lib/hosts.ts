@@ -34,9 +34,12 @@ function usableBaseUrl(raw: string | undefined): string | null {
   }
 }
 
-/* Main PWA app URL. Default: www.sebut.id (login and app run on the same host, no app subdomain needed). */
-export function resolveAppUrl(env: Record<string, string | undefined> = process.env): string {
-  return usableBaseUrl(env.NEXT_PUBLIC_APP_URL) || usableBaseUrl(env.NEXT_PUBLIC_APP_HOST) || DEFAULT_APP_URL;
+/* Main PWA app URL. Default: www.sebut.id; production sets NEXT_PUBLIC_APP_HOST=app.sebut.id.
+ * Direct `process.env.NEXT_PUBLIC_*` reads are inlined by Next into client bundles; tests/proxy
+ * can still pass an explicit env object as the second form. */
+export function resolveAppUrl(env?: Record<string, string | undefined>): string {
+  if (env) return usableBaseUrl(env.NEXT_PUBLIC_APP_URL) || usableBaseUrl(env.NEXT_PUBLIC_APP_HOST) || DEFAULT_APP_URL;
+  return usableBaseUrl(process.env.NEXT_PUBLIC_APP_URL) || usableBaseUrl(process.env.NEXT_PUBLIC_APP_HOST) || DEFAULT_APP_URL;
 }
 
 export const APP_URL = resolveAppUrl();
