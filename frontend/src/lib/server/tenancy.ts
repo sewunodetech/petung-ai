@@ -52,13 +52,17 @@ export async function ensureStoreForUser(userId: string): Promise<string> {
   return storeId;
 }
 
-/** Requires a valid session (when auth is configured) and resolves its store on the server. */
-export async function resolveStoreContext(request: Request): Promise<StoreContext> {
+/** Resolve a store context for an already-authenticated user id (avoids a second session DB lookup). */
+export async function storeContextForUserId(userId: string): Promise<StoreContext> {
   await ensureTenancy();
-  const user = await requireSession(request);
-  const userId = user?.id ?? "";
   const storeId = await ensureStoreForUser(userId);
   return { storeId, userId };
+}
+
+/** Requires a valid session (when auth is configured) and resolves its store on the server. */
+export async function resolveStoreContext(request: Request): Promise<StoreContext> {
+  const user = await requireSession(request);
+  return storeContextForUserId(user?.id ?? "");
 }
 
 /** Fallback context for auth-disabled local tests/scripts only. */

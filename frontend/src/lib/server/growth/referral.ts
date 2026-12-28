@@ -106,15 +106,18 @@ export interface ReferralSummaryItem {
 export async function getReferralSummary(ctx: StoreContext) {
   const profile = await ensureReferralProfile(ctx);
   const db = await growthDatabase();
-  const res = await db.execute({
-    sql: `SELECT r.*, s.name AS store_name, p.value AS profile_value
-          FROM referrals r
-          LEFT JOIN stores s ON s.id = r.referred_store_id
-          LEFT JOIN store_profiles p ON p.store_id = r.referred_store_id
-          WHERE r.referrer_store_id = ?
-          ORDER BY r.created_at DESC`,
-    args: [ctx.storeId],
-  });
+  const [res, rewardDaysDefault] = await Promise.all([
+    db.execute({
+      sql: `SELECT r.*, s.name AS store_name, p.value AS profile_value
+            FROM referrals r
+            LEFT JOIN stores s ON s.id = r.referred_store_id
+            LEFT JOIN store_profiles p ON p.store_id = r.referred_store_id
+            WHERE r.referrer_store_id = ?
+            ORDER BY r.created_at DESC`,
+      args: [ctx.storeId],
+    }),
+    getReferralRewardDays(db),
+  ]);
   const items: ReferralSummaryItem[] = res.rows.map((raw) => {
     const row = raw as Record<string, unknown>;
     return {
@@ -132,7 +135,7 @@ export async function getReferralSummary(ctx: StoreContext) {
     code: profile.code,
     path: `/r/${profile.code}`,
     inviteDays: REFERRAL_INVITE_DAYS,
-    rewardDaysDefault: await getReferralRewardDays(db),
+    rewardDaysDefault,
     rewardOptions: [...REFERRAL_REWARD_OPTIONS],
     items,
     pendingCount: items.filter((item) => item.status === "pending").length,

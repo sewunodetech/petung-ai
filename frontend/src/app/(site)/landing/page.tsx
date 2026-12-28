@@ -77,7 +77,18 @@ function CheckMark() {
   );
 }
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
+
+function shotSources(name: string, avif = true) {
+  const sizes = "(max-width: 320px) 72vw, 264px";
+  const srcSet = (ext: string) => [264, 334, 390].map((w) => `/landing/screens/opt/${name}-${w}.${ext} ${w}w`).join(", ");
+  return (
+    <>
+      {avif && <source type="image/avif" srcSet={srcSet("avif")} sizes={sizes} />}
+      <source type="image/webp" srcSet={srcSet("webp")} sizes={sizes} />
+    </>
+  );
+}
 
 export default async function Landing() {
   const mainAppHref = appUrl("/kasir");
@@ -165,14 +176,18 @@ export default async function Landing() {
                 <div className={s.realShotStage}>
                   <div className={s.realShotFrame}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/landing/screens/kasir.png"
-                      alt="Layar asli Kasir Suara Sebut AI dengan tombol mikrofon dan pesanan otomatis terpilih"
-                      width={390}
-                      height={844}
-                      loading="lazy"
-                      className={s.realShotImgTop}
-                    />
+                    <picture>
+                      {shotSources("kasir")}
+                      <img
+                        src="/landing/screens/kasir.png"
+                        alt="Layar asli Kasir Suara Sebut AI dengan tombol mikrofon dan pesanan otomatis terpilih"
+                        width={390}
+                        height={844}
+                        loading="lazy"
+                        decoding="async"
+                        className={s.realShotImgTop}
+                      />
+                    </picture>
                   </div>
                 </div>
               </article>
@@ -182,14 +197,18 @@ export default async function Landing() {
                 <div className={s.realShotStageTop}>
                   <div className={s.realShotFrameTop}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/landing/screens/struk.png"
-                      alt="Layar asli Foto Struk Belanja Sebut AI dengan tombol Kamera, Galeri, dan kategori pengeluaran cepat"
-                      width={390}
-                      height={844}
-                      loading="lazy"
-                      className={s.realShotImgTop}
-                    />
+                    <picture>
+                      {shotSources("struk")}
+                      <img
+                        src="/landing/screens/struk.png"
+                        alt="Layar asli Foto Struk Belanja Sebut AI dengan tombol Kamera, Galeri, dan kategori pengeluaran cepat"
+                        width={390}
+                        height={844}
+                        loading="lazy"
+                        decoding="async"
+                        className={s.realShotImgTop}
+                      />
+                    </picture>
                   </div>
                 </div>
 
@@ -213,14 +232,18 @@ export default async function Landing() {
                 <div className={s.realShotStage}>
                   <div className={s.realShotFrame}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/landing/screens/laporan.png"
-                      alt="Layar asli Laporan Warung Sebut AI menampilkan pendapatan, belanja modal, operasional, laba, dan rincian Tunai vs QRIS"
-                      width={390}
-                      height={844}
-                      loading="lazy"
-                      className={s.realShotImgReport}
-                    />
+                    <picture>
+                      {shotSources("laporan")}
+                      <img
+                        src="/landing/screens/laporan.png"
+                        alt="Layar asli Laporan Warung Sebut AI menampilkan pendapatan, belanja modal, operasional, laba, dan rincian Tunai vs QRIS"
+                        width={390}
+                        height={844}
+                        loading="lazy"
+                        decoding="async"
+                        className={s.realShotImgReport}
+                      />
+                    </picture>
                   </div>
                 </div>
               </article>

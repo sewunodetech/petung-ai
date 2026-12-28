@@ -5,7 +5,7 @@ import { BrandLockup } from "./BrandLockup";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { MENU_PRESETS } from "@/lib/menu";
-import { DEFAULT_PROFILE, getStoreProfile, profilePayload, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
+import { DEFAULT_PROFILE, getStoreProfile, hydrateProfileFromServer, profilePayload, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
 import { useVoucherGate } from "./AccessGate";
 
 const TIMING = { splash: 500 } as const;
@@ -43,13 +43,12 @@ export function OnboardingGate() {
       setStage("done");
       return;
     }
-    // Fresh PWA/browser storage (e.g. iOS standalone): load the persisted profile before showing setup.
-    api.getProfile().then((remote) => {
+    // Fresh PWA/browser storage (e.g. iOS standalone): share one profile request with Header.
+    void hydrateProfileFromServer(api.getProfile, api.saveProfile).then(() => {
       if (cancelled) return;
-      if (remote?.onboardingComplete && remote.name) {
-        const merged = { ...stored, ...remote, completedAt: stored.completedAt ?? remote.updatedAt };
-        saveStoreProfile(merged);
-        setProfile(merged);
+      const updated = getStoreProfile();
+      setProfile(updated);
+      if (updated.onboardingComplete && updated.name) {
         document.documentElement.dataset.petungState = "configured";
         setStage("done");
         return;

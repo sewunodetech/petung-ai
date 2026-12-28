@@ -102,14 +102,27 @@ export function VoiceDemoCard() {
 
             <div className={s.phoneImgViewport}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                key={current.id}
-                src={current.src}
-                alt={current.alt}
-                width={390}
-                height={844}
-                className={s.phoneRealImg}
-              />
+              <picture key={current.id}>
+                <source
+                  type="image/avif"
+                  srcSet={[264, 334, 390].map((w) => `/landing/screens/opt/${current.id}-${w}.avif ${w}w`).join(", ")}
+                  sizes="(max-width: 360px) 90vw, 334px"
+                />
+                <source
+                  type="image/webp"
+                  srcSet={[264, 334, 390].map((w) => `/landing/screens/opt/${current.id}-${w}.webp ${w}w`).join(", ")}
+                  sizes="(max-width: 360px) 90vw, 334px"
+                />
+                <img
+                  src={current.src}
+                  alt={current.alt}
+                  width={390}
+                  height={844}
+                  decoding="async"
+                  fetchPriority={current.id === "catat" ? "high" : "auto"}
+                  className={s.phoneRealImg}
+                />
+              </picture>
             </div>
           </div>
         </div>

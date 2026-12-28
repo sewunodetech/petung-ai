@@ -6,8 +6,17 @@ const WEB_PAGES = ["detail", "ringkasan", "transaksi", "menu", "bantuan", "penga
 const PUBLIC_PATHS = new Set(["/login", "/landing", "/manifest.webmanifest", "/sw.js", "/silero-worker.js"]);
 const LANDING_PUBLIC_PATHS = new Set(["/", "/landing", "/manifest.webmanifest", "/sw.js", "/silero-worker.js"]);
 
+const PUBLIC_STATIC_PATHS = new Set(["/landing", "/manifest.webmanifest", "/sw.js", "/silero-worker.js"]);
+const PRIVATE_CACHE = "private, no-cache, no-store, max-age=0, must-revalidate";
+const NO_STORE = "no-store";
+
 function isAuthActive() {
   return Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
+}
+
+function withCache(res: NextResponse, value: string) {
+  res.headers.set("Cache-Control", value);
+  return res;
 }
 
 /* Host-based split:
@@ -35,16 +44,16 @@ export function proxy(req: NextRequest) {
     try {
       const app = new URL(appBase);
       if (!isLandingHost(app.host) && app.host.toLowerCase() !== (host ?? "").trim().toLowerCase()) {
-        return NextResponse.redirect(new URL(`${pathname}${search}`, app), 307);
+        return withCache(NextResponse.redirect(new URL(`${pathname}${search}`, app), 307), NO_STORE);
       }
     } catch {}
     // Otherwise (app hosted on www, default) paths continue below and are served on this same host.
   }
 
   // Admin console has its own separate login/session (never the customer Google session).
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) return NextResponse.next();
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) return withCache(NextResponse.next(), PRIVATE_CACHE);
   // Referral invite links are public and only set a short-lived capture cookie before login.
-  if (pathname.startsWith("/r/")) return NextResponse.next();
+  if (pathname.startsWith("/r/")) return withCache(NextResponse.next(), NO_STORE);
 
   const isPublic = PUBLIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/");
 
@@ -52,27 +61,30 @@ export function proxy(req: NextRequest) {
     const loginUrl = new URL("/login", req.url);
     const next = `${pathname}${search}`;
     if (next && next !== "/") loginUrl.searchParams.set("next", next);
-    return NextResponse.redirect(loginUrl, 307);
+    return withCache(NextResponse.redirect(loginUrl, 307), PRIVATE_CACHE);
   }
 
   if (isDashboardHost(host)) {
-    if (pathname === "/login") return NextResponse.next();
-    if (pathname === "/") return NextResponse.rewrite(new URL(`/analitik${search}`, req.url));
+    if (pathname === "/login") return withCache(NextResponse.next(), PRIVATE_CACHE);
+    if (pathname === "/") return withCache(NextResponse.rewrite(new URL(`/analitik${search}`, req.url)), PRIVATE_CACHE);
     const slug = pathname.slice(1);
-    if (WEB_PAGES.includes(slug)) return NextResponse.rewrite(new URL(`/analitik/${slug}${search}`, req.url));
-    if (pathname === "/analitik") return NextResponse.redirect(new URL(`/${search}`, req.url), 308);
-    if (pathname.startsWith("/analitik/") && WEB_PAGES.includes(pathname.slice(10))) return NextResponse.redirect(new URL(`/${pathname.slice(10)}${search}`, req.url), 308);
+    if (WEB_PAGES.includes(slug)) return withCache(NextResponse.rewrite(new URL(`/analitik/${slug}${search}`, req.url)), PRIVATE_CACHE);
+    if (pathname === "/analitik") return withCache(NextResponse.redirect(new URL(`/${search}`, req.url), 308), NO_STORE);
+    if (pathname.startsWith("/analitik/") && WEB_PAGES.includes(pathname.slice(10))) return withCache(NextResponse.redirect(new URL(`/${pathname.slice(10)}${search}`, req.url), 308), NO_STORE);
     // no PWA on this host: no manifest, no service worker
-    if (pathname === "/manifest.webmanifest" || pathname === "/sw.js") return new NextResponse(null, { status: 404 });
+    if (pathname === "/manifest.webmanifest" || pathname === "/sw.js") return withCache(new NextResponse(null, { status: 404 }), PRIVATE_CACHE);
     // PWA pages are not served here (a redirect to the app host would be relativized by `next dev`, so 404 instead)
-    return new NextResponse("Not found on the dashboard host", { status: 404 });
+    return withCache(new NextResponse("Not found on the dashboard host", { status: 404 }), PRIVATE_CACHE);
   }
 
-  if (pathname === "/analitik/detail") return NextResponse.redirect(dashboardUrl(`/detail${search}`), 307);
+  if (pathname === "/analitik/detail") return withCache(NextResponse.redirect(dashboardUrl(`/detail${search}`), 307), NO_STORE);
   if (pathname === "/analitik" || pathname === "/dashboard/analitik") {
-    return NextResponse.redirect(dashboardUrl(`/${search}`), 307);
+    return withCache(NextResponse.redirect(dashboardUrl(`/${search}`), 307), NO_STORE);
   }
-  return NextResponse.next();
+  // PWA manifest/service worker and landing page assets stay publicly cacheable.
+  if (PUBLIC_STATIC_PATHS.has(pathname) || pathname.startsWith("/silero-assets/")) return NextResponse.next();
+  // App, login, admin and dashboard pages carry account-specific shells/state: never publicly cached.
+  return withCache(NextResponse.next(), PRIVATE_CACHE);
 }
 
 export const config = {

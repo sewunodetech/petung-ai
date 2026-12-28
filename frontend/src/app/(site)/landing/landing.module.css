@@ -1884,3 +1884,6 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Responsive picture wrappers keep screenshots block-level inside frames. */
+.phoneImgViewport picture, .realShotFrame picture, .realShotFrameTop picture { display: block; }

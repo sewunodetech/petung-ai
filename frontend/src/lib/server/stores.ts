@@ -13,7 +13,7 @@ const row = (r: Record<string, unknown>): Store => ({
 
 export async function listStores(ctx: StoreContext): Promise<Store[]> {
   const res = await (await database()).execute({
-    sql: "SELECT id,name,city,opening_time,closing_time,created_at FROM stores WHERE user_id=? ORDER BY created_at, id",
+    sql: "SELECT id,name,city,opening_time,closing_time,created_at FROM stores WHERE user_id=? AND user_id<>'' ORDER BY created_at, id",
     args: [ctx.userId],
   });
   return res.rows.map((r) => row(r as Record<string, unknown>));

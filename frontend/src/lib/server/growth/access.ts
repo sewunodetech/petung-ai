@@ -32,22 +32,22 @@ export async function getAccessState(ctx: Pick<StoreContext, "storeId" | "userId
     return { active: true, status: "exempt", source: "legacy", endsAt: null, remainingDays: null, remainingMs: null, revokedAt: null, revokeReason: "", enforcementEnabled };
   }
   const db = await growthDatabase();
-  const exempt = await db.execute({ sql: "SELECT 1 FROM access_exempt WHERE user_id=?", args: [ctx.userId] });
-  if (exempt.rows.length) {
+  // One round trip covers exemption, store_access, and the active grant kind.
+  const row = (await db.execute({
+    sql: `SELECT e.user_id AS exempt, sa.expires_at, sa.revoked_at, sa.revoke_reason,
+            (SELECT g.kind FROM access_grants g WHERE g.store_id=? AND g.status='active' ORDER BY g.created_at DESC LIMIT 1) AS grant_kind
+          FROM (SELECT ? AS user_id) u
+          LEFT JOIN access_exempt e ON e.user_id = u.user_id
+          LEFT JOIN store_access sa ON sa.store_id = ?
+          LIMIT 1`,
+    args: [ctx.storeId, ctx.userId, ctx.storeId],
+  })).rows[0];
+  if (row?.exempt) {
     return { active: true, status: "exempt", source: "legacy", endsAt: null, remainingDays: null, remainingMs: null, revokedAt: null, revokeReason: "", enforcementEnabled };
   }
-  const row = (await db.execute({
-    sql: "SELECT expires_at, revoked_at, revoke_reason FROM store_access WHERE store_id=?",
-    args: [ctx.storeId],
-  })).rows[0];
   const endsMs = row?.expires_at ? Date.parse(String(row.expires_at)) : NaN;
   const active = Number.isFinite(endsMs) && endsMs > now;
-  const grant = active
-    ? (await db.execute({
-        sql: "SELECT kind FROM access_grants WHERE store_id=? AND status='active' ORDER BY created_at DESC LIMIT 1",
-        args: [ctx.storeId],
-      })).rows[0]
-    : undefined;
+  const grant = active ? { kind: row?.grant_kind } : undefined;
   return {
     active,
     status: active ? "active" : Number.isFinite(endsMs) ? "expired" : "none",

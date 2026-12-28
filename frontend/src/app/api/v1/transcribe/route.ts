@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { requireSession } from "@/lib/server/auth";
-import { resolveStoreContext } from "@/lib/server/tenancy";
+import { storeContextForUserId } from "@/lib/server/tenancy";
 import { assertAccessAllowed } from "@/lib/server/growth/access";
 import { consumeAiLimit } from "@/lib/server/ai-limits";
 import { errorResponse } from "@/lib/server/http";
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   let user;
   try {
     user = await requireSession(req);
-    const ctx = await resolveStoreContext(req);
+    const ctx = await storeContextForUserId(user?.id ?? "");
     await assertAccessAllowed(ctx, "write");
     await consumeAiLimit(ctx, "voice");
   } catch (error) {
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   try {
     const user = await requireSession(req);
-    if (user) await assertAccessAllowed(await resolveStoreContext(req), "read");
+    if (user) await assertAccessAllowed(await storeContextForUserId(user.id), "read");
     return Response.json({ audioDatasetAvailable: Boolean(user && datasetTarget(process.env)) }, {
       headers: { "Cache-Control": "no-store" },
     });

@@ -6,6 +6,7 @@ import { migrateTenancyV1 } from "../migrations/tenancy-v1";
 import { migrateAiLimitsV1 } from "../migrations/ai-limits-v1";
 import { migrateAccessGrandfatherV1 } from "../migrations/access-grandfather-v1";
 import { migratePaymentsV1 } from "../migrations/payments-v1";
+import { migratePerformanceV1 } from "../migrations/performance-v1";
 
 let ready: Promise<void> | undefined;
 
@@ -19,6 +20,7 @@ export async function growthDatabase(): Promise<Client> {
     await migrateAiLimitsV1(db);
     await migrateAccessGrandfatherV1(db);
     await migratePaymentsV1(db);
+    await migratePerformanceV1(db);
   })().catch((error) => {
     ready = undefined;
     throw error;

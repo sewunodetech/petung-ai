@@ -171,3 +171,32 @@ test("with NEXT_PUBLIC_APP_HOST=app.sebut.id, www keeps landing and redirects ap
     if (prevSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET; else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
   }
 });
+
+test("proxy marks app/login/admin pages private while landing and PWA static files stay publicly cacheable", () => {
+  const prevId = process.env.GOOGLE_CLIENT_ID;
+  const prevSecret = process.env.GOOGLE_CLIENT_SECRET;
+  process.env.GOOGLE_CLIENT_ID = "test-client-id";
+  process.env.GOOGLE_CLIENT_SECRET = "test-secret";
+  try {
+    const appLogin = proxy(new NextRequest("https://app.sebut.id/login", { headers: { host: "app.sebut.id" } }));
+    assert.match(appLogin.headers.get("cache-control") ?? "", /private, no-cache, no-store/);
+    const appPage = proxy(new NextRequest("https://app.sebut.id/kasir", { headers: { host: "app.sebut.id", cookie: "petung_session=0123456789abcdef0123456789abcdef" } }));
+    assert.match(appPage.headers.get("cache-control") ?? "", /private, no-cache, no-store/);
+    const appDashboard = proxy(new NextRequest("https://app.sebut.id/dashboard", { headers: { host: "app.sebut.id", cookie: "petung_session=0123456789abcdef0123456789abcdef" } }));
+    assert.match(appDashboard.headers.get("cache-control") ?? "", /private, no-cache, no-store/);
+    const admin = proxy(new NextRequest("https://app.sebut.id/admin/login", { headers: { host: "app.sebut.id" } }));
+    assert.match(admin.headers.get("cache-control") ?? "", /private, no-cache, no-store/);
+    const appManifest = proxy(new NextRequest("https://app.sebut.id/manifest.webmanifest", { headers: { host: "app.sebut.id" } }));
+    assert.equal(appManifest.headers.get("cache-control"), null, "manifest stays public cacheable");
+    const appSw = proxy(new NextRequest("https://app.sebut.id/sw.js", { headers: { host: "app.sebut.id" } }));
+    assert.equal(appSw.headers.get("cache-control"), null, "service worker stays public cacheable");
+    const landingRoot = proxy(new NextRequest("https://www.sebut.id/", { headers: { host: "www.sebut.id" } }));
+    assert.equal(landingRoot.headers.get("x-middleware-rewrite"), "https://www.sebut.id/landing");
+    assert.equal(landingRoot.headers.get("cache-control"), null, "landing cache headers come from static ISR, not private proxy headers");
+    const landingPath = proxy(new NextRequest("https://www.sebut.id/landing", { headers: { host: "www.sebut.id" } }));
+    assert.equal(landingPath.headers.get("cache-control"), null);
+  } finally {
+    if (prevId === undefined) delete process.env.GOOGLE_CLIENT_ID; else process.env.GOOGLE_CLIENT_ID = prevId;
+    if (prevSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET; else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
+  }
+});

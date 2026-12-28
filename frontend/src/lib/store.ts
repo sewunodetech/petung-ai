@@ -84,29 +84,35 @@ export function saveCatalog(catalog: MenuItem[]) {
 }
 
 let profileHydrated = false;
+let profileLoading: Promise<void> | null = null;
 
 /**
  * Pulls the server profile once per session (the PWA and dashboard hosts have
  * separate localStorage). If the server has none yet, pushes the local one up.
+ * Concurrent callers (Header, Settings, Onboarding) share one in-flight request.
  */
-export async function hydrateProfileFromServer(
+export function hydrateProfileFromServer(
   fetchProfile: () => Promise<StoreProfileDTO | null>,
   pushProfile: (p: Omit<StoreProfileDTO, "updatedAt">) => Promise<unknown>,
-) {
-  if (typeof window === "undefined" || profileHydrated) return;
-  profileHydrated = true;
-  try {
-    const remote = await fetchProfile();
-    const local = getStoreProfile();
-    if (remote?.name) {
-      const { updatedAt, ...rest } = remote;
-      saveStoreProfile({ ...local, ...rest, completedAt: local.completedAt ?? updatedAt });
-    } else if (local.onboardingComplete && local.name) {
-      await pushProfile(profilePayload(local));
+): Promise<void> {
+  if (typeof window === "undefined" || profileHydrated) return Promise.resolve();
+  if (profileLoading) return profileLoading;
+  profileLoading = (async () => {
+    profileHydrated = true;
+    try {
+      const remote = await fetchProfile();
+      const local = getStoreProfile();
+      if (remote?.name) {
+        const { updatedAt, ...rest } = remote;
+        saveStoreProfile({ ...local, ...rest, completedAt: local.completedAt ?? updatedAt });
+      } else if (local.onboardingComplete && local.name) {
+        await pushProfile(profilePayload(local));
+      }
+    } catch {
+      profileHydrated = false;
     }
-  } catch {
-    profileHydrated = false;
-  }
+  })().finally(() => { profileLoading = null; });
+  return profileLoading;
 }
 
 export function profilePayload(p: StoreProfile): Omit<StoreProfileDTO, "updatedAt"> {

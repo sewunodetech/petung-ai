@@ -8,16 +8,19 @@ import { isPaymentAdminReady } from "./payments";
 
 export async function getAccountOverview(ctx: StoreContext) {
   const timeZone = "Asia/Jakarta";
-  const access = await getAccessState(ctx);
-  const paymentsOpen = await isPaymentAdminReady();
-  const referral = await getReferralSummary(ctx);
   const db = await growthDatabase();
-  const redemption = (await db.execute({
-    sql: `SELECT r.code_norm, r.days, r.redeemed_at, g.ends_at, g.status
-          FROM voucher_redemptions r LEFT JOIN access_grants g ON g.id = r.grant_id
-          WHERE r.store_id = ? LIMIT 1`,
-    args: [ctx.storeId],
-  })).rows[0];
+  const [access, paymentsOpen, referral, redemptionRow] = await Promise.all([
+    getAccessState(ctx),
+    isPaymentAdminReady(),
+    getReferralSummary(ctx),
+    db.execute({
+      sql: `SELECT r.code_norm, r.days, r.redeemed_at, g.ends_at, g.status
+            FROM voucher_redemptions r LEFT JOIN access_grants g ON g.id = r.grant_id
+            WHERE r.store_id = ? LIMIT 1`,
+      args: [ctx.storeId],
+    }).then((res) => res.rows[0]),
+  ]);
+  const redemption = redemptionRow;
   return {
     access: {
       active: access.active,
