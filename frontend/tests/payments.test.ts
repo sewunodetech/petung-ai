@@ -296,7 +296,7 @@ test("payment page works for none and expired accounts; uploads validate type/si
     senderName: string; paidAt: string; proofSize: number; proofUrl: string; whatsappUrl: string;
   };
   assert.match(subA.code, /^SB-[0-9A-F]{8}$/);
-  assert.equal(subA.amount, 100000, "client amount ignored; server price used");
+  assert.equal(subA.amount, 50000, "client amount ignored; server first-payment promo price used");
   assert.equal(subA.days, 30);
   assert.equal(subA.packageName, "Paket 1");
   assert.equal(subA.status, "pending");
@@ -321,7 +321,7 @@ test("payment page works for none and expired accounts; uploads validate type/si
   assert.equal(waUrl.origin + waUrl.pathname, "https://wa.me/6285745406075");
   assert.equal(
     waUrl.searchParams.get("text"),
-    `Halo admin sebut.id, saya sudah melakukan pembayaran Paket 1 sebesar Rp100.000. Nama usaha: Warung A. Email akun: akun-a@test.local. Kode pembayaran: ${codeA}. Mohon dicek dan diaktifkan ya. Terima kasih.`,
+    `Halo admin sebut.id, saya sudah melakukan pembayaran Paket 1 sebesar Rp50.000. Nama usaha: Warung A. Email akun: akun-a@test.local. Kode pembayaran: ${codeA}. Mohon dicek dan diaktifkan ya. Terima kasih.`,
   );
 
   // Proof access: owner and super admin only, no public cache, EXIF removed.
@@ -354,10 +354,10 @@ test("payment page works for none and expired accounts; uploads validate type/si
   const submittedB = await submitProof("B", { extra: { amount: "1000", price: "1000" } });
   assert.equal(submittedB.status, 201);
   const subB = submittedB.data as { id: string; amount: number };
-  assert.equal(subB.amount, 125000, "server price wins over client amount");
+  assert.equal(subB.amount, 62500, "server price wins over client amount; 50% first-payment promo from Rp125.000");
   idB = subB.id;
   const aStillOriginal = (await callCookie(cookies.A, "GET", "v1/payments")).data as { pending: { amount: number } };
-  assert.equal(aStillOriginal.pending.amount, 100000, "pending snapshot keeps the price at submission time");
+  assert.equal(aStillOriginal.pending.amount, 50000, "pending snapshot keeps the price at submission time");
   const configBack = await callAdmin(adminConfigPatch, superCookie, "/api/admin/payments/config", {
     method: "PATCH", body: JSON.stringify({ name: "Paket 1", price: 100000, days: 30, features: DEFAULT_FEATURES, waNumber: "6285745406075" }),
   });
@@ -395,7 +395,7 @@ test("approval extends access once with reviewer recorded; double approval and r
   assert.equal(itemA.storeName, "Warung A");
   assert.equal(itemA.email, "akun-a@test.local");
   assert.ok(JSON.stringify(itemA).includes("akun-a@test.local"), "admin list shows full email");
-  assert.equal(itemA.amount, 100000);
+  assert.equal(itemA.amount, 50000);
   assert.equal(itemA.senderName, "Budi Santoso");
   assert.equal(itemA.adminProofUrl, `/api/admin/payments/${idA}/proof`);
   assert.equal(itemA.proof_data, undefined, "proof blob is never listed");
@@ -454,7 +454,7 @@ test("approval extends access once with reviewer recorded; double approval and r
   const bHistory = (await callCookie(cookies.B, "GET", "v1/payments")).data as { history: Array<{ status: string; amount: number }> };
   assert.equal(bHistory.history.length, 2);
   assert.ok(bHistory.history.every((item) => item.status === "approved"));
-  assert.deepEqual(bHistory.history.map((item) => item.amount).sort((a, b) => a - b), [100000, 125000]);
+  assert.deepEqual(bHistory.history.map((item) => item.amount).sort((a, b) => a - b), [62500, 100000]);
 });
 
 test("rejection needs a reason, stays inactive, allows resubmission, and uploads are rate-limited", async () => {
@@ -507,7 +507,7 @@ test("real QRIS income summary is separate from demo stores and matches approved
   const view = await callAdmin(adminPaymentsGet, superCookie, "/api/admin/payments");
   assert.equal(view.status, 200);
   const summary = (view.data as { summary: { approvedAmount: number; approvedCount: number; pendingCount: number; rejectedCount: number; totalCount: number } }).summary;
-  assert.equal(summary.approvedAmount, 325000, "A 100k + B 125k + B renewal 100k");
+  assert.equal(summary.approvedAmount, 212500, "A 50k promo + B 62.5k promo + B renewal 100k");
   assert.equal(summary.approvedCount, 3);
   assert.equal(summary.pendingCount, 1, "C pending");
   assert.equal(summary.rejectedCount, 5, "D rejected uploads");
@@ -519,16 +519,16 @@ test("real QRIS income summary is separate from demo stores and matches approved
   await db.execute({ sql: "UPDATE stores SET is_demo=1 WHERE id=?", args: [storeB] });
   const afterDemo = await callAdmin(adminPaymentsGet, superCookie, "/api/admin/payments");
   const demoSummary = (afterDemo.data as { summary: { approvedAmount: number; approvedCount: number; pendingCount: number; rejectedCount: number; totalCount: number }; items: Array<{ isDemo: boolean }> }).summary;
-  assert.equal(demoSummary.approvedAmount, 100000, "demo store's 225k excluded");
+  assert.equal(demoSummary.approvedAmount, 50000, "demo store's 162.5k excluded");
   assert.equal(demoSummary.approvedCount, 1);
   assert.equal(demoSummary.rejectedCount, 5);
   assert.equal(demoSummary.pendingCount, 1);
   assert.equal(demoSummary.totalCount, 7, "A approved + C pending + 5 D rejected; B demo excluded");
   const items = (afterDemo.data as { items: Array<{ storeId: string; isDemo: boolean }> }).items;
   assert.ok(items.some((item) => item.storeId === storeB && item.isDemo === true), "demo payment still visible in admin history with demo flag");
-  assert.equal((await getPaymentSummaryReal()).approvedAmount, 100000);
+  assert.equal((await getPaymentSummaryReal()).approvedAmount, 50000);
   await db.execute({ sql: "UPDATE stores SET is_demo=0 WHERE id=?", args: [storeB] });
-  assert.equal((await getPaymentSummaryReal()).approvedAmount, 325000);
+  assert.equal((await getPaymentSummaryReal()).approvedAmount, 212500);
 });
 
 test("payment audit trail records admin actions without logging proof data or personal details", async () => {

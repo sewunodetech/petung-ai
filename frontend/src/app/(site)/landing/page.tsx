@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { appUrl } from "@/lib/hosts";
 import { getTrialVoucherDays } from "@/lib/server/growth/voucher";
+import { getPublicPaymentPromoState } from "@/lib/server/growth/payments";
+import { promoRupiah } from "@/lib/payment-promo";
 import { BrandLockup } from "@/components/BrandLockup";
 import { InstallAppButton } from "@/components/landing/InstallAppButton";
 import { VoiceDemoCard } from "@/components/landing/VoiceDemoCard";
@@ -92,8 +94,8 @@ function shotSources(name: string, avif = true) {
 
 export default async function Landing() {
   const mainAppHref = appUrl("/kasir");
-  // Trial length is read from voucher data so it follows admin changes (7/30 days) without a redeploy.
-  const trialDays = await getTrialVoucherDays();
+  // Trial length and first-payment promo follow database state without a redeploy.
+  const [trialDays, promo] = await Promise.all([getTrialVoucherDays(), getPublicPaymentPromoState()]);
   const trialFull = trialDays ? `${trialDays} hari penuh` : "penuh";
   const trialDuring = trialDays ? `selama ${trialDays} hari penuh` : "secara gratis";
   const trialFirst = trialDays ? `Akses penuh ${trialDays} hari pertama` : "Akses penuh tanpa kartu kredit";
@@ -488,16 +490,28 @@ export default async function Landing() {
                 </div>
               </article>
 
-              {/* Tier 2: Entry Rp100.000/bulan */}
+              {/* Tier 2: Entry Rp100.000/bulan, or Rp50.000 first month while promo slots remain */}
               <article className={`${s.planCard} ${s.planCardMain}`}>
                 <div>
                   <div className={s.planHead}>
                     <h3>Entry</h3>
                     <span className={s.planTag}>Paling populer</span>
                   </div>
-                  <p className={`${s.planPrice} ${s.num}`}>
-                    Rp100.000<small>/bulan</small>
-                  </p>
+                  {promo.active ? (
+                    <div className={s.promoPriceBlock}>
+                      <div className={s.promoPriceRow}>
+                        <span className={`${s.planPriceOld} ${s.num}`}>{promoRupiah(promo.regularPrice)}</span>
+                        <span className={`${s.planPrice} ${s.num}`}>{promoRupiah(promo.price)}<small>/bulan</small></span>
+                      </div>
+                      <span className={s.promoLabel}>{promo.label}</span>
+                      <p className={s.promoNote}>{promo.note}</p>
+                      <p className={s.promoSlots}>Sisa {promo.remaining} dari {promo.quota} slot</p>
+                    </div>
+                  ) : (
+                    <p className={`${s.planPrice} ${s.num}`}>
+                      {promoRupiah(promo.regularPrice)}<small>/bulan</small>
+                    </p>
+                  )}
                   <p className={s.planDesc}>
                     Pas untuk satu warung atau outlet aktif yang ingin pencatatan harian dan laporan laba selalu rapi setiap hari.
                   </p>

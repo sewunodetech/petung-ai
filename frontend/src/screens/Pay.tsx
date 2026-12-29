@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import type { PaymentPromoState } from "@/lib/payment-promo";
 
 type PaymentConfig = {
   id: string; name: string; price: number; days: number; features: string[]; waNumber: string;
@@ -18,6 +19,7 @@ type PaymentSubmission = {
 type PaymentsData = {
   paymentsOpen: boolean;
   config: PaymentConfig;
+  promo?: PaymentPromoState;
   account: { storeName: string; email: string };
   latest: PaymentSubmission | null;
   pending: PaymentSubmission | null;
@@ -153,7 +155,8 @@ export default function Pay() {
 
   const copyAmount = async () => {
     if (!data) return;
-    const ok = await copyText(String(data.config.price));
+    const price = data.promo?.active ? data.promo.price : data.config.price;
+    const ok = await copyText(String(price));
     if (ok) { setCopied(true); setTimeout(() => setCopied(false), 2000); }
     else setFormError("Gagal menyalin nominal. Salin manual sesuai angka di atas.");
   };
@@ -194,8 +197,8 @@ export default function Pay() {
       if (paidAt) fd.append("paidAt", paidAt);
       const res = await fetch("/api/v1/payments", { method: "POST", body: fd });
       const text = await res.text();
-      let json: { error?: string } = {};
-      try { json = text ? JSON.parse(text) as { error?: string } : {}; } catch {}
+      let json: { error?: string; amount?: number } = {};
+      try { json = text ? JSON.parse(text) as { error?: string; amount?: number } : {}; } catch {}
       if (!res.ok) {
         if (res.status === 413) {
           throw new Error(json.error || (wasHeic
@@ -207,7 +210,10 @@ export default function Pay() {
       setSenderName(""); setPaidAt(""); setProofFile(null); setFormError("");
       setFileInputKey((value) => value + 1);
       setRenewOpen(false);
-      setNotice("Bukti bayar terkirim. Pembayaran menunggu dicek admin.");
+      const expected = data ? (data.promo?.active ? data.promo.price : data.config.price) : null;
+      setNotice(json.amount && expected !== null && json.amount !== expected
+        ? `Bukti bayar terkirim dengan nominal ${rupiah(json.amount)}. Slot diskon sudah habis atau harga berubah.`
+        : "Bukti bayar terkirim. Pembayaran menunggu dicek admin.");
       await load();
     } catch (err) {
       setFormError((err as Error).message || "Gagal mengirim bukti bayar.");
@@ -241,6 +247,8 @@ export default function Pay() {
   }
 
   const { config, pending, latest, history } = data;
+  const promo = data.promo;
+  const effectivePrice = promo?.active ? promo.price : config.price;
   const isPending = Boolean(pending);
   const isActive = !pending && latest?.status === "approved";
   /* While waiting for review or already active, keep QRIS + upload hidden so users do not pay twice.
@@ -263,8 +271,20 @@ export default function Pay() {
             <h2 id="pay-package-title" className="pay-package-name">{config.name}</h2>
             <div className="small muted">Akses {config.days} hari per pembelian · ditambahkan ke sisa akses</div>
           </div>
-          <div className="pay-price">{rupiah(config.price)}</div>
+          {!promo?.active && <div className="pay-price">{rupiah(config.price)}</div>}
         </div>
+        {promo?.active && (
+          <div className="pay-promo-box">
+            <div className="pay-promo-price-row">
+              <span className="pay-price-old">{rupiah(config.price)}</span>
+              <span className="pay-price">{rupiah(effectivePrice)}</span>
+              <span className="pay-promo-term">/bulan</span>
+            </div>
+            <span className="pay-promo-label">{promo.label}</span>
+            <p className="pay-promo-note">{promo.note}</p>
+            <p className="pay-promo-slots">Sisa {promo.remaining} dari {promo.quota} slot</p>
+          </div>
+        )}
         <ul className="pay-feature-list">
           {config.features.map((feature) => (
             <li key={feature}><span aria-hidden className="pay-check">✓</span><span>{feature}</span></li>
@@ -355,7 +375,7 @@ export default function Pay() {
         <div className="pay-amount-row">
           <div>
             <div className="small muted bold">Nominal</div>
-            <div className="pay-amount-value">{rupiah(config.price)}</div>
+            <div className="pay-amount-value">{rupiah(effectivePrice)}</div>
           </div>
           <button type="button" className="btn btn-soft compact-btn" onClick={() => void copyAmount()}>{copied ? "Tersalin" : "Salin nominal"}</button>
         </div>
