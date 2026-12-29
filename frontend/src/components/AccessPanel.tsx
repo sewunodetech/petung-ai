@@ -12,7 +12,7 @@ type Access = {
 type VoucherInfo = { used: boolean; code: string; days: number; redeemedAt: string; endsAt: string; status: string; remainingDays: number };
 type ReferralItem = { id: string; referredName: string; status: "pending" | "rewarded" | "cancelled"; rewardDays: number; createdAt: string; rewardedAt: string; cancelledAt: string; cancelReason: string };
 type Referral = { code: string; path: string; inviteDays: number; rewardDaysDefault: number; items: ReferralItem[]; pendingCount: number; rewardedCount: number };
-type Overview = { access: Access; voucher: VoucherInfo; referral: Referral; paymentsOpen?: boolean };
+type Overview = { access: Access; voucher: VoucherInfo; referral: Referral; paymentsOpen?: boolean; trialVoucher?: { code: string; days: number } | null };
 
 const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Belum ada";
 const REF_LABEL: Record<string, string> = { pending: "Menunggu pembelian pertama teman", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
@@ -126,6 +126,13 @@ export function AccessPanel() {
           </div>
           <div className="small muted" style={{ marginTop: 4 }}>{data.voucher.days} hari · dipakai {fmtDate(data.voucher.redeemedAt)} · berakhir {fmtDate(data.voucher.endsAt)}</div>
         </div>
+      )}
+
+      {access?.status === "none" && data?.trialVoucher && (
+        <button type="button" className="voucher-trial-offer" onClick={() => setCode(data.trialVoucher!.code)}>
+          <strong>Coba gratis {data.trialVoucher.days} hari dengan kode {data.trialVoucher.code}</strong>
+          <span>Ketuk untuk mengisi kode, lalu tekan Pakai kode.</span>
+        </button>
       )}
 
       <form className="stack" onSubmit={redeem} style={{ gap: 8 }}>

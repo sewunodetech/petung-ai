@@ -1,11 +1,14 @@
 "use client";
 
+export type TrialVoucherOffer = { code: string; days: number };
+
 export type AccessSnapshot = {
   active: boolean;
   status: "exempt" | "active" | "expired" | "none" | string;
   remainingDays?: number | null;
   endsAt?: string | null;
   paymentsOpen?: boolean;
+  trialVoucher?: TrialVoucherOffer | null;
 };
 
 export const VOUCHER_REQUIRED_MESSAGE = "Masukkan kode voucher untuk mulai mencatat.";
@@ -33,8 +36,8 @@ export async function refreshAccessSnapshot(): Promise<AccessSnapshot | null> {
   try {
     const res = await fetch("/api/v1/access", { cache: "no-store" });
     if (res.ok) {
-      const data = await res.json().catch(() => null) as { access?: AccessSnapshot; paymentsOpen?: boolean } | null;
-      if (data?.access) setAccessSnapshot({ ...data.access, paymentsOpen: Boolean(data.paymentsOpen) });
+      const data = await res.json().catch(() => null) as { access?: AccessSnapshot; paymentsOpen?: boolean; trialVoucher?: TrialVoucherOffer | null } | null;
+      if (data?.access) setAccessSnapshot({ ...data.access, paymentsOpen: Boolean(data.paymentsOpen), trialVoucher: data.trialVoucher ?? null });
       return snapshot;
     }
   } catch {}

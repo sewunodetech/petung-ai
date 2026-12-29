@@ -4,12 +4,13 @@ import { getAccessState } from "./access";
 import { growthDatabase } from "./db";
 import { getReferralSummary } from "./referral";
 import { remainingDays } from "./util";
+import { getTrialVoucherOffer } from "./voucher";
 import { isPaymentAdminReady } from "./payments";
 
 export async function getAccountOverview(ctx: StoreContext) {
   const timeZone = "Asia/Jakarta";
   const db = await growthDatabase();
-  const [access, paymentsOpen, referral, redemptionRow] = await Promise.all([
+  const [access, paymentsOpen, referral, redemptionRow, trialVoucher] = await Promise.all([
     getAccessState(ctx),
     isPaymentAdminReady(),
     getReferralSummary(ctx),
@@ -19,6 +20,7 @@ export async function getAccountOverview(ctx: StoreContext) {
             WHERE r.store_id = ? LIMIT 1`,
       args: [ctx.storeId],
     }).then((res) => res.rows[0]),
+    getTrialVoucherOffer(ctx),
   ]);
   const redemption = redemptionRow;
   return {
@@ -42,6 +44,7 @@ export async function getAccountOverview(ctx: StoreContext) {
     } : { used: false, code: "", days: 0, redeemedAt: "", endsAt: "", status: "", remainingDays: 0 },
     referral,
     paymentsOpen,
+    trialVoucher,
     timeZone,
   };
 }

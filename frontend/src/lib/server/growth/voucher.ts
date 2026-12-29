@@ -284,3 +284,31 @@ export async function getTrialVoucherDays(): Promise<number | null> {
     return null;
   }
 }
+
+export interface TrialVoucherOffer {
+  code: string;
+  days: number;
+}
+
+/** One-tap trial suggestion for accounts that have never redeemed any voucher. */
+export async function getTrialVoucherOffer(ctx: StoreContext): Promise<TrialVoucherOffer | null> {
+  try {
+    const db = await growthDatabase();
+    const now = Date.now();
+    const row = (await db.execute({ sql: "SELECT * FROM vouchers WHERE code_norm='SEBUT7HARI' LIMIT 1", args: [] })).rows[0];
+    if (!row) return null;
+    const voucher = toVoucher(row as unknown as Row);
+    if (!voucher.active) return null;
+    if (voucher.validFrom && now < Date.parse(voucher.validFrom)) return null;
+    if (voucher.validUntil && now > Date.parse(voucher.validUntil)) return null;
+    if (voucher.maxUses !== null && voucher.usedCount >= voucher.maxUses) return null;
+    const already = await db.execute({
+      sql: "SELECT id FROM voucher_redemptions WHERE store_id=? OR user_id=? LIMIT 1",
+      args: [ctx.storeId, ctx.userId],
+    });
+    if (already.rows.length) return null;
+    return { code: voucher.code, days: voucher.days };
+  } catch {
+    return null;
+  }
+}

@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { MENU_PRESETS } from "@/lib/menu";
 import { DEFAULT_PROFILE, getStoreProfile, hydrateProfileFromServer, profilePayload, saveCatalog, saveStoreProfile, type StoreProfile } from "@/lib/store";
 import { useVoucherGate } from "./AccessGate";
+import { afterHydrationAction, initialOnboardingAction, petungStateForAction } from "@/lib/onboarding-gate";
 
 const TIMING = { splash: 500 } as const;
 
@@ -21,26 +22,33 @@ export function OnboardingGate() {
   const nameRef = useRef<HTMLInputElement>(null);
   const { access, loaded } = useVoucherGate();
 
+  const skippedForNoAccessRef = useRef(false);
+
   useEffect(() => {
     if (!loaded) return;
     let cancelled = false;
     let timer: number | undefined;
-    const showSetup = () => {
+    const wasSkipped = skippedForNoAccessRef.current;
+    const setGateState = (action: "done" | "setup") => {
+      document.documentElement.dataset.petungState = petungStateForAction(action);
+    };
+    const showSetup = (immediate: boolean) => {
+      setGateState("setup");
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduced) { setStage("setup"); return; }
+      if (immediate || reduced) { setStage("setup"); return; }
+      setStage("splash");
       timer = window.setTimeout(() => { if (!cancelled) setStage("setup"); }, TIMING.splash);
+    };
+    const markDone = () => {
+      setGateState("done");
+      setStage("done");
     };
     const stored = getStoreProfile();
     setProfile(stored);
-    // Accounts without access may browse empty pages first; voucher is requested when a feature is used.
-    if (access?.status === "none") {
-      document.documentElement.dataset.petungState = "configured";
-      setStage("done");
-      return;
-    }
-    if (stored.onboardingComplete) {
-      document.documentElement.dataset.petungState = "configured";
-      setStage("done");
+    const action = initialOnboardingAction({ loaded, accessStatus: access?.status, storedComplete: stored.onboardingComplete });
+    if (action === "done") {
+      if (access?.status === "none") skippedForNoAccessRef.current = true;
+      markDone();
       return;
     }
     // Fresh PWA/browser storage (e.g. iOS standalone): share one profile request with Header.
@@ -48,13 +56,12 @@ export function OnboardingGate() {
       if (cancelled) return;
       const updated = getStoreProfile();
       setProfile(updated);
-      if (updated.onboardingComplete && updated.name) {
-        document.documentElement.dataset.petungState = "configured";
-        setStage("done");
+      if (afterHydrationAction(updated) === "done") {
+        markDone();
         return;
       }
-      showSetup();
-    }).catch(() => { if (!cancelled) showSetup(); });
+      showSetup(wasSkipped);
+    }).catch(() => { if (!cancelled) showSetup(wasSkipped); });
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [loaded, access?.status]);
 
@@ -72,7 +79,7 @@ export function OnboardingGate() {
         void api.saveMenu(items).catch(() => undefined);
       }
     }
-    document.documentElement.dataset.petungState = "configured";
+    document.documentElement.dataset.petungState = petungStateForAction("done");
     setError("");
     setStage("done");
     router.replace("/kasir");

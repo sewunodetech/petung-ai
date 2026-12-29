@@ -7,6 +7,7 @@ import { migrateAiLimitsV1 } from "../migrations/ai-limits-v1";
 import { migrateAccessGrandfatherV1 } from "../migrations/access-grandfather-v1";
 import { migratePaymentsV1 } from "../migrations/payments-v1";
 import { migratePerformanceV1 } from "../migrations/performance-v1";
+import { migrateMenuSeedV1 } from "../migrations/menu-seed-v1";
 
 let ready: Promise<void> | undefined;
 
@@ -16,6 +17,7 @@ export async function growthDatabase(): Promise<Client> {
   ready ??= (async () => {
     // Growth tables join stores/users, so the additive tenancy schema must exist first.
     await migrateTenancyV1(db);
+    await migrateMenuSeedV1(db);
     await migrateGrowthV1(db);
     await migrateAiLimitsV1(db);
     await migrateAccessGrandfatherV1(db);

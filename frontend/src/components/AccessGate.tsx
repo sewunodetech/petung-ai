@@ -103,6 +103,20 @@ export function AccessGate({ children }: { children: ReactNode }) {
             <div className="voucher-sheet-handle" aria-hidden="true" />
             <h2 id="voucher-sheet-title">Masukkan kode voucher untuk mulai mencatat</h2>
             <p className="small muted voucher-sheet-note">Pakai kode voucher untuk membuka fitur Sebut AI. Satu akun cukup memakai satu kode.</p>
+            {access?.status === "none" && access.trialVoucher && (
+              <button
+                type="button"
+                className="voucher-trial-offer"
+                onClick={() => {
+                  setCode(access.trialVoucher!.code);
+                  setError("");
+                  inputRef.current?.focus();
+                }}
+              >
+                <strong>Coba gratis {access.trialVoucher.days} hari dengan kode {access.trialVoucher.code}</strong>
+                <span>Ketuk untuk mengisi kode, lalu tekan Pakai kode.</span>
+              </button>
+            )}
             {error && <p className="access-msg err" role="alert">{error}</p>}
             <form className="stack voucher-sheet-form" onSubmit={submit} noValidate>
               <label className="field-label" htmlFor="voucher-sheet-code">Kode voucher</label>
