@@ -138,11 +138,11 @@ test("voucher codes validate inactive, date window, quota, and limit wrong attem
 
   const missing = await voucher.listVouchers();
   assert.ok(missing.some((v) => v.code === "SEBUT7HARI"));
-  // Admin list contains masked personal data only.
+  // Admin list contains full email and masked phone.
   const redemptions = await voucher.listVoucherRedemptions(created.id);
   assert.equal(redemptions.length, 1);
   assert.equal(redemptions[0].storeName, "Toko LimitOk");
-  assert.match(redemptions[0].emailMasked, /\*\*\*@warung\.id$/);
+  assert.equal(redemptions[0].email, "limitok@warung.id");
   assert.equal(redemptions[0].phoneMasked, "0812****90");
   assert.equal(redemptions[0].remainingDays, 3);
   assert.equal(redemptions[0].status, "active");
@@ -316,12 +316,11 @@ test("admin extend/revoke access and masked user list; access gating is always e
   await assert.rejects(users.extendAccountAccess(ctx.userId, 0, "x", admin), /1–365/i);
   await assert.rejects(users.revokeAccountAccess(ctx.userId, "", admin), /minimal 3/i);
 
-  // Admin list/search uses masked email/phone only.
+  // Admin list/search uses full email and masked phone.
   const list = await users.listAccountsAdmin("rahasia.user");
   assert.equal(list.length, 1);
-  assert.equal(list[0].emailMasked, "ra***@warung.id");
+  assert.equal(list[0].email, email);
   assert.equal(list[0].phoneMasked, "0812****90");
-  assert.ok(!JSON.stringify(list).includes(email));
   assert.ok(!JSON.stringify(list).includes("081234567890"));
 
   // Expired accounts keep read-only history; writes/new recordings are locked. Env var cannot disable this.
@@ -340,7 +339,7 @@ test("admin extend/revoke access and masked user list; access gating is always e
   assert.equal(access.isEnforcementEnabled(), true);
 });
 
-test("support tickets: user sends, admin sees masked identity, replies and changes status", async () => {
+test("support tickets: user sends, admin sees full email and masked phone, replies and changes status", async () => {
   const { ctx, email } = await account("SupportUser", "support.user@warung.id");
   await assert.rejects(support.createSupportTicket(ctx, { subject: "x", message: "abc" }), /5–2000/i);
   const ticket = await support.createSupportTicket(ctx, { subject: "Tidak bisa simpan", message: "Muncul pesan gagal saat simpan transaksi." });
@@ -352,8 +351,8 @@ test("support tickets: user sends, admin sees masked identity, replies and chang
   let adminList = await support.listSupportTicketsAdmin();
   assert.equal(adminList.length, 1);
   assert.equal(adminList[0].storeName, "Toko SupportUser");
-  assert.equal(adminList[0].emailMasked, "su***@warung.id");
-  assert.ok(!JSON.stringify(adminList).includes(email));
+  assert.equal(adminList[0].email, email);
+  assert.equal(adminList[0].phoneMasked, "0812****90");
   assert.ok(!JSON.stringify(adminList).includes("081234567890"));
 
   await support.replySupportTicketAsAdmin(ticket.id, "adm_1", "Kami cek, coba ulangi ya.");

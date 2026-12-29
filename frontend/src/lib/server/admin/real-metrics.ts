@@ -3,7 +3,6 @@ import type { Client } from "@libsql/client";
 import { growthDatabase } from "../growth/db";
 import { adminDatabase } from "./db";
 import { migrateAdminMetricsV1 } from "../migrations/admin-metrics-v1";
-import { maskEmail } from "../growth/util";
 
 export const DAY_MS = 86_400_000;
 export const WIB_OFFSET_MS = 7 * 3600_000;
@@ -429,7 +428,7 @@ export async function feedbackSummaryReal(now = Date.now(), withIdentity = true)
     const storeName = profile.name || String(row.store_name || "Warung tanpa nama");
     return {
       id: String(row.id), subject: String(row.subject || ""), status: String(row.status),
-      storeName, emailMasked: maskEmail(String(row.email ?? "")),
+      storeName, email: String(row.email ?? ""),
       createdAt: String(row.created_at ?? ""), updatedAt: String(row.updated_at ?? ""),
       lastMessage: String(row.last_message ?? ""), lastSender: String(row.last_sender ?? ""), messageCount: num(row.message_count),
     };

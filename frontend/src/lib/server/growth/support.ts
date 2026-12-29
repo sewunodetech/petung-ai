@@ -2,7 +2,7 @@ import "server-only";
 import { ApiError, fields, object } from "../http";
 import type { StoreContext } from "../tenancy";
 import { growthDatabase } from "./db";
-import { maskEmail, maskPhone, newId } from "./util";
+import { maskPhone, newId } from "./util";
 
 export const SUPPORT_STATUSES = ["new", "in_progress", "done"] as const;
 export type SupportStatus = (typeof SUPPORT_STATUSES)[number];
@@ -31,7 +31,7 @@ export interface SupportTicket {
 export interface AdminSupportTicket extends SupportTicket {
   storeId: string;
   storeName: string;
-  emailMasked: string;
+  email: string;
   phoneMasked: string;
 }
 
@@ -169,7 +169,7 @@ export async function listSupportTicketsAdmin(filter?: { status?: string }): Pro
       id,
       storeId: String(row.store_id),
       storeName: profile.name || String(row.store_name || "Warung tanpa nama"),
-      emailMasked: maskEmail(String(row.email ?? "")),
+      email: String(row.email ?? ""),
       phoneMasked: maskPhone(profile.whatsappNumber ?? ""),
       subject: String(row.subject ?? ""),
       status: String(row.status) as SupportStatus,

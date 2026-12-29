@@ -393,8 +393,8 @@ test("approval extends access once with reviewer recorded; double approval and r
   assert.ok(itemA);
   assert.equal(itemA.userName, "Akun A");
   assert.equal(itemA.storeName, "Warung A");
-  assert.equal(itemA.emailMasked, "ak***@test.local");
-  assert.ok(!JSON.stringify(itemA).includes("akun-a@test.local"), "admin list uses masked email");
+  assert.equal(itemA.email, "akun-a@test.local");
+  assert.ok(JSON.stringify(itemA).includes("akun-a@test.local"), "admin list shows full email");
   assert.equal(itemA.amount, 100000);
   assert.equal(itemA.senderName, "Budi Santoso");
   assert.equal(itemA.adminProofUrl, `/api/admin/payments/${idA}/proof`);

@@ -5,14 +5,14 @@ import type { StoreContext } from "../tenancy";
 import { grantAccess, getAccessState, revokeAccess, type AccessState } from "./access";
 import { growthDatabase } from "./db";
 import { migrateAdminMetricsV1 } from "../migrations/admin-metrics-v1";
-import { maskEmail, maskPhone, remainingDays } from "./util";
+import { maskPhone, remainingDays } from "./util";
 
 export interface AdminAccountRow {
   userId: string;
   displayName: string;
   storeId: string;
   storeName: string;
-  emailMasked: string;
+  email: string;
   phoneMasked: string;
   createdAt: string;
   isDemo: boolean;
@@ -65,7 +65,7 @@ export async function listAccountsAdmin(query?: string): Promise<AdminAccountRow
       displayName: String(row.user_name || "Tanpa nama"),
       storeId,
       storeName: profile.name || String(row.store_name || "Belum ada nama toko"),
-      emailMasked: maskEmail(String(row.email ?? "")),
+      email: String(row.email ?? ""),
       phoneMasked: maskPhone(profile.whatsappNumber ?? ""),
       createdAt: String(row.created_at ?? ""),
       isDemo: Number(row.is_demo) === 1,
@@ -118,7 +118,7 @@ export async function getAccountAdmin(userId: string): Promise<AdminAccountRow &
       displayName: String(raw.user_name || "Tanpa nama"),
       storeId: raw.store_id ? String(raw.store_id) : storeIdForUser(userId),
       storeName: profile.name || String(raw.store_name || "Belum ada nama toko"),
-      emailMasked: maskEmail(String(raw.email ?? "")),
+      email: String(raw.email ?? ""),
       phoneMasked: maskPhone(profile.whatsappNumber ?? ""),
       createdAt: String(raw.created_at ?? ""),
       isDemo: Number(raw.is_demo) === 1,

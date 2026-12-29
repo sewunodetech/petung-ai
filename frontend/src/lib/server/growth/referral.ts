@@ -6,7 +6,7 @@ import type { StoreContext } from "../tenancy";
 import { serializeWrite } from "../write-queue";
 import { growthDatabase, type SqlExecutor } from "./db";
 import { applyGrant, cancelGrantInTx } from "./access";
-import { DAY_MS, isValidCode, maskEmail, maskPhone, newId, normalizeCode, remainingDays } from "./util";
+import { DAY_MS, isValidCode, maskPhone, newId, normalizeCode, remainingDays } from "./util";
 
 export const REFERRAL_REWARD_DAYS_KEY = "referral_reward_days";
 export const REFERRAL_REWARD_DAYS = 28;
@@ -234,11 +234,11 @@ export interface AdminReferralRow {
   id: string;
   referrerStoreId: string;
   referrerStoreName: string;
-  referrerEmailMasked: string;
+  referrerEmail: string;
   referrerPhoneMasked: string;
   referredStoreId: string;
   referredStoreName: string;
-  referredEmailMasked: string;
+  referredEmail: string;
   referredPhoneMasked: string;
   status: "pending" | "rewarded" | "cancelled";
   rewardDays: number;
@@ -285,11 +285,11 @@ export async function listReferralsAdmin(): Promise<AdminReferralRow[]> {
       id: String(row.id),
       referrerStoreId: String(row.referrer_store_id),
       referrerStoreName: rp.name || String(row.referrer_store_name || "Warung tanpa nama"),
-      referrerEmailMasked: maskEmail(String(row.referrer_email ?? "")),
+      referrerEmail: String(row.referrer_email ?? ""),
       referrerPhoneMasked: maskPhone(rp.whatsappNumber ?? ""),
       referredStoreId: String(row.referred_store_id),
       referredStoreName: dp.name || String(row.referred_store_name || "Akun baru"),
-      referredEmailMasked: maskEmail(String(row.referred_email ?? "")),
+      referredEmail: String(row.referred_email ?? ""),
       referredPhoneMasked: maskPhone(dp.whatsappNumber ?? ""),
       status: String(row.status) as AdminReferralRow["status"],
       rewardDays: Number(row.reward_days ?? 0),

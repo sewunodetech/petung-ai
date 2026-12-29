@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Msg = { id: number; sender: "user" | "admin"; body: string; createdAt: string };
-type Ticket = { id: string; storeId: string; storeName: string; emailMasked: string; phoneMasked: string; subject: string; status: "new" | "in_progress" | "done"; createdAt: string; updatedAt: string; messages: Msg[] };
+type Ticket = { id: string; storeId: string; storeName: string; email: string; phoneMasked: string; subject: string; status: "new" | "in_progress" | "done"; createdAt: string; updatedAt: string; messages: Msg[] };
 const STATUS_LABEL: Record<string, string> = { new: "Baru", in_progress: "Diproses", done: "Selesai" };
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
 
@@ -107,7 +107,7 @@ export function SupportClient() {
             <>
               <div className="adm-detail-head">
                 <h2>{selected.subject || "Tanpa judul"}</h2>
-                <div className="adm-detail-meta">{selected.storeName} · {selected.emailMasked || "–"} · {selected.phoneMasked || "–"}<br />Dilaporkan {fmt(selected.createdAt)}</div>
+                <div className="adm-detail-meta">{selected.storeName} · {selected.email || "–"} · {selected.phoneMasked || "–"}<br />Dilaporkan {fmt(selected.createdAt)}</div>
               </div>
               <div className="adm-thread">
                 {selected.messages.map((m) => (

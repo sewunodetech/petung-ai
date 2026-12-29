@@ -22,7 +22,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
       <div className="adm-card" style={{ marginBottom: 14 }}>
         <div className="adm-kv">
           <div><small>Pemilik</small>{account.displayName}</div>
-          <div><small>Email</small><span className="mono">{account.emailMasked}</span></div>
+          <div><small>Email</small><span className="mono">{account.email}</span></div>
           <div><small>No. HP</small><span className="mono">{account.phoneMasked || "–"}</span></div>
           <div><small>Status akses</small>{STATUS_LABEL[account.access.status] ?? account.access.status}</div>
           <div><small>Sisa hari</small>{account.access.status === "exempt" ? "∞" : account.access.remainingDays ?? 0}</div>

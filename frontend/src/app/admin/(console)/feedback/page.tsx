@@ -36,7 +36,7 @@ export default async function Feedback() {
                       <tr key={item.id}>
                         <td className="nowrap small">{dt(item.updatedAt)}</td>
                         <td>{item.storeName}</td>
-                        <td className="nowrap small muted">{item.emailMasked || "–"}</td>
+                        <td className="nowrap small muted">{item.email || "–"}</td>
                         <td><Link href="/admin/support">{item.subject || "(tanpa judul)"}</Link></td>
                         <td><span className={`adm-badge ${item.status === "done" ? "ok" : item.status === "new" ? "warn" : ""}`}>{STATUS_LABEL[item.status] ?? item.status}</span></td>
                         <td className="small muted" style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.lastMessage || "–"}</td>

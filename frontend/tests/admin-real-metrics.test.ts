@@ -330,12 +330,12 @@ test("feedback summary uses Bantuan reports, hides identity from analysts, exclu
   assert.equal(k1.messageCount, 2);
   assert.equal(k1.lastMessage, "Sedang dicek");
   assert.equal(k1.lastSender, "admin");
-  assert.ok(!k1.emailMasked.includes("satu@warung.id"));
-  assert.ok(k1.emailMasked.endsWith("@warung.id"));
+  assert.equal(k1.email, "satu@warung.id");
 
   const analyst = await feedbackSummaryReal(NOW, false);
   assert.deepEqual(analyst.counts, full.counts);
   assert.deepEqual(analyst.items, []);
+  assert.ok(!JSON.stringify(analyst).includes("satu@warung.id"), "analyst feedback response exposes no email");
 });
 
 test("overview counts exclude demo stores", async () => {

@@ -4,7 +4,7 @@ import type { StoreContext } from "../tenancy";
 import { serializeWrite } from "../write-queue";
 import { growthDatabase } from "./db";
 import { applyGrant, getAccessState, type AccessState, type GrantResult } from "./access";
-import { DAY_MS, isValidCode, maskEmail, maskPhone, newId, normalizeBoundary, normalizeCode, remainingDays } from "./util";
+import { DAY_MS, isValidCode, maskPhone, newId, normalizeBoundary, normalizeCode, remainingDays } from "./util";
 
 export const VOUCHER_MAX_ATTEMPTS = 5;
 export const VOUCHER_WINDOW_MS = 15 * 60_000;
@@ -208,7 +208,7 @@ export interface RedemptionRow {
   code: string;
   storeId: string;
   storeName: string;
-  emailMasked: string;
+  email: string;
   phoneMasked: string;
   redeemedAt: string;
   startsAt: string;
@@ -249,7 +249,7 @@ export async function listVoucherRedemptions(voucherId?: string): Promise<Redemp
       id: String(row.id), voucherId: String(row.voucher_id), code: String(row.code),
       storeId: String(row.store_id),
       storeName: profile.name || String(row.store_name || "Warung tanpa nama"),
-      emailMasked: maskEmail(String(row.email ?? "")),
+      email: String(row.email ?? ""),
       phoneMasked: maskPhone(profile.whatsappNumber ?? ""),
       redeemedAt: String(row.redeemed_at),
       startsAt: row.starts_at ? String(row.starts_at) : String(row.redeemed_at),

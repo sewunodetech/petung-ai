@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 
 type Access = { active: boolean; status: string; source: string; endsAt: string | null; remainingDays: number | null; revokedAt: string | null; revokeReason: string };
-type Account = { userId: string; displayName: string; storeId: string; storeName: string; emailMasked: string; phoneMasked: string; createdAt: string; isDemo: boolean; access: Access };
+type Account = { userId: string; displayName: string; storeId: string; storeName: string; email: string; phoneMasked: string; createdAt: string; isDemo: boolean; access: Access };
 type Grant = { id: string; kind: string; days: number; startsAt: string; endsAt: string; status: string; cancelReason: string; createdAt: string };
 type Action = { userId: string; mode: "extend" | "revoke" };
 
@@ -139,7 +139,7 @@ export function UsersClient() {
               {items.map((a) => (
                 <tr key={a.userId}>
                   <td data-label="Akun / Toko"><span className="adm-store-name"><b>{a.storeName}</b>{a.isDemo && <span className="adm-badge demo">Demo</span>}</span><div className="small muted nowrap">Terdaftar {fmtDate(a.createdAt)}</div></td>
-                  <td className="nowrap" data-label="Email">{a.emailMasked || "–"}</td>
+                  <td className="nowrap" data-label="Email">{a.email || "–"}</td>
                   <td className="nowrap" data-label="No. HP">{a.phoneMasked || "–"}</td>
                   <td data-label="Status akses">
                     <span className={`adm-badge ${a.access.status === "active" || a.access.status === "exempt" ? "ok" : a.access.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[a.access.status] ?? a.access.status}</span>
@@ -172,7 +172,7 @@ export function UsersClient() {
                   <span className="adm-mcard-title"><span className="adm-store-name"><b>{a.storeName}</b>{a.isDemo && <span className="adm-badge demo">Demo</span>}</span></span>
                   <span className={`adm-badge ${a.access.status === "active" || a.access.status === "exempt" ? "ok" : a.access.status === "expired" ? "warn" : "bad"}`}>{STATUS_LABEL[a.access.status] ?? a.access.status}</span>
                 </div>
-                <div className="adm-mcard-sub">{[a.emailMasked, a.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
+                <div className="adm-mcard-sub">{[a.email, a.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
                 <div className="adm-mcard-line">{accessLine}</div>
                 {a.access.revokeReason && <div className="adm-mcard-reason">Dicabut: {a.access.revokeReason}</div>}
                 <div className="adm-mcard-actions adm-row-actions">

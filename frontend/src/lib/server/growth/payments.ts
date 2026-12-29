@@ -12,7 +12,7 @@ import { migrateAdminMetricsV1 } from "../migrations/admin-metrics-v1";
 import { adminDatabase } from "../admin/db";
 import { MAX_PROOF_BYTES, sanitizeImage, sha256Hex } from "../payment-image";
 import { rewardReferralForFirstPurchaseInTx } from "./referral";
-import { DAY_MS, maskEmail, maskPhone, newId } from "./util";
+import { DAY_MS, maskPhone, newId } from "./util";
 
 export const PAYMENTS_SOON_MESSAGE = "Paket berbayar segera dibuka";
 
@@ -82,7 +82,7 @@ export interface PaymentSubmissionAdmin extends Omit<PaymentSubmissionUser, "wha
   storeId: string;
   userId: string;
   userName: string;
-  emailMasked: string;
+  email: string;
   phoneMasked: string;
   storeName: string;
   isDemo: boolean;
@@ -429,7 +429,7 @@ function rowToAdmin(raw: Row): PaymentSubmissionAdmin {
   return {
     id, code: String(raw.code), storeId: String(raw.store_id), userId: String(raw.user_id),
     userName: String(raw.user_name || "Tanpa nama"),
-    emailMasked: maskEmail(String(raw.user_email ?? "")),
+    email: String(raw.user_email ?? ""),
     phoneMasked: maskPhone(phoneValue),
     storeName: profileName || String(raw.store_name || "Warung tanpa nama"),
     isDemo: Number(raw.is_demo) === 1,

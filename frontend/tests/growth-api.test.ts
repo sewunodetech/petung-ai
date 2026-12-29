@@ -17,6 +17,7 @@ import { GET as usersGet } from "../src/app/api/admin/users/route";
 import { GET as userGet } from "../src/app/api/admin/users/[id]/route";
 import { POST as userAccessPost } from "../src/app/api/admin/users/[id]/access/route";
 import { GET as supportGet } from "../src/app/api/admin/support/route";
+import { GET as adminPaymentsGet } from "../src/app/api/admin/payments/route";
 import { POST as supportReplyPost } from "../src/app/api/admin/support/[id]/reply/route";
 import { POST as supportStatusPost } from "../src/app/api/admin/support/[id]/status/route";
 import { POST as adminLogin } from "../src/app/api/admin/login/route";
@@ -272,10 +273,10 @@ test("referral signup via invite link: attributed on signup; voucher redeem does
 
   // Admin sees same referral pending.
   const beforeList = await callAdmin(referralsGet as never, superCookie, "/api/admin/referrals");
-  const beforeItems = (beforeList.data as { items: { referredStoreId?: string; status: string; referredEmailMasked: string }[] }).items;
+  const beforeItems = (beforeList.data as { items: { referredStoreId?: string; status: string; referredEmail: string }[] }).items;
   const beforeItem = beforeItems.find((r) => Boolean(r.referredStoreId) && r.status === "pending");
   assert.ok(beforeItem);
-  assert.ok(beforeItem.referredEmailMasked.includes("***"));
+  assert.equal(beforeItem.referredEmail, "baru@warung.id");
 
   // Redeeming SEBUT7HARI opens the invited account (7 days) only; it no longer rewards the referrer.
   const redeem = await callCookie(newUserCookie, "POST", "v1/vouchers/redeem", { code: "SEBUT7HARI" });
@@ -321,15 +322,15 @@ test("referral signup via invite link: attributed on signup; voucher redeem does
   const afterRestore = (await callCookie(referrerCookie, "GET", "v1/access")).data as { referral: { rewardDaysDefault: number } };
   assert.equal(afterRestore.referral.rewardDaysDefault, 28);
 
-  // Admin user list masks personal data and shows access status.
+  // Admin user list shows full email and masked phone, plus access status.
   const usersList = await callAdmin(usersGet as never, superCookie, "/api/admin/users?q=baru");
   assert.equal(usersList.status, 200);
-  const usersData = usersList.data as { items: { userId: string; emailMasked: string; storeName: string; access: { active: boolean; remainingDays: number } }[] };
+  const usersData = usersList.data as { items: { userId: string; email: string; phoneMasked: string; storeName: string; access: { active: boolean; remainingDays: number } }[] };
   const newRow = usersData.items.find((u) => u.userId === newUserUserId);
   assert.ok(newRow);
-  assert.equal(newRow.emailMasked, "ba***@warung.id");
+  assert.equal(newRow.email, "baru@warung.id");
+  assert.equal(newRow.phoneMasked, "0812****90");
   assert.equal(newRow.storeName, "Toko baru");
-  assert.ok(!JSON.stringify(usersList.data).includes("baru@warung.id"));
   assert.ok(!JSON.stringify(usersList.data).includes("081234567890"));
   assert.equal((await callAdmin(userGet as never, superCookie, `/api/admin/users/${newUserUserId}`)).status, 200);
 
@@ -376,9 +377,8 @@ test("voucher redeem via API enforces validation and admin voucher endpoints wor
 
   const list = await callAdmin(vouchersGet as never, superCookie, "/api/admin/vouchers");
   assert.equal(list.status, 200);
-  const redemptions = (list.data as { redemptions: { storeId: string; code: string; emailMasked: string; remainingDays: number; status: string }[] }).redemptions;
-  assert.ok(redemptions.some((r) => r.code === "APIPROMO" && r.remainingDays === 3 && r.status === "active"));
-  assert.ok(!JSON.stringify(list.data).includes("kedaluwarsa@warung.id"));
+  const redemptions = (list.data as { redemptions: { storeId: string; code: string; email: string; remainingDays: number; status: string }[] }).redemptions;
+  assert.ok(redemptions.some((r) => r.code === "APIPROMO" && r.remainingDays === 3 && r.status === "active" && r.email === "kedaluwarsa@warung.id"));
 
   // Admin extend + revoke via API with reason, audit logged.
   const extend = await callAdmin(userAccessPost as never, superCookie, `/api/admin/users/${expiredUserId}/access`, {
@@ -408,7 +408,7 @@ test("voucher redeem via API enforces validation and admin voucher endpoints wor
 
 function db() { return database(); }
 
-test("support via APIs: user sends, admin lists masked, replies and changes status", async () => {
+test("support via APIs: user sends, admin lists full email, replies and changes status", async () => {
   const created = await callCookie(expiredCookie, "POST", "v1/support", { subject: "Error simpan", message: "Transaksi gagal disimpan terus." });
   assert.equal(created.status, 201);
   const ticketId = (created.data as { id: string }).id;
@@ -418,10 +418,9 @@ test("support via APIs: user sends, admin lists masked, replies and changes stat
 
   const list = await callAdmin(supportGet as never, superCookie, "/api/admin/support");
   assert.equal(list.status, 200);
-  const tickets = (list.data as { items: { id: string; emailMasked: string; status: string; messages: { sender: string; body: string }[] }[] }).items;
+  const tickets = (list.data as { items: { id: string; email: string; phoneMasked: string; status: string; messages: { sender: string; body: string }[] }[] }).items;
   const ticket = tickets.find((t) => t.id === ticketId)!;
-  assert.equal(ticket.emailMasked, "ke***@warung.id");
-  assert.ok(!JSON.stringify(list.data).includes("kedaluwarsa@warung.id"));
+  assert.equal(ticket.email, "kedaluwarsa@warung.id");
   assert.equal(ticket.status, "new");
 
   const reply = await callAdmin(supportReplyPost as never, superCookie, `/api/admin/support/${ticketId}/reply`, { method: "POST", body: JSON.stringify({ message: "Sudah kami periksa, coba lagi ya." }) });
@@ -483,5 +482,26 @@ test("access gating is always enforced: expired account is read-only (history op
     assert.equal((await transcribeGet(new Request("http://localhost/api/v1/transcribe", { headers: { cookie: expiredCookie } }))).status, 200);
   } finally {
     delete process.env.ACCESS_ENFORCEMENT_ENABLED;
+  }
+});
+
+test("admin email endpoints reject anonymous, customer, and analyst sessions without leaking email", async () => {
+  const routes: [never, string][] = [
+    [usersGet as never, "/api/admin/users?q=baru"],
+    [userGet as never, `/api/admin/users/${newUserUserId}`],
+    [vouchersGet as never, "/api/admin/vouchers"],
+    [referralsGet as never, "/api/admin/referrals"],
+    [supportGet as never, "/api/admin/support"],
+    [adminPaymentsGet as never, "/api/admin/payments"],
+  ];
+  const freshAnalystCookie = await adminLoginCookie("analyst.admin", "password-analyst-123");
+  for (const [route, url] of routes) {
+    for (const [cookie, expected] of [["", 401], [legacyCookie, 401], [newUserCookie, 401], [analystCookie, 401], [freshAnalystCookie, 403]] as const) {
+      const res = await callAdmin(route, cookie, url);
+      assert.equal(res.status, expected, `${url} with cookie ${cookie ? "non-admin" : "empty"}`);
+      assert.ok(!JSON.stringify(res.data).includes("baru@warung.id"), `${url} does not leak email on rejection`);
+    }
+    const ok = await callAdmin(route, superCookie, url);
+    assert.equal(ok.status, 200, `super admin allowed for ${url}`);
   }
 });

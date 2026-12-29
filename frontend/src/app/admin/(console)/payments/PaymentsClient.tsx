@@ -10,7 +10,7 @@ type PaymentItem = {
   storeId: string;
   userId: string;
   userName: string;
-  emailMasked: string;
+  email: string;
   phoneMasked: string;
   storeName: string;
   isDemo: boolean;
@@ -79,7 +79,7 @@ function PaymentCard({ item, onProof, onApprove, onReject }: {
       <div className="pay-card-head">
         <div style={{ minWidth: 0 }}>
           <div className="pay-store">{item.storeName} {item.isDemo && <span className="adm-badge demo">Demo</span>}</div>
-          <div className="small muted">{item.userName} · {item.emailMasked}{item.phoneMasked ? ` · ${item.phoneMasked}` : ""}</div>
+          <div className="small muted">{item.userName} · {item.email}{item.phoneMasked ? ` · ${item.phoneMasked}` : ""}</div>
         </div>
         <span className={`adm-badge ${badge.tone}`}>{badge.label}</span>
       </div>

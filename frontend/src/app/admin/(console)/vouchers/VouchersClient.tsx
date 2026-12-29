@@ -6,12 +6,12 @@ type Voucher = {
   validFrom: string; validUntil: string; createdAt: string; updatedAt: string; updatedBy: string;
 };
 type Redemption = {
-  id: string; voucherId: string; code: string; storeId: string; storeName: string; emailMasked: string; phoneMasked: string;
+  id: string; voucherId: string; code: string; storeId: string; storeName: string; email: string; phoneMasked: string;
   redeemedAt: string; startsAt: string; endsAt: string; remainingDays: number; status: string; cancelReason: string;
 };
 type Referral = {
-  id: string; referrerStoreName: string; referrerEmailMasked: string; referrerPhoneMasked: string;
-  referredStoreName: string; referredEmailMasked: string; referredPhoneMasked: string;
+  id: string; referrerStoreName: string; referrerEmail: string; referrerPhoneMasked: string;
+  referredStoreName: string; referredEmail: string; referredPhoneMasked: string;
   status: string; rewardDays: number; rewardEndsAt: string; rewardRemainingDays: number;
   createdAt: string; rewardedAt: string; cancelledAt: string; cancelReason: string;
 };
@@ -241,7 +241,7 @@ export function VouchersClient() {
                     <tr key={r.id}>
                       <td data-label="Kode">{r.code}</td>
                       <td data-label="Nama toko"><b>{r.storeName}</b></td>
-                      <td data-label="Email">{r.emailMasked || "–"}</td>
+                      <td data-label="Email">{r.email || "–"}</td>
                       <td className="nowrap" data-label="No. HP">{r.phoneMasked || "–"}</td>
                       <td className="nowrap" data-label="Mulai">{fmt(r.startsAt)}</td>
                       <td className="nowrap" data-label="Habis">{fmt(r.endsAt)}</td>
@@ -260,7 +260,7 @@ export function VouchersClient() {
                     <span className="adm-mcard-title">{r.storeName}</span>
                     <span className={`adm-badge ${r.status === "active" ? "ok" : r.status === "expired" ? "warn" : "bad"}`}>{REDEEM_STATUS_LABEL[r.status] ?? r.status}</span>
                   </div>
-                  <div className="adm-mcard-sub">{[r.emailMasked, r.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
+                  <div className="adm-mcard-sub">{[r.email, r.phoneMasked].filter(Boolean).join(" · ") || "–"}</div>
                   <div className="adm-mcard-line">Kode {r.code} · sisa {r.status === "active" ? r.remainingDays : 0} hari</div>
                   <div className="adm-mcard-line">Mulai {fmtShort(r.startsAt)} · habis {fmtShort(r.endsAt)}</div>
                   {r.cancelReason && <div className="adm-mcard-reason">{r.cancelReason}</div>}
@@ -298,8 +298,8 @@ export function VouchersClient() {
                 <tbody>
                   {referrals.map((r) => (
                     <tr key={r.id}>
-                      <td data-label="Pengajak"><b>{r.referrerStoreName}</b><div className="small muted">{r.referrerEmailMasked} · {r.referrerPhoneMasked}</div></td>
-                      <td data-label="Diajak"><b>{r.referredStoreName}</b><div className="small muted">{r.referredEmailMasked} · {r.referredPhoneMasked}</div></td>
+                      <td data-label="Pengajak"><b>{r.referrerStoreName}</b><div className="small muted">{r.referrerEmail} · {r.referrerPhoneMasked}</div></td>
+                      <td data-label="Diajak"><b>{r.referredStoreName}</b><div className="small muted">{r.referredEmail} · {r.referredPhoneMasked}</div></td>
                       <td data-label="Status">
                         <span className={`adm-badge ${r.status === "rewarded" ? "ok" : r.status === "pending" ? "warn" : "bad"}`}>{REFERRAL_STATUS_LABEL[r.status] ?? r.status}</span>
                         {r.status === "rewarded" && <div className="small muted" style={{ marginTop: 4 }}>+{r.rewardDays} hari · sisa {r.rewardRemainingDays} hari</div>}
@@ -325,8 +325,8 @@ export function VouchersClient() {
                     <span className="adm-mcard-title">{r.referrerStoreName} → {r.referredStoreName}</span>
                     <span className={`adm-badge ${r.status === "rewarded" ? "ok" : r.status === "pending" ? "warn" : "bad"}`}>{REFERRAL_STATUS_LABEL[r.status] ?? r.status}</span>
                   </div>
-                  <div className="adm-mcard-sub">Pengajak: {r.referrerEmailMasked} · {r.referrerPhoneMasked}</div>
-                  <div className="adm-mcard-sub">Diajak: {r.referredEmailMasked} · {r.referredPhoneMasked}</div>
+                  <div className="adm-mcard-sub">Pengajak: {r.referrerEmail} · {r.referrerPhoneMasked}</div>
+                  <div className="adm-mcard-sub">Diajak: {r.referredEmail} · {r.referredPhoneMasked}</div>
                   <div className="adm-mcard-line">{r.status === "rewarded" ? `Hadiah +${r.rewardDays} hari · sisa ${r.rewardRemainingDays} hari` : r.status === "pending" ? "Hadiah menunggu pembelian pertama diaktifkan admin" : "Hadiah dibatalkan"} · {fmtShort(r.createdAt)}</div>
                   {r.cancelReason && <div className="adm-mcard-reason">Alasan: {r.cancelReason}</div>}
                   {r.status !== "cancelled" && (
