@@ -72,7 +72,7 @@ export default function Transactions() {
       <header className="wd-card wd-head">
         <div><h1>Transaksi</h1><p>Cari, saring, dan cek setiap catatan penjualan & pengeluaran</p></div>
       </header>
-      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b> — transaksi simulasi. Mulai catat penjualan di aplikasi, nanti tabel ini berisi data warungmu.</p>}
+      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b>: transaksi simulasi. Mulai catat penjualan di aplikasi, nanti tabel ini berisi data warungmu.</p>}
 
       <section className="wd-card wd-filters" aria-label="Filter transaksi">
         <label className="wd-search"><Icon name="search" size={18} /><input type="search" placeholder="Cari menu, ID, catatan…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari transaksi" /></label>
@@ -95,7 +95,7 @@ export default function Transactions() {
         }}>
           <option value="">Semua tanggal</option><option value="today">Hari ini</option><option value="7">7 hari terakhir</option><option value="30">30 hari terakhir</option>
           {f.date && f.date !== today && <option value="day">{f.date}</option>}
-          {f.from && <option value="range">{f.from} – {f.to || "…"}</option>}
+          {f.from && <option value="range">{f.from} sampai {f.to || "…"}</option>}
         </select>
         <label className="wd-date"><span>Dari</span><input type="date" value={f.from || f.date} onChange={(e) => setParams({ from: e.target.value, to: f.to || f.date || e.target.value })} /></label>
         <label className="wd-date"><span>Sampai</span><input type="date" value={f.to || f.date} onChange={(e) => setParams({ to: e.target.value, from: f.from || f.date || e.target.value })} /></label>
@@ -114,7 +114,7 @@ export default function Transactions() {
                   <td className="mono">{shortId(t.id)}</td>
                   <td><span className={`wd-type ${t.type}`}>{TYPE_LABEL[t.type]}</span></td>
                   <td className="items">{t.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</td>
-                  <td>{t.paymentMethod === "qris" ? "QRIS" : t.paymentMethod === "tunai" ? "Tunai" : "—"}</td>
+                  <td>{t.paymentMethod === "qris" ? "QRIS" : t.paymentMethod === "tunai" ? "Tunai" : "Tidak dicatat"}</td>
                   <td>{SOURCE_LABEL[t.source]}</td>
                   <td><span className={`wd-status ${statusOf(t) === "pending" ? "wait" : statusOf(t) === "discarded" ? "off" : "done"}`}>{STATUS_LABEL[statusOf(t)]}</span></td>
                   <td className="num">{rupiah(t.total)}</td>

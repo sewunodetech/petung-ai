@@ -235,7 +235,7 @@ export function InstallAppButton({
                   </li>
                   <li>
                     <span className={s.modalStepNum}>3</span>
-                    <span>Ketuk <strong>Tambah</strong> — Sebut AI langsung siap dibuka satu ketukan seperti aplikasi biasa.</span>
+                    <span>Ketuk <strong>Tambah</strong>. Sebut AI langsung siap dibuka satu ketukan seperti aplikasi biasa.</span>
                   </li>
                 </ol>
               </>

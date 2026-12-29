@@ -187,7 +187,7 @@ export default function CloseDay() {
         <div>
           <span className="eyebrow">{draft.ready ? "Draf siap" : "Review lebih awal"}</span>
           <h2>{tanggal(interval.start.toISOString())}</h2>
-          <p>{profile.openingTime}–{profile.closingTime}{!draft.ready ? " · Hari usaha masih berjalan" : " · Siap diperiksa"}</p>
+          <p>{profile.openingTime} sampai {profile.closingTime}{!draft.ready ? " · Hari usaha masih berjalan" : " · Siap diperiksa"}</p>
         </div>
         <span className="status-dot" aria-hidden />
       </section>

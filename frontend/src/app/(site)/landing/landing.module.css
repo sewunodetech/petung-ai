@@ -288,7 +288,7 @@
   margin-bottom: 14px;
 }
 
-.heroTitle {
+.page .heroTitle {
   font-size: clamp(30px, 4.6vw, 52px);
   line-height: 1.1;
   font-weight: 500;
@@ -783,13 +783,12 @@
 }
 
 .bentoHeadRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 20px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
   margin-bottom: 22px;
   padding: 0 4px;
+  text-align: center;
 }
 
 .bentoHeadRow h2 {
@@ -1034,10 +1033,12 @@
 /* ---------- 5. "Kenapa Pilih Sebut AI?" 3x2 Soft-Grey Bento Grid ---------- */
 .whyHead {
   display: grid;
+  justify-items: center;
   gap: 10px;
-  margin-bottom: 24px;
+  margin: 0 auto 24px;
   padding: 0 4px;
   max-width: 680px;
+  text-align: center;
 }
 
 .whyHead h2 {

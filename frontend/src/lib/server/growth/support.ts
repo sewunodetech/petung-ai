@@ -46,7 +46,7 @@ function cleanSubject(value: unknown): string {
 function cleanMessage(value: unknown, field = "Pesan"): string {
   if (typeof value !== "string") throw new ApiError(400, `${field} wajib diisi`);
   const message = value.trim();
-  if (message.length < 5 || message.length > 2000) throw new ApiError(400, `${field} harus 5–2000 karakter`);
+  if (message.length < 5 || message.length > 2000) throw new ApiError(400, `${field} harus 5 sampai 2000 karakter`);
   return message;
 }
 

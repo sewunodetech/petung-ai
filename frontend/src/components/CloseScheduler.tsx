@@ -174,7 +174,7 @@ export function CloseScheduler() {
 
             {summary.pendingReviewCount > 0 && (
               <div className="warning-box">
-                Ada {summary.pendingReviewCount} catatan suara belum dicek — rapikan dulu sebelum konfirmasi tutup.
+                Ada {summary.pendingReviewCount} catatan suara belum dicek. Rapikan dulu sebelum konfirmasi tutup.
               </div>
             )}
           </>

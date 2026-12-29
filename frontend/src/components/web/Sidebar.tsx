@@ -51,7 +51,7 @@ function useStores() {
   return { stores: list, active, ready: activeId !== null };
 }
 
-const sub = (s: Store) => [s.city, `${s.openingTime}–${s.closingTime}`].filter(Boolean).join(" · ");
+const sub = (s: Store) => [s.city, `${s.openingTime} sampai ${s.closingTime}`].filter(Boolean).join(" · ");
 const initialOf = (name: string) => name.trim().slice(0, 1).toUpperCase() || "W";
 const SEARCH_FROM = 4;
 

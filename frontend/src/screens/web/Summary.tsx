@@ -49,7 +49,7 @@ export default function Summary() {
 
   if (loading) return <div className="wd-card skeleton" aria-label="Memuat" style={{ minHeight: 400 }} />;
   const range = `from=${localDateKey(period.from)}&to=${localDateKey(addDays(period.to, -1))}`;
-  const label = `${period.from.toLocaleDateString("id-ID", { day: "numeric", month: "short" })} – ${addDays(period.to, -1).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}`;
+  const label = `${period.from.toLocaleDateString("id-ID", { day: "numeric", month: "short" })} sampai ${addDays(period.to, -1).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}`;
   const margin = cur.revenue ? (cur.profit / cur.revenue) * 100 : 0;
   const rows: { label: string; value: number; href: string; neg?: boolean }[] = [
     { label: "Omzet penjualan", value: cur.revenue, href: `/transaksi?${range}&type=sale` },
@@ -66,7 +66,7 @@ export default function Summary() {
           {(Object.keys(PRESETS) as P[]).map((p) => <button key={p} className={key === p ? "on" : ""} aria-pressed={key === p} onClick={() => router.replace(`?p=${p}`, { scroll: false })}>{PRESETS[p]}</button>)}
         </div>
       </header>
-      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b> — angka simulasi. <Link href="/bantuan#data-contoh">Kenapa?</Link></p>}
+      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b>: angka simulasi. <Link href="/bantuan#data-contoh">Kenapa?</Link></p>}
 
       <section className="wd-kpis">
         {[

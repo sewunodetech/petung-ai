@@ -163,7 +163,7 @@ export async function getQrisImage(): Promise<{ bytes: Uint8Array; mime: string 
 export function normalizeWaNumber(raw: unknown): string {
   let digits = String(raw ?? "").replace(/\D+/g, "");
   if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
-  if (!/^\d{8,15}$/.test(digits)) throw new ApiError(400, "Nomor WhatsApp admin harus 8–15 digit (contoh 6285745406075).");
+  if (!/^\d{8,15}$/.test(digits)) throw new ApiError(400, "Nomor WhatsApp admin harus 8 sampai 15 digit (contoh 6285745406075).");
   return digits;
 }
 
@@ -180,11 +180,11 @@ export async function updatePaymentConfig(raw: unknown, actor: string): Promise<
   const body = object(raw);
   fields(body, ["name", "price", "days", "features", "waNumber"]);
   const name = String(body.name ?? "").trim();
-  if (name.length < 2 || name.length > 60) throw new ApiError(400, "Nama paket harus 2–60 karakter.");
+  if (name.length < 2 || name.length > 60) throw new ApiError(400, "Nama paket harus 2 sampai 60 karakter.");
   const price = Number(body.price);
-  if (!Number.isInteger(price) || price < 1000 || price > 100_000_000) throw new ApiError(400, "Harga paket harus Rp1.000–Rp100.000.000.");
+  if (!Number.isInteger(price) || price < 1000 || price > 100_000_000) throw new ApiError(400, "Harga paket harus Rp1.000 sampai Rp100.000.000.");
   const days = Number(body.days);
-  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ApiError(400, "Lama akses paket harus 1–365 hari.");
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ApiError(400, "Lama akses paket harus 1 sampai 365 hari.");
   const features = normalizeFeatures(body.features);
   const waNumber = normalizeWaNumber(body.waNumber);
   const now = new Date().toISOString();
@@ -323,7 +323,7 @@ export async function submitPayment(ctx: StoreContext, request: Request): Promis
     throw new ApiError(400, "Form unggah bukti bayar tidak valid.");
   }
   const senderName = String(form.get("senderName") ?? "").trim();
-  if (senderName.length < 2 || senderName.length > 80) throw new ApiError(400, "Nama pengirim wajib diisi (2–80 karakter).");
+  if (senderName.length < 2 || senderName.length > 80) throw new ApiError(400, "Nama pengirim wajib diisi (2 sampai 80 karakter).");
   const paidAt = parsePaidAt(form.get("paidAt"));
   const proof = form.get("proof");
   if (!proof || typeof proof === "string") throw new ApiError(400, "Pilih foto bukti bayar terlebih dahulu.");

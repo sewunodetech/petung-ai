@@ -22,7 +22,7 @@ export function PaymentDonut({ payment, size = 150 }: { payment: { tunai: number
           offset -= pct;
           return el;
         })}
-        <text x="21" y="20" textAnchor="middle" className="donut-big">{total ? `${Math.round((payment.qris / total) * 100)}%` : "–"}</text>
+        <text x="21" y="20" textAnchor="middle" className="donut-big">{total ? `${Math.round((payment.qris / total) * 100)}%` : "0%"}</text>
         <text x="21" y="25.5" textAnchor="middle" className="donut-small">QRIS</text>
       </svg>
       <ul className="donut-legend">

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 type SupportMessage = { id: number; sender: "user" | "admin"; body: string; createdAt: string };
 type Ticket = { id: string; subject: string; status: "new" | "in_progress" | "done"; createdAt: string; updatedAt: string; messages: SupportMessage[] };
 
-const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
+const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Belum ada";
 const SUPPORT_LABEL: Record<string, string> = { new: "Baru", in_progress: "Diproses", done: "Selesai" };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

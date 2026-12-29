@@ -38,7 +38,7 @@ const STATUS_TONE: Record<PaymentSubmission["status"], string> = {
 };
 const fmtDate = (iso: string | null | undefined) => iso
   ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
-  : "–";
+  : "Belum ada";
 const rupiah = (amount: number) => `Rp${Math.round(amount).toLocaleString("id-ID")}`;
 
 async function copyText(text: string): Promise<boolean> {

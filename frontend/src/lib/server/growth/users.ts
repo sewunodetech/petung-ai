@@ -154,7 +154,7 @@ export async function getAccountAdmin(userId: string): Promise<AdminAccountRow &
 
 export async function extendAccountAccess(userId: string, rawDays: unknown, rawReason: unknown, actor: string) {
   const days = Number(rawDays);
-  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ApiError(400, "Perpanjangan harus 1–365 hari");
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ApiError(400, "Perpanjangan harus 1 sampai 365 hari");
   const reason = String(rawReason ?? "").trim();
   if (reason.length < 3) throw new ApiError(400, "Alasan perpanjangan wajib diisi (minimal 3 karakter)");
   const { ctx } = await accountContext(userId);

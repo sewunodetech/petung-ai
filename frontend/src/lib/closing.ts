@@ -257,7 +257,7 @@ export function summarizeClosingDay(
 export function buildClosingWhatsAppRecap(summary: ClosingDaySummary): string {
   const lines = [
     `*Rekap Tutup Hari · ${summary.storeName}*`,
-    `Tanggal usaha: ${summary.businessDate} (${summary.openingTime}–${summary.closingTime})`,
+    `Tanggal usaha: ${summary.businessDate} (${summary.openingTime} sampai ${summary.closingTime})`,
     "",
     `Omzet: ${rupiah(summary.revenue)} (${summary.saleCount} penjualan)`,
     `Belanja modal: ${rupiah(summary.belanjaModal)}`,

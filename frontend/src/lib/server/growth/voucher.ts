@@ -49,9 +49,9 @@ function voucherInput(raw: unknown) {
   const body = object(raw);
   fields(body, ["code", "days", "active", "maxUses", "validFrom", "validUntil"]);
   const code = normalizeCode(body.code);
-  if (!isValidCode(code)) throw new ApiError(400, "Kode voucher harus 2–64 karakter huruf/angka/tanda hubung/garis bawah");
+  if (!isValidCode(code)) throw new ApiError(400, "Kode voucher harus 2 sampai 64 karakter huruf/angka/tanda hubung/garis bawah");
   const days = Number(body.days);
-  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ApiError(400, "Lama hari harus 1–365");
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ApiError(400, "Lama hari harus 1 sampai 365");
   const maxUses = body.maxUses === null || body.maxUses === undefined || body.maxUses === "" ? null : Number(body.maxUses);
   if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) throw new ApiError(400, "Batas pemakaian minimal 1 atau kosong");
   const validFrom = normalizeBoundary(body.validFrom, "start");

@@ -968,7 +968,7 @@ export default function Owner() {
                 <div style={{ minWidth: 0 }}>
                   <div className="small bold">Mode bising / musik</div>
                   <div className="small muted">
-                    {noisyMode ? "Aktif — suara jauh & musik diredam" : "Matikan penguat suara jauh"}
+                    {noisyMode ? "Aktif: suara jauh & musik diredam" : "Matikan penguat suara jauh"}
                   </div>
                 </div>
               </div>

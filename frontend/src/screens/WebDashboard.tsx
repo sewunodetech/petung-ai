@@ -140,7 +140,7 @@ export default function WebDashboard() {
         </div>
       </header>
 
-      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b> — angka simulasi untuk warung ini. Mulai catat penjualan, nanti terisi data warungmu.</p>}
+      {isDemo && <p className="wd-demo" role="status"><b>Data contoh</b>: angka simulasi untuk warung ini. Mulai catat penjualan, nanti terisi data warungmu.</p>}
 
       <section id="ringkasan" className="wd-kpis">
         {kpis.map((k) => (

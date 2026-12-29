@@ -14,7 +14,7 @@ type ReferralItem = { id: string; referredName: string; status: "pending" | "rew
 type Referral = { code: string; path: string; inviteDays: number; rewardDaysDefault: number; items: ReferralItem[]; pendingCount: number; rewardedCount: number };
 type Overview = { access: Access; voucher: VoucherInfo; referral: Referral; paymentsOpen?: boolean };
 
-const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
+const fmtDate = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Belum ada";
 const REF_LABEL: Record<string, string> = { pending: "Menunggu pembelian pertama teman", rewarded: "Hadiah masuk", cancelled: "Dibatalkan" };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -78,7 +78,7 @@ export function AccessPanel() {
 
   const access = data?.access;
   const accessTone = !access ? "none" : access.status === "exempt" || access.status === "active" ? "ok" : access.status === "expired" ? "warn" : "none";
-  const accessTitle = !access ? "–"
+  const accessTitle = !access ? "Belum tersedia"
     : access.status === "exempt" ? "Akun lama · akses tidak dikunci"
       : access.status === "active" ? `Aktif · sisa ${access.remainingDays ?? 0} hari`
         : access.status === "expired" ? "Masa gratis habis · sisa 0 hari" : "Belum ada akses gratis";

@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Sebut AI · Pembukuan warung cukup diucapkan",
     description:
-      "Cukup sebut pesanan saat melayani pembeli — catatan jualan, foto nota belanja, dan laporan laba warung langsung rapi.",
+      "Cukup sebut pesanan saat melayani pembeli. Catatan jualan, foto nota belanja, dan laporan laba warung langsung rapi.",
     url: "https://sebut.id",
     siteName: "Sebut AI",
     locale: "id_ID",
@@ -56,7 +56,7 @@ const FAQ = [
     a: "Tetap bisa. Sebut menyaring bunyi kendaraan dan obrolan ringan. Jika ada ucapan yang kurang jelas, transaksi ditahan dengan tanda “Perlu dicek” dan tidak langsung masuk hitungan laporan sampai kamu konfirmasi.",
   },
   {
-    q: "Usaha saya bukan warung nasi padang — apakah tetap cocok?",
+    q: "Usaha saya bukan warung nasi padang. Apakah tetap cocok?",
     a: "Cocok. Kamu bebas mengatur daftar menu atau produk, harga, kategori, dan alias sebutan sendiri di Pengaturan. Tersedia juga template awal untuk warung makan, angkringan, dan kedai kopi.",
   },
   {
@@ -105,7 +105,7 @@ export default async function Landing() {
       {/* 1. Clean Top Navbar */}
       <header className={s.navWrap}>
         <div className={s.nav}>
-          <a href="#top" className={s.brandLink} aria-label="Sebut AI — ke bagian atas">
+          <a href="#top" className={s.brandLink} aria-label="Sebut AI, ke bagian atas">
             <BrandLockup className={s.navBrand} />
           </a>
 
@@ -138,7 +138,7 @@ export default async function Landing() {
             <span className={s.heroTitleStrong}>Pembukuan Langsung Rapi</span>
           </h1>
           <p className={s.heroLead}>
-            Ucapkan pesanan saat jam ramai atau foto nota belanja pasar — Sebut AI otomatis mencatat transaksi tunai &amp; QRIS hingga laporan laba harian warungmu.
+            Ucapkan pesanan saat jam ramai atau foto nota belanja pasar. Sebut AI otomatis mencatat transaksi tunai &amp; QRIS hingga laporan laba harian warungmu.
           </p>
 
           <div className={s.heroActions}>
@@ -169,7 +169,7 @@ export default async function Landing() {
                 <div className={s.bentoCardCopy}>
                   <h3>Kasir Suara</h3>
                   <p>
-                    Sebut pesanan seperti biasa — Sebut otomatis memilih menu, menghitung total, dan siap dicatat sebagai tunai atau QRIS.
+                    Sebut pesanan seperti biasa: Sebut otomatis memilih menu, menghitung total, dan siap dicatat sebagai tunai atau QRIS.
                   </p>
                 </div>
 
@@ -225,7 +225,7 @@ export default async function Landing() {
                 <div className={s.bentoCardCopy}>
                   <h3>Laporan Laba &amp; Tutup Hari</h3>
                   <p>
-                    Pendapatan, belanja modal, operasional, laba bersih, serta pisahan Tunai &amp; QRIS langsung rapi — bisa kirim ke WhatsApp atau Excel.
+                    Pendapatan, belanja modal, operasional, laba bersih, serta pisahan Tunai &amp; QRIS langsung rapi. Bisa kirim ke WhatsApp atau Excel.
                   </p>
                 </div>
 
@@ -299,7 +299,7 @@ export default async function Landing() {
             <div className={s.whyHead}>
               <h2>Kenapa Pilih Sebut AI?</h2>
               <p>
-                Sebut AI bukan sekadar aplikasi kasir biasa — dirancang dari meja kasir warung sungguhan agar tetap cepat saat jam sibuk, rapi saat tutup hari, dan ringan dipakai di HP.
+                Sebut AI bukan sekadar aplikasi kasir biasa. Dirancang dari meja kasir warung sungguhan agar tetap cepat saat jam sibuk, rapi saat tutup hari, dan ringan dipakai di HP.
               </p>
             </div>
 
@@ -458,7 +458,7 @@ export default async function Landing() {
             <div className={s.centerHead}>
               <span className={s.umkmEyebrow} style={{ marginBottom: 0 }}>Harga Jelas &amp; Fleksibel</span>
               <h2>Mulai dari coba gratis {trialFull}</h2>
-              <p>Pilih paket sesuai skala usahamu — dari satu warung harian hingga banyak cabang.</p>
+              <p>Pilih paket sesuai skala usahamu, dari satu warung harian hingga banyak cabang.</p>
             </div>
 
             <div className={s.pricingThreeGrid}>
@@ -568,7 +568,7 @@ export default async function Landing() {
           <div className={s.finalBanner}>
             <h2>Besok jam makan siang, coba catat cukup pakai suara.</h2>
             <p>
-              {trialLine} Pasang langsung ke layar utama HP atau buka lewat browser — lima menit langsung siap dipakai.
+              {trialLine} Pasang langsung ke layar utama HP atau buka lewat browser. Lima menit langsung siap dipakai.
             </p>
             <div className={s.finalActions}>
               <InstallAppButton appHref={mainAppHref} variant="primary" />

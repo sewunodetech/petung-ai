@@ -144,7 +144,7 @@ export function OnboardingGate() {
                   <input id="closing-time" className="field" type="time" value={profile.closingTime} onChange={(event) => setProfile({ ...profile, closingTime: event.target.value })} />
                 </div>
               </div>
-              <p className="small muted onboarding-hint">Boleh melewati tengah malam, misalnya 18.00–02.00.</p>
+              <p className="small muted onboarding-hint">Boleh melewati tengah malam, misalnya 18.00 sampai 02.00.</p>
             </fieldset>
             <div className="stack" style={{ gap: 8 }}>
               <button className="btn btn-primary btn-block" type="submit">Simpan & buka Kasir</button>

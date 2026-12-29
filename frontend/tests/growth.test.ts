@@ -313,7 +313,7 @@ test("admin extend/revoke access and masked user list; access gating is always e
   const revoked = await access.getAccessState(ctx);
   assert.equal(revoked.active, false);
   assert.equal(revoked.revokeReason, "penyalahgunaan");
-  await assert.rejects(users.extendAccountAccess(ctx.userId, 0, "x", admin), /1–365/i);
+  await assert.rejects(users.extendAccountAccess(ctx.userId, 0, "x", admin), /1 sampai 365/i);
   await assert.rejects(users.revokeAccountAccess(ctx.userId, "", admin), /minimal 3/i);
 
   // Admin list/search uses full email and masked phone.
@@ -341,7 +341,7 @@ test("admin extend/revoke access and masked user list; access gating is always e
 
 test("support tickets: user sends, admin sees full email and masked phone, replies and changes status", async () => {
   const { ctx, email } = await account("SupportUser", "support.user@warung.id");
-  await assert.rejects(support.createSupportTicket(ctx, { subject: "x", message: "abc" }), /5–2000/i);
+  await assert.rejects(support.createSupportTicket(ctx, { subject: "x", message: "abc" }), /5 sampai 2000/i);
   const ticket = await support.createSupportTicket(ctx, { subject: "Tidak bisa simpan", message: "Muncul pesan gagal saat simpan transaksi." });
   assert.equal(ticket.status, "new");
   let mine = await support.listSupportTicketsForUser(ctx);

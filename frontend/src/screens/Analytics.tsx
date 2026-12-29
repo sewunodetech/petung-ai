@@ -103,7 +103,7 @@ export default function Analytics() {
     <div className="ana">
       {useDemo && (
         <div className="ana-demo" role="status">
-          <b>Data contoh</b> — angka di bawah adalah simulasi warung nasi padang, bukan data warungmu.
+          <b>Data contoh</b>: angka di bawah adalah simulasi warung nasi padang, bukan data warungmu.
           {real && realSales > 0 ? ` Data asli baru ${realSales} penjualan di periode ini.` : " Mulai catat penjualan, nanti laporan ini terisi sendiri."}
         </div>
       )}
@@ -198,7 +198,7 @@ export default function Analytics() {
             </div>
           ))}
         </div>
-        {peak?.c ? <p className="small"><b>Paling ramai jam {peak.h}.00–{peak.h + 1}.00</b> · {Math.round(peak.c / days)} transaksi per hari. Siapkan lauk sebelum jam ini.</p> : null}
+        {peak?.c ? <p className="small"><b>Paling ramai jam {peak.h}.00 sampai {peak.h + 1}.00</b> · {Math.round(peak.c / days)} transaksi per hari. Siapkan lauk sebelum jam ini.</p> : null}
       </section>
 
       <section id="bayar" className="card">
@@ -230,7 +230,7 @@ export default function Analytics() {
                   <td><b>{jam(t.at)}</b><br /><span className="small muted">{new Date(t.at).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}</span></td>
                   <td><span className={`tag ${TYPE_TAG[t.type]}`}>{TYPE_LABEL[t.type]}</span><br /><span className="small muted">{SOURCE_LABEL[t.source]}</span></td>
                   <td className="ana-items">{t.items.map((it) => `${it.qty} ${it.name}`).join(", ")}</td>
-                  <td>{t.paymentMethod === "qris" ? "QRIS" : t.paymentMethod === "tunai" ? "Tunai" : "–"}</td>
+                  <td>{t.paymentMethod === "qris" ? "QRIS" : t.paymentMethod === "tunai" ? "Tunai" : "Tidak dicatat"}</td>
                   <td className="num"><b>{rupiah(t.total)}</b></td>
                 </tr>
               ))}
