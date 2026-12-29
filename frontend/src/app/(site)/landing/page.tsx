@@ -505,7 +505,6 @@ export default async function Landing() {
                       </div>
                       <span className={s.promoLabel}>{promo.label}</span>
                       <p className={s.promoNote}>{promo.note}</p>
-                      <p className={s.promoSlots}>Sisa {promo.remaining} dari {promo.quota} slot</p>
                     </div>
                   ) : (
                     <p className={`${s.planPrice} ${s.num}`}>

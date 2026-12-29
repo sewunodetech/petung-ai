@@ -19,6 +19,26 @@ export interface PaymentPromoState {
   note: string;
 }
 
+export interface PaymentPromoPublic {
+  active: boolean;
+  regularPrice: number;
+  discountedPrice: number;
+  price: number;
+  label: string;
+  note: string;
+}
+
+export function toPublicPaymentPromo(state: PaymentPromoState): PaymentPromoPublic {
+  return {
+    active: state.active,
+    regularPrice: state.regularPrice,
+    discountedPrice: state.discountedPrice,
+    price: state.price,
+    label: state.label,
+    note: state.note,
+  };
+}
+
 export function promoRupiah(value: number): string {
   return `Rp${Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
 }

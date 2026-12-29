@@ -13,7 +13,7 @@ import { adminDatabase } from "../admin/db";
 import { MAX_PROOF_BYTES, sanitizeImage, sha256Hex } from "../payment-image";
 import { rewardReferralForFirstPurchaseInTx } from "./referral";
 import { DAY_MS, maskPhone, newId } from "./util";
-import { buildPaymentPromoState, FIRST_PAYMENT_PROMO, type PaymentPromoState } from "../../payment-promo";
+import { buildPaymentPromoState, FIRST_PAYMENT_PROMO, toPublicPaymentPromo, type PaymentPromoPublic, type PaymentPromoState } from "../../payment-promo";
 
 export const PAYMENTS_SOON_MESSAGE = "Paket berbayar segera dibuka";
 
@@ -151,10 +151,9 @@ export async function getPublicPaymentConfig(): Promise<PaymentConfigPublic> {
 
 async function countPromoSlotsUsed(executor: SqlExecutor): Promise<number> {
   const res = await executor.execute({
-    sql: `SELECT COUNT(DISTINCT ps.store_id) AS n
-          FROM payment_submissions ps
-          LEFT JOIN stores s ON s.id = ps.store_id
-          WHERE ps.promo_code <> '' AND ps.status IN ('pending','approved') AND COALESCE(s.is_demo,0)=0`,
+    sql: `SELECT COUNT(DISTINCT store_id) AS n
+          FROM payment_submissions
+          WHERE promo_code <> '' AND status IN ('pending','approved')`,
     args: [],
   });
   return Number(res.rows[0]?.n ?? 0);
@@ -162,16 +161,12 @@ async function countPromoSlotsUsed(executor: SqlExecutor): Promise<number> {
 
 async function eligibleForFirstPaymentPromo(executor: SqlExecutor, storeId: string): Promise<boolean> {
   const res = await executor.execute({
-    sql: `SELECT
-            COALESCE((SELECT is_demo FROM stores WHERE id=? LIMIT 1), 0) AS is_demo,
-            CASE WHEN EXISTS (SELECT 1 FROM payment_submissions WHERE store_id=? AND status='approved')
+    sql: `SELECT CASE WHEN EXISTS (SELECT 1 FROM payment_submissions WHERE store_id=? AND status='approved')
               OR EXISTS (SELECT 1 FROM access_grants WHERE store_id=? AND kind='payment')
               THEN 1 ELSE 0 END AS paid`,
-    args: [storeId, storeId, storeId],
+    args: [storeId, storeId],
   });
-  const row = res.rows[0];
-  if (!row) return true;
-  return Number(row.is_demo) !== 1 && Number(row.paid) !== 1;
+  return Number(res.rows[0]?.paid ?? 0) !== 1;
 }
 
 async function resolvePromoState(executor: SqlExecutor, config: ConfigRow, storeId?: string): Promise<PaymentPromoState> {
@@ -180,13 +175,13 @@ async function resolvePromoState(executor: SqlExecutor, config: ConfigRow, store
   return buildPaymentPromoState({ basePrice: config.price, used, eligible });
 }
 
-export async function getPublicPaymentPromoState(): Promise<PaymentPromoState> {
+export async function getPublicPaymentPromoState(): Promise<PaymentPromoPublic> {
   try {
     const db = await growthDatabase();
     const config = await readConfigRow(db);
-    return await resolvePromoState(db, config);
+    return toPublicPaymentPromo(await resolvePromoState(db, config));
   } catch {
-    return buildPaymentPromoState({ basePrice: DEFAULT_PAYMENT_CONFIG.price, used: FIRST_PAYMENT_PROMO.quota, eligible: false });
+    return toPublicPaymentPromo(buildPaymentPromoState({ basePrice: DEFAULT_PAYMENT_CONFIG.price, used: FIRST_PAYMENT_PROMO.quota, eligible: false }));
   }
 }
 
@@ -339,7 +334,7 @@ export async function getUserPayments(ctx: StoreContext) {
   });
   const history = res.rows.map((raw) => rowToUser(raw as unknown as Row, config, profile));
   const pending = history.find((item) => item.status === "pending") ?? null;
-  const promo = await resolvePromoState(db, config, ctx.storeId);
+  const promo = toPublicPaymentPromo(await resolvePromoState(db, config, ctx.storeId));
   return {
     paymentsOpen: await isPaymentAdminReady(),
     config: publicConfig(config),

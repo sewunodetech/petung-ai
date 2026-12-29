@@ -1501,12 +1501,6 @@
   color: var(--ink-body);
 }
 
-.promoSlots {
-  margin: 4px 0 0 !important;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--coral-text);
-}
 
 .planPriceCustom {
   font-size: 24px;

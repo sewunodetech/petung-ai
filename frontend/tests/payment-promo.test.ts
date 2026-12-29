@@ -38,8 +38,8 @@ async function makeStore(label: string): Promise<StoreContext> {
   const db = await database();
   const now = new Date().toISOString();
   await db.execute({
-    sql: `INSERT OR IGNORE INTO stores(id,user_id,name,city,opening_time,closing_time,created_at,is_demo)
-          VALUES (?,?,?,?,?,?,?,0)`,
+    sql: `INSERT OR IGNORE INTO stores(id,user_id,name,city,opening_time,closing_time,created_at)
+          VALUES (?,?,?,?,?,?,?)`,
     args: [storeId, userId, `Warung ${label}`, "", "07:00", "21:00", now],
   });
   return { storeId, userId };
@@ -80,10 +80,11 @@ after(async () => {
 test("slot ke-10 masih diskon, slot ke-11 kembali Rp100.000, harga dari browser diabaikan", async () => {
   const initial = await getPublicPaymentPromoState();
   assert.equal(initial.active, true);
-  assert.equal(initial.remaining, 10);
   assert.equal(initial.price, 50000);
+  assert.equal(initial.regularPrice, 100000);
   assert.equal(initial.label, "Diskon 50% untuk 10 bisnis tercepat");
   assert.equal(initial.note, "Bulan pertama. Selanjutnya Rp100.000 per bulan.");
+  assert.deepEqual(Object.keys(initial).sort(), ["active", "discountedPrice", "label", "note", "price", "regularPrice"]);
 
   const contexts: StoreContext[] = [];
   for (let i = 0; i < 10; i++) contexts.push(await makeStore(`slot-${i}`));
@@ -91,21 +92,20 @@ test("slot ke-10 masih diskon, slot ke-11 kembali Rp100.000, harga dari browser 
     const submitted = await submit(contexts[i], { amount: "1", price: "1" });
     assert.equal(submitted.amount, 50000, `slot ${i + 1} mendapat diskon`);
     assert.equal(submitted.days, 30);
-    const afterNine = await getPublicPaymentPromoState();
-    assert.equal(afterNine.used, i + 1);
-    assert.equal(afterNine.remaining, 9 - i);
-    assert.equal(afterNine.active, true);
+    const afterEach = await getPublicPaymentPromoState();
+    assert.equal(afterEach.active, true);
+    assert.equal(afterEach.price, 50000);
   }
 
   const tenthView = await getUserPayments(contexts[9]);
   assert.equal(tenthView.promo?.active, true);
-  assert.equal(tenthView.promo?.remaining, 1);
   assert.equal(tenthView.promo?.price, 50000);
+  assert.ok(!("remaining" in (tenthView.promo ?? {})));
+  assert.ok(!("used" in (tenthView.promo ?? {})));
+  assert.ok(!("quota" in (tenthView.promo ?? {})));
   const tenth = await submit(contexts[9], { amount: "1", price: "1", total: "1" });
   assert.equal(tenth.amount, 50000, "slot ke-10 masih mendapat diskon");
   const afterTen = await getPublicPaymentPromoState();
-  assert.equal(afterTen.used, 10);
-  assert.equal(afterTen.remaining, 0);
   assert.equal(afterTen.active, false, "setelah kuota habis promo tidak aktif");
   assert.equal(afterTen.price, 100000);
 
@@ -136,8 +136,8 @@ test("dua pengiriman bersamaan pada sisa satu slot tidak melewati kuota 10", asy
   const amounts = results.map((item) => item.amount).sort((a, b) => a - b);
   assert.deepEqual(amounts, [50000, 100000], "satu mendapat slot terakhir, satunya harga normal");
   const state = await getPublicPaymentPromoState();
-  assert.equal(state.used, 10);
-  assert.equal(state.remaining, 0);
+  assert.equal(state.active, false);
+  assert.equal(state.price, 100000);
   const db = await growthDatabase();
   const discounted = await db.execute({ sql: "SELECT count(DISTINCT store_id) AS n FROM payment_submissions WHERE promo_code<>'' AND status IN ('pending','approved')", args: [] });
   assert.equal(Number(discounted.rows[0].n), 10, "jumlah bisnis diskon tidak lebih dari 10");
@@ -151,18 +151,18 @@ test("pembayaran ditolak mengembalikan slot dan bisa dipakai bisnis berikutnya",
     contexts.push(ctx);
     submissions.push(await submit(ctx));
   }
-  assert.equal((await getPublicPaymentPromoState()).remaining, 0);
+  assert.equal((await getPublicPaymentPromoState()).active, false);
+  assert.equal((await getPublicPaymentPromoState()).price, 100000);
   const rejected = await rejectPayment(submissions[4].id, "Bukti tidak sesuai", "admin");
   assert.equal(rejected.status, "rejected");
   const afterReject = await getPublicPaymentPromoState();
-  assert.equal(afterReject.used, 9);
-  assert.equal(afterReject.remaining, 1);
   assert.equal(afterReject.active, true);
+  assert.equal(afterReject.price, 50000);
 
   const replacement = await makeStore("reject-replacement");
   const replacementSubmission = await submit(replacement);
   assert.equal(replacementSubmission.amount, 50000, "slot yang dikembalikan dipakai bisnis baru");
-  assert.equal((await getPublicPaymentPromoState()).remaining, 0);
+  assert.equal((await getPublicPaymentPromoState()).active, false);
 
   // Bisnis yang ditolak juga belum pernah bayar, tetapi slot sudah habis: kembali harga normal.
   const retry = await submit(contexts[4]);
@@ -176,29 +176,34 @@ test("perpanjangan dan bisnis lama yang pernah bayar tidak mendapat diskon", asy
   const approved = await approvePayment(first.id, "admin");
   assert.equal(approved.payment.status, "approved");
   assert.equal(approved.access.remainingDays, 30);
-  assert.equal((await getPublicPaymentPromoState()).used, 1, "slot tetap terpakai setelah disetujui");
+  const db = await growthDatabase();
+  const usedAfterApproval = await db.execute({ sql: "SELECT count(*) AS n FROM payment_submissions WHERE promo_code<>'' AND status IN ('pending','approved')", args: [] });
+  assert.equal(Number(usedAfterApproval.rows[0]?.n ?? 0), 1, "slot tetap terpakai setelah disetujui");
 
   const viewAfterPaid = await getUserPayments(firstCtx);
   assert.equal(viewAfterPaid.promo?.active, false, "yang sudah pernah bayar tidak dapat diskon");
   assert.equal(viewAfterPaid.promo?.price, 100000);
   const renewal = await submit(firstCtx, { amount: "50000", price: "50000" });
   assert.equal(renewal.amount, 100000, "perpanjangan kembali Rp100.000");
-  assert.equal((await getPublicPaymentPromoState()).used, 1, "perpanjangan tidak memakai slot promo");
+  const usedAfterRenewal = await db.execute({ sql: "SELECT count(*) AS n FROM payment_submissions WHERE promo_code<>'' AND status IN ('pending','approved')", args: [] });
+  assert.equal(Number(usedAfterRenewal.rows[0]?.n ?? 0), 1, "perpanjangan tidak memakai slot promo");
 
   // Bisnis lama: sudah punya pembayaran approved sebelum promo (promo_code kosong).
   const legacyCtx = await makeStore("legacy");
   const legacySubmission = await submit(legacyCtx);
-  const db = await growthDatabase();
   await db.execute({
     sql: "UPDATE payment_submissions SET status='approved', promo_code='', reviewed_at=?, reviewed_by='admin' WHERE id=?",
     args: [new Date().toISOString(), legacySubmission.id],
   });
+  const usedAfterLegacy = await db.execute({ sql: "SELECT count(*) AS n FROM payment_submissions WHERE promo_code<>'' AND status IN ('pending','approved')", args: [] });
+  assert.equal(Number(usedAfterLegacy.rows[0]?.n ?? 0), 1, "pembayaran lama tidak memakai slot promo");
   const afterLegacy = await getPublicPaymentPromoState();
-  assert.equal(afterLegacy.used, 1, "hanya pembayaran promo baru yang memakai slot; pembayaran lama tidak");
-  assert.equal(afterLegacy.remaining, 9);
+  assert.equal(afterLegacy.active, true);
+  assert.equal(afterLegacy.price, 50000);
   const legacyView = await getUserPayments(legacyCtx);
   assert.equal(legacyView.promo?.active, false);
   const legacyNext = await submit(legacyCtx);
   assert.equal(legacyNext.amount, 100000, "bisnis lama yang pernah bayar membayar normal");
-  assert.equal((await getPublicPaymentPromoState()).remaining, 9);
+  const usedAfterLegacyRetry = await db.execute({ sql: "SELECT count(*) AS n FROM payment_submissions WHERE promo_code<>'' AND status IN ('pending','approved')", args: [] });
+  assert.equal(Number(usedAfterLegacyRetry.rows[0]?.n ?? 0), 1);
 });

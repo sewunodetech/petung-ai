@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { PaymentPromoState } from "@/lib/payment-promo";
+import type { PaymentPromoPublic } from "@/lib/payment-promo";
 
 type PaymentConfig = {
   id: string; name: string; price: number; days: number; features: string[]; waNumber: string;
@@ -19,7 +19,7 @@ type PaymentSubmission = {
 type PaymentsData = {
   paymentsOpen: boolean;
   config: PaymentConfig;
-  promo?: PaymentPromoState;
+  promo?: PaymentPromoPublic;
   account: { storeName: string; email: string };
   latest: PaymentSubmission | null;
   pending: PaymentSubmission | null;
@@ -282,7 +282,6 @@ export default function Pay() {
             </div>
             <span className="pay-promo-label">{promo.label}</span>
             <p className="pay-promo-note">{promo.note}</p>
-            <p className="pay-promo-slots">Sisa {promo.remaining} dari {promo.quota} slot</p>
           </div>
         )}
         <ul className="pay-feature-list">
